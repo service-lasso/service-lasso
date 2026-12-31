@@ -214,6 +214,77 @@ state, stale-writer exclusion, receipts and no-replay semantics. Verify actual
 process death at publication boundaries, including retained operation data;
 separate observed reproduction from any uncollected hosted failure.
 
+## R1.2723.1 · Guarded continuation after an interrupted publication (#2723)
+
+Generated Linux crashes reproduced an active worker guard and a complete journal
+with head at its after generation and accepted state at the before generation with
+or without a matching accepted temporary file, or accepted at the after generation
+while the journal remains. Current guarded open refuses before recovery. Preserve
+that refusal and every existing byte while custody, the journal, or full owned process
+exit remains unproved; a locator, PID, listener closure or free guard alone is not a
+whole-tree exit witness. Never invoke ordinary mutating recovery merely to discover
+whether continuation is authorized.
+
+First add separately exercised, bounded diagnostics and deterministic generated
+controls that preserve the unchanged direct hosted queue trial. Classify only fixed
+publication stages and equality/validity outcomes without emitting paths, identifiers,
+keys, document contents or process data. Compare interruption at each journal, head,
+receipt and cleanup boundary, including all three reproduced intervals, with a settled
+postcommit control. Use only fresh owned disposable fixtures and positively observed
+custody and complete descendant exit; unknown disposition is refusal, never a reason
+to retry until success. Preserve original failed evidence independently.
+
+The generated overlay source must use the configured temporary directory, so a
+caller can keep all owned fixture data inside its approved scratch root.
+
+A separately built, generated-only Linux gateway control may use the existing
+synchronous runtime observation after `ownership_persisted` returns from the complete
+state commit. A private, explicitly owned control channel signals that fixed point and
+blocks its actor until the fixture kills it, so no subsequent actor write can intervene.
+Bind the event to the exact fixture invocation, expected actor, generated request and
+service through a private single-use authenticated handshake; reject stale, duplicated
+or unrelated events before inspecting state or killing. Do not emit its identifiers or
+secret. Observe the corresponding head/accepted bytes and generation while that actor retains
+its lease; do not acquire a competing lease. Check bounded exact contents, physical
+identity and absence of publication artifacts. The control channel must not be inherited
+by the API, custodian or service, must use bounded failure/cleanup, and must never enter
+a normal shipping build. Test-owned containment must begin before launching the gateway,
+prove no unrelated child was adopted, retain exact root custody, and observe every
+fixture descendant exit before one authenticated continuation; running services, unknown
+children, missing acknowledgements or uncertain disposition refuse. If a Node controller
+remains alive, the isolated subreaper must hold its exact identity, positively stop the
+entire thread group at a fixture-controlled barrier with no in-flight or possible spawn,
+and check all subreaper/controller task identities and child lists through reaping and
+reparenting until only that same stopped controller remains and has no children. Prove
+the no-in-flight-spawn condition from the controlled harness; inaccessible or changing
+task sets, other children or uncertain stop/exit refuse. Resume the controller once only
+after that proof. Alternatively, an isolated test-owned subreaper may directly spawn only
+the supervised gateway while the Node controller stays outside its descendant tree: prove
+subreaper setup and initial ECHILD, retain the original gateway identity, forward only bounded
+private non-inherited fixture channels, verify commanded root death and reap every adopted
+descendant until actual ECHILD before reporting success. No other wrapper child or untracked
+external reparenting/privileged interference is permitted. Any unexpected child, failed wait,
+timeout or uncertain root disposition refuses; never adopt or signal a foreign process.
+Retain the existing
+unmodified direct queue trial and its exact replay/no-extra-effect assertions. Separately
+exercise genuine in-flight publication interruption with guarded refusal and unchanged
+bytes. The controlled postcommit result is not a product continuation witness and does
+not replace the in-flight trial or authorize recovery from its evidence.
+
+Any future continuation repair requires an independently reviewed read-only validation
+under the original native lease: authenticate the supplied prior-owner continuation and
+exact locator, validate the complete bounded journal and snapshot/reader transitions,
+bind the worker guard and physical identity to the same validated generation, and
+establish that the relevant owned tree is fully exited before any settlement. Revalidate
+all held names, bytes and custody immediately before mutation; uncertainty, contradictory
+or incomplete evidence and unverified exit preserve the whole tree unchanged. The normal
+untrusted/unauthenticated open and offline inspection must remain fail closed. If the
+current supervised protocol cannot furnish an actual complete-tree witness, stop and
+specify that prerequisite separately; do not infer it from elapsed time or a lock.
+Proof must include actual crash phases, live/unknown custody denials, tampering and prior
+reader controls, unchanged trees on refusal, actual Linux hosted queue and adjacent native
+state gates. The evidence does not attribute uncollected historical failures.
+
 ## R1.2751 · Windows interrupted journal publication (#2751)
 
 On Windows, stage the complete journal in the existing non-authoritative candidate

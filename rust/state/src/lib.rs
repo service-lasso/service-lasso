@@ -379,9 +379,14 @@ impl Workspace {
     }
 
     fn accept(&self, head: &Snapshot) -> Result<()> {
+        self.accept_observed(head, || {})
+    }
+
+    fn accept_observed(&self, head: &Snapshot, staged: impl FnOnce()) -> Result<()> {
         io::remove(&self.state, "accepted.tmp")?;
         let bytes = serde_json::to_vec(head).map_err(|_| Error::Corrupt)?;
         io::write_new(&self.state, "accepted.tmp", &bytes)?;
+        staged();
         self.state
             .rename("accepted.tmp", &self.state, "accepted.json")?;
         io::sync_dir(&self.state)
@@ -423,7 +428,18 @@ impl Workspace {
         changes: Vec<Change>,
         observe: impl FnMut(CommitPhase),
     ) -> Result<u64> {
-        self.commit_with_reader(expected_generation, changes, None, observe)
+        self.commit_with_reader(expected_generation, changes, None, observe, || {})
+    }
+
+    /// An additional synchronous test seam after the accepted receipt is staged.
+    /// Existing commit observers retain their original phase sequence.
+    pub fn commit_observed_receipt_staged(
+        &mut self,
+        expected_generation: u64,
+        changes: Vec<Change>,
+        staged: impl FnOnce(),
+    ) -> Result<u64> {
+        self.commit_with_reader(expected_generation, changes, None, |_| {}, staged)
     }
 
     /// Explicitly adopts the closed reader fence. Ordinary writes preserve it;
@@ -438,7 +454,13 @@ impl Workspace {
         if minimum_reader != FENCED_READER_VERSION {
             return Err(Error::Unsupported);
         }
-        self.commit_with_reader(expected_generation, changes, Some(minimum_reader), observe)
+        self.commit_with_reader(
+            expected_generation,
+            changes,
+            Some(minimum_reader),
+            observe,
+            || {},
+        )
     }
 
     fn commit_with_reader(
@@ -447,6 +469,7 @@ impl Workspace {
         changes: Vec<Change>,
         minimum_reader: Option<u32>,
         mut observe: impl FnMut(CommitPhase),
+        receipt_staged: impl FnOnce(),
     ) -> Result<u64> {
         let before = self.snapshot()?;
         if expected_generation != before.generation {
@@ -523,7 +546,7 @@ impl Workspace {
             .rename("candidate.json", &self.state, "state.json")?;
         io::sync_dir(&self.state)?;
         observe(CommitPhase::Published);
-        self.accept(&after)?;
+        self.accept_observed(&after, receipt_staged)?;
         observe(CommitPhase::Accepted);
         io::remove(&self.state, "journal.json")?;
         observe(CommitPhase::Cleaned);
