@@ -329,3 +329,10 @@ loaded-section file-ID proof and must be labeled accordingly. The compared
 effective compiler environments and source bytes are identical except for the
 explicit linker argument; each case uses a distinct fresh owned output path.
 A short-lived linker missed by observation is unavailable, never inferred.
+
+The paired linker comparison uses its own temporary issue-branch native workflow
+and uploads only closed baseline, alternative, comparison and failure receipts.
+A failed or uncertain first Job prevents the second case unless its complete
+owned-tree disposal was positively verified. Provenance or cleanup uncertainty
+prevents a comparison claim. Preserve the original experiment and remove or
+consolidate both temporary workflows before final delivery.
