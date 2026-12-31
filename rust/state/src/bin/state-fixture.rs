@@ -32,7 +32,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     wait();
                 }
             };
-            if args[2] == "commit-fenced" {
+            if args[2] == "commit" && args.get(3).is_some_and(|wanted| wanted == "ReceiptStaged") {
+                workspace.commit_observed_receipt_staged(generation, changes, wait)?;
+            } else if args[2] == "commit-fenced" {
                 workspace.commit_observed_with_minimum_reader(generation, changes, 2, observe)?;
             } else {
                 workspace.commit_observed(generation, changes, observe)?;

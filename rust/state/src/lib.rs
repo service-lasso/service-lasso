@@ -428,7 +428,18 @@ impl Workspace {
         changes: Vec<Change>,
         observe: impl FnMut(CommitPhase),
     ) -> Result<u64> {
-        self.commit_with_reader(expected_generation, changes, None, observe)
+        self.commit_with_reader(expected_generation, changes, None, observe, || {})
+    }
+
+    /// An additional synchronous test seam after the accepted receipt is staged.
+    /// Existing commit observers retain their original phase sequence.
+    pub fn commit_observed_receipt_staged(
+        &mut self,
+        expected_generation: u64,
+        changes: Vec<Change>,
+        staged: impl FnOnce(),
+    ) -> Result<u64> {
+        self.commit_with_reader(expected_generation, changes, None, |_| {}, staged)
     }
 
     /// Explicitly adopts the closed reader fence. Ordinary writes preserve it;
@@ -443,7 +454,13 @@ impl Workspace {
         if minimum_reader != FENCED_READER_VERSION {
             return Err(Error::Unsupported);
         }
-        self.commit_with_reader(expected_generation, changes, Some(minimum_reader), observe)
+        self.commit_with_reader(
+            expected_generation,
+            changes,
+            Some(minimum_reader),
+            observe,
+            || {},
+        )
     }
 
     fn commit_with_reader(
@@ -452,6 +469,7 @@ impl Workspace {
         changes: Vec<Change>,
         minimum_reader: Option<u32>,
         mut observe: impl FnMut(CommitPhase),
+        receipt_staged: impl FnOnce(),
     ) -> Result<u64> {
         let before = self.snapshot()?;
         if expected_generation != before.generation {
@@ -528,7 +546,7 @@ impl Workspace {
             .rename("candidate.json", &self.state, "state.json")?;
         io::sync_dir(&self.state)?;
         observe(CommitPhase::Published);
-        self.accept_observed(&after, || observe(CommitPhase::ReceiptStaged))?;
+        self.accept_observed(&after, receipt_staged)?;
         observe(CommitPhase::Accepted);
         io::remove(&self.state, "journal.json")?;
         observe(CommitPhase::Cleaned);
@@ -556,7 +574,6 @@ pub enum CommitPhase {
     CandidateSynced,
     JournalSynced,
     Published,
-    ReceiptStaged,
     Accepted,
     Cleaned,
 }
