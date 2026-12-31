@@ -691,6 +691,12 @@ impl TrustState {
     }
 
     fn apply_to_projection(&self, projection: &mut ServiceProjection) {
+        // Inventory status is descriptive, not evidence that this exact certificate
+        // was approved by this owner. Reconstruct approval only from bound state.
+        if projection.certified {
+            projection.approved = false;
+            projection.approval_method = None;
+        }
         if let Some(publisher) = &projection.base.publisher_id
             && let Some(over) = self.publishers.get(publisher)
         {
