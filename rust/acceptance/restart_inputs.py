@@ -49,7 +49,9 @@ def extract(archive, directory):
     with tarfile.open(archive) as source:
         for member in source:
             parts = Path(member.name).parts
-            if not (member.isfile() or member.isdir()) or parts[:1] != ("rust",) or ".." in parts:
+            core_manifest = ((member.isdir() and parts in (("services",), ("services", "@localcert")))
+                             or (member.isfile() and parts == ("services", "@localcert", "service.json")))
+            if not (member.isfile() or member.isdir()) or (parts[:1] != ("rust",) and not core_manifest) or ".." in parts:
                 raise ValueError("unexpected pinned source entry")
             source.extract(member, directory, filter="data")
 
@@ -171,7 +173,10 @@ def build(root, base, descriptor):
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     archive = work / "source.tar"
     with archive.open("xb") as output:
-        subprocess.run(["git", "archive", "--format=tar", revision, "rust"],
+        paths = ["rust"]
+        if repository == "service-lasso":
+            paths.append("services/@localcert/service.json")
+        subprocess.run(["git", "archive", "--format=tar", revision, *paths],
                        cwd=local, env=env, stdout=output, check=True, timeout=90)
     extract(archive, work)
     example_hash = None

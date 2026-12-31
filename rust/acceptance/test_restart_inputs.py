@@ -12,6 +12,35 @@ def row(phase, live):
 
 
 class Admission(unittest.TestCase):
+    def test_pinned_core_manifest_extraction_is_narrow(self):
+        import io
+        import tarfile
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            def archive(name, entries):
+                target = base / name
+                with tarfile.open(target, "w") as out:
+                    for path, data in entries:
+                        item = tarfile.TarInfo(path)
+                        item.size = len(data)
+                        out.addfile(item, io.BytesIO(data))
+                return target
+            valid = archive("valid.tar", [("rust/Cargo.toml", b"rust"),
+                ("services/@localcert/service.json", b"manifest")])
+            destination = base / "accepted"
+            destination.mkdir()
+            proof.extract(valid, destination)
+            self.assertEqual((destination / "services/@localcert/service.json").read_bytes(), b"manifest")
+            for number, name in enumerate(["services/@localcert/other", "services/../outside"]):
+                bad = archive(f"bad-{number}.tar", [(name, b"private")])
+                destination = base / f"refused-{number}"
+                destination.mkdir()
+                with self.assertRaises(ValueError):
+                    proof.extract(bad, destination)
+                self.assertFalse((base / "outside").exists())
+
     def test_offline_readers_bind_distinct_pinned_revisions(self):
         built = [(f"/generated/{i}", {"revision": row[1], "sha256": str(i) * 64})
                  for i, row in enumerate(proof.SOURCES)]
