@@ -176,7 +176,9 @@ fn initialize_using(
 /// This alone does not grant execution authority; callers must hold validated
 /// objects and pin the executable throughout use.
 fn resolve_fresh_operator_layout(workspace: &Path) -> Result<Option<PathBuf>> {
-    let parent = io::root(workspace.parent().ok_or(Error::UnsafePath)?)?;
+    // Legacy discovery does not require a user-owned parent. Traversal errors
+    // are not absence; any sidecar requires strict parent/object authority.
+    let parent = io::traverse(workspace.parent().ok_or(Error::UnsafePath)?)?;
     let n = names(workspace, &parent)?;
     let mut present = [false; 3];
     for (index, name) in [&n.intent, &n.sentinel, &n.cache].iter().enumerate() {
@@ -192,6 +194,7 @@ fn resolve_fresh_operator_layout(workspace: &Path) -> Result<Option<PathBuf>> {
     if present != [true; 3] {
         return Err(Error::UnsafePath);
     }
+    io::owner(&parent.try_clone()?.into_std_file())?;
     let intent = io::child(&parent, &n.intent, false)?;
     let sentinel = io::child(&parent, &n.sentinel, false)?;
     let cache = io::child(&parent, &n.cache, false)?;
@@ -415,6 +418,99 @@ mod tests {
             assert!(resolve_fresh_operator_layout(&workspace).is_err(), "{stop}");
             assert_eq!(tree(parent.as_path()), before, "{stop}");
         }
+    }
+
+    #[test]
+    fn exited_initializer_leaves_refused_partial_state() {
+        if let Some(parent) = std::env::var_os("LASSO_FRESH_STOP_PARENT") {
+            let parent = PathBuf::from(parent);
+            let stop = std::env::var("LASSO_FRESH_STOP_PHASE").unwrap();
+            let held = io::root(&parent).unwrap();
+            let workspace = parent.join("workspace");
+            let _ = initialize_using(
+                &workspace,
+                held,
+                || {},
+                || {},
+                |_| {},
+                |phase| {
+                    if phase == stop {
+                        std::process::exit(73);
+                    }
+                    Ok(())
+                },
+            );
+            panic!("phase not reached");
+        }
+        for stop in ["intent", "root", "state", "cache", "binding", "sentinel"] {
+            let temp = tempfile::tempdir().unwrap();
+            let parent = temp.path().join("private");
+            io::create_private(&parent).unwrap();
+            let child = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "fresh_operator::tests::exited_initializer_leaves_refused_partial_state",
+                    "--nocapture",
+                ])
+                .env("LASSO_FRESH_STOP_PARENT", &parent)
+                .env("LASSO_FRESH_STOP_PHASE", stop)
+                .output()
+                .unwrap();
+            assert_eq!(child.status.code(), Some(73), "{stop}");
+            let before = tree(&parent);
+            assert!(!before.is_empty(), "{stop}");
+            assert!(
+                resolve_fresh_operator_layout(&parent.join("workspace")).is_err(),
+                "{stop}"
+            );
+            assert_eq!(tree(&parent), before, "{stop}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn root_owned_parent_preserves_legacy_cache_on_absence() {
+        use std::os::unix::fs::MetadataExt;
+        let parent = Path::new("/tmp");
+        assert_eq!(std::fs::metadata(parent).unwrap().uid(), 0);
+        let workspace = tempfile::Builder::new()
+            .prefix("lassolegacy")
+            .tempdir_in(parent)
+            .unwrap();
+        let cache = workspace.path().join(".service-lasso-operators");
+        std::fs::create_dir(&cache).unwrap();
+        std::fs::write(cache.join("retained"), b"historical").unwrap();
+        assert!(
+            resolve_fresh_operator_layout(workspace.path())
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            std::fs::read(cache.join("retained")).unwrap(),
+            b"historical"
+        );
+    }
+
+    #[test]
+    fn discovery_errors_and_orphan_cache_refuse() {
+        let temp = tempfile::tempdir().unwrap();
+        let parent = temp.path().join("private");
+        io::create_private(&parent).unwrap();
+        let workspace = parent.join("workspace");
+        let invalid_parent = parent.join("file");
+        std::fs::write(&invalid_parent, b"keep").unwrap();
+        assert!(resolve_fresh_operator_layout(&invalid_parent.join("workspace")).is_err());
+        initialize_fresh_operator_layout(&workspace).unwrap();
+        let held = io::root(&parent).unwrap();
+        let n = names(&workspace, &held).unwrap();
+        let cache = parent.join(&n.cache);
+        std::fs::write(cache.join("keep"), b"retained").unwrap();
+        std::fs::remove_dir_all(parent.join(&n.intent)).unwrap();
+        std::fs::remove_dir_all(parent.join(&n.sentinel)).unwrap();
+        let before = tree(&parent);
+        assert!(resolve_fresh_operator_layout(&workspace).is_err());
+        assert_eq!(tree(&parent), before);
+        assert_eq!(std::fs::read(cache.join("keep")).unwrap(), b"retained");
     }
 
     #[test]
