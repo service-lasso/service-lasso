@@ -84,3 +84,16 @@ lease. Parent components must already exist and must not redirect. An existing
 final directory is an error; use `Workspace::open` only after its strict authority
 checks pass. This helper supports ordinary Windows clients and elevated hosted
 fixtures without accepting a shared Administrators owner or modifying tokens.
+
+
+Reader compatibility is unchanged until an explicit fenced commit adopts
+minimumReaderVersion:2. It is a closed compatibility requirement, not process
+or document authority. Default v1 snapshots omit the field byte-for-byte;
+ordinary subsequent commits preserve an adopted requirement. Unknown and
+downgrade requests and decreasing journal transitions fail before writes.
+Older closed-schema readers reject the fenced head or journal.after before
+native recovery can accept or clean it. An unpublished pre-journal candidate
+is not adoption; compatible recovery follows the published-head commit point.
+Restart2440 retains its separate private epoch, linked journal and all effect
+admission checks. Rollback requires an explicitly qualified compatible snapshot,
+not clearing the reader field or silently downgrading a live workspace.

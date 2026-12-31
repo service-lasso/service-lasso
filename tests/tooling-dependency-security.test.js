@@ -190,8 +190,18 @@ test("all tooling audit resolutions use the intended upstream packages", () => {
       path === 'node_modules/' + name || path.endsWith('/node_modules/' + name));
     assert.deepEqual([...new Set(copies.map(([, entry]) => entry.version))].sort(), versions, name);
   }
+  assert.equal(lock.packages["node_modules/html-minifier-terser"].resolved, "packages/html-minifier-compat");
+  assert.equal(lock.packages["node_modules/html-minifier"].version, "5.8.0");
   assert.equal(lock.packages["node_modules/domutils"].resolved, "packages/domutils-compat");
   assert.equal(lock.packages["node_modules/domutils-upstream"].name, "domutils");
+});
+
+test("documentation consumers load the maintained async minifier", async () => {
+  for (const consumer of ["@docusaurus/bundler", "html-webpack-plugin"]) {
+    const load = createRequire(require.resolve(`${consumer}/package.json`));
+    const result = await load("html-minifier-terser").minify("<p>  Ready  </p>", { collapseWhitespace: true });
+    assert.equal(result, "<p>Ready</p>");
+  }
 });
 
 test("ES module consumers retain named DOM traversal exports", async () => {

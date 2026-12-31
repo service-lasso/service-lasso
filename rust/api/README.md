@@ -189,6 +189,15 @@ and retain generated roots; successful controller output follows confirmed
 shutdown and removal. These suites do not enable commands, handlers, payload
 references, Dagu execution, live adoption or a public qualification claim.
 
+#2383 startup integration accepts optional --noautostart, --port NUMBER and
+--port-policy automatic|preferred|fixed after the existing positional paths.
+Fixed selection refuses occupied ports; preferred selection uses the existing
+unconfigured-range order and retains its bound listener. SIGINT/SIGTERM request
+the same owned teardown as stdin EOF. The gateway query dispatcher is unchanged.
+Full canonical discovery, reservation-ledger/range integration and launcher
+distribution remain staged requirements of SPEC-2383; this hook alone grants no
+installed default transition.
+
 ### Local MCP standard streams (#2382)
 
 The native gateway also accepts the unchanged MCP stdio SDK when

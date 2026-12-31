@@ -55,7 +55,15 @@ test("SPEC-2193 DIAG-1/3 actual helper rejects controlled HTTP and digest failur
   const root = await createTemporaryOutputRoot("staging-helper-PRIVATE2193-");
   const originalFetch = globalThis.fetch;
   try {
-    for (const [status, stage, category] of [[403, "pty_fetch", "download"], [200, "pty_digest", "integrity"]]) {
+    for (const [status, stage, category] of [
+      [403, "pty_response_403", "download"],
+      [404, "pty_response_404", "download"],
+      [429, "pty_response_429", "download"],
+      [500, "pty_response_5xx", "download"],
+      [599, "pty_response_5xx", "download"],
+      [401, "pty_response_other", "download"],
+      [200, "pty_digest", "integrity"],
+    ]) {
       let calls = 0;
       globalThis.fetch = async (_url, options) => {
         calls++;
@@ -72,9 +80,22 @@ test("SPEC-2193 DIAG-1/3 actual helper rejects controlled HTTP and digest failur
       assert.equal(calls, 1);
       assert.equal(records[0].stage, stage);
       assert.equal(records[0].category, category);
+      const line = "# service-lasso.staging-failure.v1 " + JSON.stringify(records[0]);
+      assert.equal(projectStagingReportLine(line), line);
+      assert.equal(projectStagingDiagnostic({ ...records[0], stage: "pty_response_401" }), null);
       for (const privateValue of [root, "PRIVATE2193", "http", "service-lasso-pty"])
         assert.equal(JSON.stringify(records).includes(privateValue), false);
     }
+    const failure = new Error("PRIVATE2193-request");
+    const records = [];
+    let requests = 0;
+    globalThis.fetch = async () => { requests++; throw failure; };
+    await assert.rejects(diagnoseStagingCase("bounded_artifact", () => stagePtyHelpers({
+      artifactRoot: root, token: "PRIVATE2193-token",
+    }), record => records.push(record)), error => error === failure);
+    assert.equal(requests, 1);
+    assert.equal(records[0].stage, "pty_fetch");
+    assert.equal(JSON.stringify(records).includes("PRIVATE2193"), false);
   } finally { globalThis.fetch = originalFetch; await rm(root, { recursive: true, force: true }); }
 });
 

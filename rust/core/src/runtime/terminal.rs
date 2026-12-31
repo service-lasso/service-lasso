@@ -73,6 +73,7 @@ impl Process {
             Self::Terminal(p, _) => p.status(),
         }
     }
+    #[cfg(target_os = "linux")]
     pub(super) fn stop(&mut self) -> io::Result<()> {
         match self {
             Self::Ordinary(p) => p.stop(),

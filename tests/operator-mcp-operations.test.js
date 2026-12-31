@@ -8,6 +8,7 @@ import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { readAuditEvents } from "../dist/runtime/audit/store.js";
+import { withCrossProcessFileLock } from "../dist/runtime/security/cross-process-file-lock.js";
 import { readPrivateJson } from "../dist/runtime/security/private-json.js";
 import { discoverServices } from "../dist/runtime/discovery/discoverServices.js";
 import {
@@ -672,6 +673,7 @@ test("#1465 same-process durable claim replays an exact request and rejects an a
   const guardedExecutionId = createHash("sha256").update("atomic-claim-key").digest("hex");
   const startFingerprint = createHash("sha256").update("service_start:atomic-claim-service").digest("hex");
   const stopFingerprint = createHash("sha256").update("service_stop:atomic-claim-service").digest("hex");
+  let executions = 0;
   const submit = async (requestFingerprint) => await service.submit({
     authorization: auth,
     action: "service_start",
@@ -682,7 +684,10 @@ test("#1465 same-process durable claim replays an exact request and rejects an a
     deduplicateByGuardedExecution: true,
     alwaysAccept: true,
     execute: async () => {
+      executions += 1;
       await gate.promise;
+      // Deliberately outlive the previous 50 ms teardown delay.
+      await new Promise((resolve) => setTimeout(resolve, 100));
       return {
         contractVersion: "service-lasso-mcp-guarded-action.v1",
         generatedAt: new Date().toISOString(),
@@ -710,7 +715,25 @@ test("#1465 same-process durable claim replays an exact request and rejects an a
     );
   } finally {
     gate.resolve();
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    // Observe the runner's durable write without reconciling its pending terminal.
+    // The subsequent locked read waits for the writer to release the ledger.
+    const deadline = Date.now() + 30_000;
+    const statePath = mcpOperationStatePath(workspaceRoot);
+    let record;
+    do {
+      const state = await withCrossProcessFileLock(`${statePath}.lock`, () =>
+        readPrivateJson(workspaceRoot, statePath),
+      );
+      assert.equal(state.operations.length, 1);
+      [record] = state.operations;
+      if (record.completedAt !== null) break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    } while (Date.now() < deadline);
+    assert.equal(record.status, "succeeded");
+    assert.equal(record.pendingTerminal, null);
+    const terminal = await service.get(record.operationId, auth);
+    assert.equal(terminal.operation.outcome, "succeeded");
+    assert.equal(executions, 1);
     await rm(tempRoot, { recursive: true, force: true });
   }
 });

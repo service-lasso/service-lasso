@@ -25,3 +25,10 @@ I4. Generated private native owner with real failed actions, reference
 projection comparison, negative permissions, queries, paging, stale/foreign
 revisions, expiry, owner restart, counts and worker IPC checks. Exercise
 unchanged and Rust clients under service-lasso-tui#374. No live adoption.
+
+I5. Integration with current develop preserves existing lifecycle metrics in the
+same atomic commit as Inbox counts and details, current metadata and Doctor
+routes, and all owner-side privacy and authorization checks. Existing Inbox
+review routes remain the only added surface; no new aliases or unsupported
+source material are inferred. Re-run native and reference Inbox proof and
+retain earlier failures separately.

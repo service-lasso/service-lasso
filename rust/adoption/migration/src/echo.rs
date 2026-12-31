@@ -2,6 +2,48 @@
 use super::*;
 use anyhow::Context;
 use rusqlite::{Connection, OpenFlags};
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+
+pub(super) fn terminal_custody(root: &Path) -> Result<fs::File> {
+    let source = root.join("legacy/echo-tui");
+    safe(&source, true)?;
+    let source_metadata = fs::metadata(&source)?;
+    let path = root.join("echo-tui-custody");
+    safe(&path, false).context("missing terminal custody enrollment")?;
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(&path)?;
+    let actual = file.metadata()?;
+    let named = fs::symlink_metadata(&path)?;
+    ensure!(
+        actual.dev() == named.dev() && actual.ino() == named.ino() && actual.nlink() == 1,
+        "substituted terminal custody enrollment"
+    );
+    let enrolled = format!(
+        "echo-tui-v1:{}:{}:{}:{}\n",
+        source_metadata.dev(),
+        source_metadata.ino(),
+        actual.dev(),
+        actual.ino()
+    );
+    ensure!(
+        read(&root.join("echo-tui-enrollment"))? == enrolled.as_bytes(),
+        "invalid terminal custody enrollment"
+    );
+    // The lock serializes claim inspection and transfer. A durable claim survives owner death.
+    ensure!(
+        unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0,
+        "terminal fixture custody is held"
+    );
+    ensure!(
+        matches!(fs::symlink_metadata(root.join("echo-tui-writer")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound),
+        "terminal writer custody uncertain"
+    );
+    Ok(file)
+}
 type Event = (i64, String, String, String);
 struct Snapshot {
     _connection: Connection,
@@ -68,17 +110,72 @@ fn snapshot(path: &Path) -> Result<Snapshot> {
         rows,
     })
 }
-fn publish_once(path: &Path, bytes: &[u8]) -> Result<()> {
+fn publish_once(path: &Path, bytes: &[u8], pause: Option<&str>) -> Result<()> {
     no_sidecars(path)?;
     match fs::symlink_metadata(path) {
         Ok(_) => ensure!(read(path)? == bytes, "divergent database destination"),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => publish(path, bytes, None)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => publish(path, bytes, pause)?,
         Err(e) => return Err(e.into()),
     }
     ensure!(read(path)? == bytes, "database copy mismatch");
     Ok(())
 }
-pub(super) fn transfer(root: &Path, returning: bool) -> Result<()> {
+
+fn preflight_destination(path: &Path, bytes: &[u8]) -> Result<()> {
+    for (candidate, message) in [
+        (path.to_path_buf(), "divergent database destination"),
+        (
+            path.with_extension("migration-pending"),
+            "divergent pending restore",
+        ),
+    ] {
+        match fs::symlink_metadata(&candidate) {
+            Ok(_) => ensure!(read(&candidate)? == bytes, "{message}"),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(())
+}
+
+fn inventory(folder: &Path, allowed: &[&str]) -> Result<()> {
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        ensure!(
+            allowed.iter().any(|name| entry.file_name() == *name),
+            "unmapped Echo member"
+        );
+        safe(&entry.path(), false)?;
+    }
+    Ok(())
+}
+
+fn retired(owner: &Path, backup: &Path, native: bool, terminal: bool) -> Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let archived = backup.join(if native {
+        "echo-observation-native.json"
+    } else {
+        "echo-observation-legacy.json"
+    });
+    let expected = echo_snapshot::checked_snapshot(&owner.join("state.json"), native, terminal)?;
+    ensure!(
+        read(&archived)? == expected && fs::metadata(&archived)?.mode() & 0o077 == 0,
+        "retired Echo snapshot drift"
+    );
+    Ok(())
+}
+
+pub(super) fn transfer(
+    root: &Path,
+    returning: bool,
+    terminal: bool,
+    pause: Option<&str>,
+) -> Result<()> {
+    let _custody = if terminal {
+        Some(terminal_custody(root)?)
+    } else {
+        None
+    };
     let native = root.join("native");
     safe(&native, true)?;
     let ws = Workspace::open(&native)?;
@@ -89,7 +186,8 @@ pub(super) fn transfer(root: &Path, returning: bool) -> Result<()> {
             && state["owners"] == json!({}),
         "active native service"
     );
-    let key = state["data_paths"]["echo-service"]
+    let service = if terminal { "echo-tui" } else { "echo-service" };
+    let key = state["data_paths"][service]
         .as_str()
         .context("no configured Echo")?;
     ensure!(
@@ -102,7 +200,7 @@ pub(super) fn transfer(root: &Path, returning: bool) -> Result<()> {
         "native-state",
         "services",
         "run",
-        "echo-service",
+        service,
         key,
         "runtime",
     ] {
@@ -110,13 +208,65 @@ pub(super) fn transfer(root: &Path, returning: bool) -> Result<()> {
         safe(&dir, true)?;
     }
     let db = dir.join("echo.sqlite");
-    let legacy = root.join("legacy");
-    let old = root.join("return");
-    for p in [&legacy, &old, &root.join("backup")] {
-        safe(p, true)?;
+    let store = |name: &str| -> Result<PathBuf> {
+        let mut path = root.join(name);
+        safe(&path, true)?;
+        if terminal {
+            path.push(service);
+            safe(&path, true)?;
+        }
+        Ok(path)
+    };
+    let legacy = store("legacy")?;
+    let old = store("return")?;
+    let archive = store("backup")?;
+    let backup = archive.join("echo.sqlite");
+    for folder in [&legacy, &dir, &archive, &old] {
+        no_sidecars(&folder.join("echo.sqlite"))?;
+    }
+    const OWNER: &[&str] = &["echo.sqlite", "state.json", "echo.log"];
+    inventory(&legacy, OWNER)?;
+    // The HTTP catalog also materializes two setup files. Neither crosses owners.
+    let mut runtime = vec!["echo.sqlite"];
+    if !returning {
+        runtime.push("echo.migration-pending");
+    }
+    if returning {
+        runtime.extend(["state.json", "echo.log"]);
+    }
+    if !terminal {
+        runtime.extend(["install.txt", "config.json"]);
+    }
+    inventory(&dir, &runtime)?;
+    inventory(
+        &old,
+        if returning {
+            &["echo.sqlite", "echo.migration-pending"]
+        } else {
+            &[]
+        },
+    )?;
+    inventory(
+        &archive,
+        if returning {
+            &[
+                "echo.sqlite",
+                "echo-observation-legacy.json",
+                "echo-observation-native.json",
+            ]
+        } else {
+            &[
+                "echo.sqlite",
+                "echo.migration-pending",
+                "echo-observation-legacy.json",
+            ]
+        },
+    )?;
+    retired(&legacy, &archive, false, terminal)?;
+    if returning {
+        retired(&dir, &archive, true, terminal)?;
     }
     let source = snapshot(&legacy.join("echo.sqlite"))?;
-    let backup = root.join("backup/echo.sqlite");
     if returning {
         ensure!(read(&backup)? == source.bytes, "source or backup drift");
         let current = snapshot(&db)?;
@@ -124,14 +274,17 @@ pub(super) fn transfer(root: &Path, returning: bool) -> Result<()> {
             current.rows.len() > source.rows.len() && current.rows.starts_with(&source.rows),
             "lost or conflicting event history"
         );
-        publish_once(&old.join("echo.sqlite"), &current.bytes)?;
+        preflight_destination(&old.join("echo.sqlite"), &current.bytes)?;
+        publish_once(&old.join("echo.sqlite"), &current.bytes, pause)?;
         println!(
             "{}",
             json!({"restored":current.rows.len(),"digest":hash(&current.bytes)})
         );
     } else {
-        publish_once(&backup, &source.bytes)?;
-        publish_once(&db, &source.bytes)?;
+        preflight_destination(&backup, &source.bytes)?;
+        preflight_destination(&db, &source.bytes)?;
+        publish_once(&backup, &source.bytes, pause)?;
+        publish_once(&db, &source.bytes, pause)?;
         println!(
             "{}",
             json!({"imported":source.rows.len(),"digest":hash(&source.bytes)})

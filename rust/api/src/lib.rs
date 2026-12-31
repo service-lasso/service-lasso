@@ -1,12 +1,16 @@
 //! Private policy protocol. No raw headers, process environment or workspace paths.
+pub mod action_forms;
 pub mod action_requests;
 pub mod action_responses;
 mod audit;
+pub mod audit_http;
+pub mod current_logs;
 mod dashboard;
 mod dependencies;
 mod dependency_http;
 mod diagnostics;
 pub mod discovery;
+pub mod doctor;
 pub mod fleet;
 mod history;
 pub mod inbox_http;
@@ -14,10 +18,14 @@ mod mcp;
 pub mod mcp_logs;
 pub mod observability;
 pub mod operator;
+pub mod operator_audit;
 pub mod queue_http;
+pub mod restart_doctor;
+pub mod runtime_control;
 pub mod scheduled;
 pub mod service_config;
 pub mod service_meta;
+pub mod trust;
 pub mod update_http;
 pub mod wire;
 use anyhow::{Context, Result, ensure};
@@ -97,8 +105,7 @@ impl Query {
         self.response(status, json!({"error":code,"code":code}))
     }
     pub fn effect(&self) -> Option<Effect> {
-        if self.role != Role::Admin || self.method != "POST" || self.body != json!({"confirm":true})
-        {
+        if self.role != Role::Admin || self.method != "POST" {
             return None;
         }
         let (id, action) = self
@@ -111,6 +118,20 @@ impl Query {
             "start" | "stop" | "restart" | "install" => action,
             _ => return None,
         };
+        let basic = self.body == json!({"confirm":true});
+        let auto = matches!(action, "start" | "restart")
+            && self.body.as_object().is_some_and(|object| {
+                object.get("confirm") == Some(&json!(true))
+                    && object
+                        .keys()
+                        .all(|key| matches!(key.as_str(), "confirm" | "autoApprove"))
+                    && object
+                        .get("autoApprove")
+                        .is_some_and(|value| value.is_boolean())
+            });
+        if !basic && !auto {
+            return None;
+        }
         if !self.services.iter().any(|s| s["id"] == id) {
             return None;
         }
@@ -126,13 +147,26 @@ impl Query {
         );
         let path = self.target.split('?').next().unwrap_or("");
         if self.method == "GET" && path == "/api/health" {
-            return Ok(self.response(200,json!({"service":"service-lasso","status":"ok","mode":"development","api":{"status":"up","version":env!("CARGO_PKG_VERSION")}})));
+            return Ok(self.response(200,json!({"service":"service-lasso","status":"ok","mode":"development","api":{"status":"up","version":env!("SERVICE_LASSO_BUILD_VERSION")}})));
         }
         if self.method == "GET" && path == "/api/runtime/capabilities" {
             return Ok(self.response(200, discovery::capabilities(&self.services)));
         }
         if self.role == Role::Anonymous {
             return Ok(self.reject(401, "authentication_required"));
+        }
+        if let Some(decision) = trust::decide(self) {
+            return Ok(decision);
+        }
+        if let Some(decision) = restart_doctor::decide(self) {
+            return Ok(decision);
+        }
+
+        if runtime_control::route(&self.method, &self.target) {
+            return Ok(runtime_control::authorize(self));
+        }
+        if let Some(decision) = doctor::decide(self) {
+            return Ok(decision);
         }
         if matches!(
             self.role,
@@ -162,7 +196,7 @@ impl Query {
             let (status, v) = mcp::respond(self);
             return Ok(self.response(status, v));
         }
-        if scheduled::route(self) {
+        if scheduled::route(self) || self.target.starts_with("/api/native/command-runs/") {
             return Ok(if self.role == Role::Admin {
                 self.response(200, json!({"scheduledRoute":true}))
             } else {
@@ -185,6 +219,13 @@ impl Query {
         if inbox_http::target(&self.target) {
             return Ok(if inbox_http::allowed(self) {
                 self.response(200, json!({"inboxReview":self.method}))
+            } else {
+                self.reject(403, "permission_denied")
+            });
+        }
+        if let Some(id) = service_meta::operator_target(&self.target) {
+            return Ok(if service_meta::allowed(self) {
+                self.response(200, json!({"operatorMeta":id,"method":self.method}))
             } else {
                 self.reject(403, "permission_denied")
             });
@@ -212,6 +253,9 @@ impl Query {
             return Ok(self.response(200, json!({"operatorRoute":action,"id":id})));
         }
         if self.method == "POST" {
+            if let Some(decision) = trust::start_gate(self) {
+                return Ok(decision);
+            }
             if self.role != Role::Admin {
                 return Ok(self.reject(403, "permission_denied"));
             }
@@ -228,6 +272,13 @@ impl Query {
         if path == "/api/operator/v2/resource-samples" {
             return Ok(if matches!(self.role, Role::Admin | Role::Observer) {
                 self.response(200, json!({"resourceSamples":true}))
+            } else {
+                self.reject(403, "permission_denied")
+            });
+        }
+        if path == "/api/operator/v2/health-check-samples" {
+            return Ok(if matches!(self.role, Role::Admin | Role::Observer) {
+                self.response(200, json!({"httpHistory":true}))
             } else {
                 self.reject(403, "permission_denied")
             });
@@ -254,7 +305,9 @@ impl Query {
                 return Ok(self.reject(404, "unknown_service"));
             };
             let data = match sub {
-                "logs" => return Ok(self.reject(403, "permission_denied")),
+                "config/backups" | "config/drift" | "logs" => {
+                    return Ok(self.reject(403, "permission_denied"));
+                }
                 "" => {
                     let mut view = self.clone();
                     view.services = vec![s.clone()];
@@ -326,6 +379,7 @@ impl Query {
                         data["capabilities"].as_array_mut().unwrap().push(logs);
                     }
                     inbox_http::advertise(self, data);
+                    service_meta::advertise(self, data);
                     queue_http::advertise(self, data);
                     data["metadataRevision"] = json!(self.digest);
                     data["modelEpoch"] = json!(self.epoch.to_string())
@@ -394,3 +448,6 @@ pub fn guarded_tool(role: Role, name: &str) -> bool {
         _ => false,
     }
 }
+
+pub mod config_history;
+pub mod config_patch;

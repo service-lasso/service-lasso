@@ -115,6 +115,8 @@ fn cas_reopen_and_atomic_document_set() {
 #[test]
 fn kill_at_every_commit_phase_preserves_latest_accepted_state() {
     for (phase, generation, expected) in [
+        #[cfg(any(target_os = "linux", windows))]
+        ("CandidateRestaged", 1, "old"),
         ("CandidateSynced", 1, "old"),
         ("JournalSynced", 1, "old"),
         ("Published", 2, "new"),
@@ -368,4 +370,251 @@ fn rejects_windows_broad_writer_acl_even_with_current_user_owner() {
         String::from_utf8_lossy(&setup.stderr)
     );
     assert!(matches!(Workspace::open(root.path()), Err(Error::Owner)));
+}
+
+#[test]
+fn accepted_bytes_are_validated_per_call_even_near_capacity() {
+    let root = temp();
+    let mut ws = Workspace::open(root.path()).unwrap();
+    let payload = json!(vec!["x".repeat(3950); 64]);
+    ws.commit(0, vec![Change::put("existing", payload.clone())])
+        .unwrap();
+    let path = native(&root, "state.json");
+    let receipt = native(&root, "accepted.json");
+    let original = fs::read(&path).unwrap();
+    assert_eq!(ws.read("existing").unwrap(), Some(payload.clone()));
+    let mut equivalent = original.clone();
+    equivalent.push(b' ');
+    write(&receipt, &equivalent).unwrap();
+    assert_eq!(ws.read("existing").unwrap(), Some(payload));
+    let mut mismatch = original.clone();
+    let offset = mismatch.windows(16).position(|w| w == [b'x'; 16]).unwrap();
+    mismatch[offset] = b'y';
+    write(&receipt, &mismatch).unwrap();
+    assert!(ws.snapshot().is_err());
+    assert!(
+        ws.commit(1, vec![Change::put("another", json!(1))])
+            .is_err()
+    );
+    assert_eq!(fs::read(&path).unwrap(), original);
+    write(&receipt, &original).unwrap();
+    assert_eq!(ws.generation().unwrap(), 1);
+    for bad in [b"{".as_slice(), br#"{"generation":1,"generation":1}"#] {
+        write(&path, bad).unwrap();
+        write(&receipt, bad).unwrap();
+        assert!(ws.snapshot().is_err());
+        assert_eq!(fs::read(&path).unwrap(), bad);
+    }
+}
+
+#[cfg(any(target_os = "linux", windows))]
+#[test]
+fn journal_publication_does_not_replace_unexpected_entry() {
+    use lasso_state::CommitPhase;
+    let root = temp();
+    let mut state = Workspace::open(root.path()).unwrap();
+    state.commit(0, vec![Change::put("a", json!(1))]).unwrap();
+    let journal = native(&root, "journal.json");
+    let result = state.commit_observed(1, vec![Change::put("a", json!(2))], |phase| {
+        if phase == CommitPhase::CandidateSynced {
+            write(&journal, b"foreign").unwrap();
+        }
+    });
+    assert!(result.is_err());
+    assert_eq!(fs::read(&journal).unwrap(), b"foreign");
+    drop(state);
+    assert!(Workspace::open(root.path()).is_err());
+    assert_eq!(fs::read(&journal).unwrap(), b"foreign");
+}
+
+#[test]
+fn interrupted_commit_preserves_committed_receipt_segments() {
+    for phase in [
+        "CandidateSynced",
+        "JournalSynced",
+        #[cfg(any(target_os = "linux", windows))]
+        "CandidateRestaged",
+        "Published",
+        "Accepted",
+        "Cleaned",
+    ] {
+        let root = temp();
+        let mut state = Workspace::open(root.path()).unwrap();
+        let receipt = b"retained operation receipt";
+        let id = state.stage_receipts(receipt).unwrap();
+        state
+            .commit(0, vec![Change::put("retired-segments", json!([id]))])
+            .unwrap();
+        drop(state);
+        let mut writer = child(&root, "commit", phase);
+        kill(&mut writer);
+        let reopened = Workspace::open(root.path()).unwrap();
+        assert_eq!(
+            reopened.read("retired-segments").unwrap(),
+            Some(json!([id]))
+        );
+        assert_eq!(reopened.read_receipts(&id).unwrap(), receipt);
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn partial_journal_staging_is_non_authoritative_after_actual_process_death() {
+    let root = temp();
+    let mut state = Workspace::open(root.path()).unwrap();
+    state
+        .commit(0, vec![Change::put("service", json!({"value":"old"}))])
+        .unwrap();
+    drop(state);
+    let mut writer = child(&root, "commit", "CandidatePartial");
+    assert!(matches!(Workspace::open(root.path()), Err(Error::Busy)));
+    let partial = fs::read(native(&root, "candidate.json")).unwrap();
+    assert!(!partial.is_empty());
+    assert!(
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(native(&root, "candidate.json"))
+            .is_err()
+    );
+    assert_eq!(fs::read(native(&root, "candidate.json")).unwrap(), partial);
+    assert!(serde_json::from_slice::<serde_json::Value>(&partial).is_err());
+    assert!(!native(&root, "journal.json").exists());
+    kill(&mut writer);
+    let reopened = Workspace::open(root.path()).unwrap();
+    assert_eq!(reopened.generation().unwrap(), 1);
+    assert_eq!(
+        reopened.read("service").unwrap(),
+        Some(json!({"value":"old"}))
+    );
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "requires pinned prior native state-fixture in LASSO_PRIOR_STATE_FIXTURE"]
+fn pinned_prior_reader_recovers_actual_killed_windows_writer() {
+    use sha2::{Digest, Sha256};
+    let prior = std::env::var_os("LASSO_PRIOR_STATE_FIXTURE").expect("prior reader path");
+    let expected_hash =
+        std::env::var("LASSO_PRIOR_STATE_FIXTURE_SHA256").expect("prior reader digest");
+    assert_eq!(
+        format!("{:x}", Sha256::digest(fs::read(&prior).unwrap())),
+        expected_hash
+    );
+    for phase in [
+        "CandidatePartial",
+        "CandidateSynced",
+        "JournalSynced",
+        "CandidateRestaged",
+        "Published",
+        "Accepted",
+        "Cleaned",
+    ] {
+        let root = temp();
+        let mut state = Workspace::open(root.path()).unwrap();
+        state
+            .commit(0, vec![Change::put("service", json!({"value":"old"}))])
+            .unwrap();
+        let receipt = b"retained operation receipt";
+        let id = state.stage_receipts(receipt).unwrap();
+        state
+            .commit(1, vec![Change::put("retired-segments", json!([id]))])
+            .unwrap();
+        drop(state);
+        let mut writer = child(&root, "commit", phase);
+        assert!(matches!(Workspace::open(root.path()), Err(Error::Busy)));
+        kill(&mut writer);
+        let result = Command::new(&prior)
+            .arg(root.path())
+            .arg("inspect")
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "prior reader failed at {phase}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let reopened = Workspace::open(root.path()).unwrap();
+        let published = matches!(phase, "Published" | "Accepted" | "Cleaned");
+        assert_eq!(
+            reopened.generation().unwrap(),
+            if published { 3 } else { 2 },
+            "{phase}"
+        );
+        assert_eq!(
+            reopened.read("service").unwrap(),
+            Some(json!({"value":if published {"new"} else {"old"}}))
+        );
+        assert_eq!(reopened.read_receipts(&id).unwrap(), receipt);
+    }
+    for phase in [
+        "CandidatePartial",
+        "CandidateSynced",
+        "JournalSynced",
+        "CandidateRestaged",
+        "Published",
+        "Accepted",
+        "Cleaned",
+    ] {
+        let root = temp();
+        let mut state = Workspace::open(root.path()).unwrap();
+        state
+            .commit(0, vec![Change::put("service", json!({"value":"old"}))])
+            .unwrap();
+        drop(state);
+        let mut writer = child(&root, "commit-fenced", phase);
+        assert!(matches!(Workspace::open(root.path()), Err(Error::Busy)));
+        kill(&mut writer);
+        let names = [
+            "state.json",
+            "accepted.json",
+            "candidate.json",
+            "journal.json",
+            "accepted.tmp",
+        ];
+        let image = || {
+            names
+                .iter()
+                .map(|name| fs::read(native(&root, name)).ok())
+                .collect::<Vec<_>>()
+        };
+        let before = image();
+        let result = Command::new(&prior)
+            .arg(root.path())
+            .arg("inspect")
+            .output()
+            .unwrap();
+        if matches!(phase, "CandidatePartial" | "CandidateSynced") {
+            assert!(
+                result.status.success(),
+                "prior reader refused unpublished candidate at {phase}"
+            );
+        } else {
+            assert!(
+                !result.status.success(),
+                "prior reader accepted reader-fenced {phase}"
+            );
+            assert_eq!(
+                image(),
+                before,
+                "prior reader changed fenced state at {phase}"
+            );
+        }
+        let reopened = Workspace::open(root.path()).unwrap();
+        let published = matches!(phase, "Published" | "Accepted" | "Cleaned");
+        assert_eq!(
+            reopened.snapshot().unwrap().minimum_reader_version(),
+            if published { 2 } else { 1 }
+        );
+    }
+    let root = temp();
+    drop(Workspace::open(root.path()).unwrap());
+    let journal = native(&root, "journal.json");
+    write(&journal, b"{incomplete").unwrap();
+    let result = Command::new(&prior)
+        .arg(root.path())
+        .arg("inspect")
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert_eq!(fs::read(journal).unwrap(), b"{incomplete");
 }

@@ -104,3 +104,47 @@ fn r5_rejects_non_json_padding_and_bounds_raw_lines() {
     );
     assert_eq!(verify_jsonl(&format!(" \t\r{bytes}")).unwrap().len(), 1);
 }
+
+#[test]
+fn previous_shapes_do_not_expand_native_append_or_verify() {
+    use sha2::{Digest, Sha256};
+    for (metadata, valid) in [
+        (json!({"runId":"r","runStatus":"success"}), true),
+        (
+            json!({"clientAddress":"local","forceSso":false,"method":"local"}),
+            true,
+        ),
+        (
+            json!({"clientId":"c","action":"a","targetIds":["demo"],"targetCount":1}),
+            true,
+        ),
+        (
+            json!({"clientId":"c","action":"a","operationId":"op","cancellationSupported":true,"targetIds":[],"targetCount":0}),
+            true,
+        ),
+        (
+            json!({"runId":"r","runStatus":"success","newField":true}),
+            false,
+        ),
+        (json!({"runId":{"nested":"x"},"runStatus":"success"}), false),
+        (
+            json!({"clientId":"c","action":"a","targetIds":["demo"],"targetCount":0}),
+            false,
+        ),
+    ] {
+        let mut row = event("previous");
+        row["metadata"] = metadata;
+        assert!(plan_append("", row.clone()).is_err());
+        row["sequence"] = json!(1);
+        row["previousHash"] = Value::Null;
+        let hash = format!("{:x}", Sha256::digest(serde_json::to_vec(&row).unwrap()));
+        row["eventHash"] = json!(hash);
+        row["chainStatus"] = json!("verified");
+        let text = row.to_string();
+        assert!(verify_jsonl(&text).is_err());
+        assert_eq!(
+            lasso_audit::verify_protected_reference(&text).is_ok(),
+            valid
+        );
+    }
+}

@@ -22,22 +22,52 @@ pub fn security(role: Role) -> V {
     }})
 }
 
+// Ordered public bootstrap contract. Membership does not imply installation.
+const DEFAULT_SERVICE_IDS: [&str; 12] = [
+    "@archive",
+    "@java",
+    "@localcert",
+    "@nginx",
+    "@traefik",
+    "@node",
+    "@python",
+    "@secretsbroker",
+    "echo-service",
+    "@serviceadmin",
+    "@tui",
+    "@cli",
+];
+
 pub fn capabilities(services: &[V]) -> V {
-    let mut roles: Vec<_> = services.iter().map(|s|json!({"id":s["id"],"role":if s["role"]=="provider" {"provider"}else{"service"},"enabled":s["enabled"]!=false,"defaultBaseline":false})).collect();
+    let mut roles: Vec<_> = services
+        .iter()
+        .map(|s| {
+            let member = s["id"]
+                .as_str()
+                .is_some_and(|id| DEFAULT_SERVICE_IDS.contains(&id));
+            json!({
+                "id": s["id"],
+                "role": if s["role"] == "provider" { "provider" } else { "service" },
+                "enabled": s["enabled"] != false,
+                "defaultBaseline": member
+            })
+        })
+        .collect();
     roles.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
     let group = |id, label, methods: V, prefix, mutating| json!({"id":id,"label":label,"methods":methods,"pathPrefix":prefix,"mutating":mutating});
     json!({"capabilities":{
-        "runtime":{"version":env!("CARGO_PKG_VERSION")},
+        "runtime":{"version":env!("SERVICE_LASSO_BUILD_VERSION")},
         "api":{"contractVersion":"service-lasso.runtime-capabilities.v1","endpointGroups":[
             group("health","Health",json!(["GET"]),"/api/health",false),
             group("runtime","Runtime",json!(["GET","POST"]),"/api/runtime",true),
             group("services","Services",json!(["GET","POST"]),"/api/services",true),
             group("dashboard","Dashboard adapter",json!(["GET"]),"/api/dashboard",false),
+            group("dependencies","Dependency graph",json!(["GET"]),"/api/dependencies",false),
             group("operator-v2","Operator v2",json!(["GET","POST"]),"/api/operator/v2",true),
             group("operator-mcp","Operator MCP",json!(["POST"]),"/api/mcp",true)
         ]},
         "features":{"serviceDiscovery":true,"lifecycleActions":true,"runtimeOrchestration":false,"dashboardAdapter":true,"serviceMetadata":false,"updates":false,"recovery":false,"setupSteps":false,"dependencyGraph":true,"operatorVariables":false,"operatorNetwork":false,"operatorMetrics":false,"operatorTelemetry":false,"operatorLogShipping":false,"operatorLogs":true,"operatorMcp":true,"serviceFiles":false,"providerConnections":false,"workflowFacade":false,"localRouteGeneration":false,"lanBinding":false,"autostart":false,"monitor":true,"updateScheduler":false},
-        "baseline":{"defaultServiceIds":[],"discoveredServiceCount":services.len(),"serviceRoles":roles},
+        "baseline":{"defaultServiceIds":DEFAULT_SERVICE_IDS,"discoveredServiceCount":services.len(),"serviceRoles":roles},
         "compatibility":{"serviceAdmin":{"minimumApiContractVersion":"service-lasso.runtime-capabilities.v1","runtimeApiBaseUrlRequired":true,"supportsDashboardAdapter":true,"supportsSafeSecretMetadataOnly":true,"preferredEndpointGroups":["dashboard","services","operator-v2"],"notes":["Native token-mode discovery; unsupported feature flags remain false.","Provider login and Broker first-run provisioning are unavailable."]}}
     }})
 }
