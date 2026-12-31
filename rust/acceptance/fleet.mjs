@@ -224,13 +224,25 @@ try{
   const declaredDoctor=(await request('/api/operator/v2/services/api/recovery?limit=25')).doctor;
   const referenceDoctor=(await ref('/api/operator/v2/services/api/recovery?limit=25')).doctor;
   assert.equal(referenceDoctor.availability.available,true);
-  assert.equal(declaredDoctor.availability.available,false);
-  assert.equal(declaredDoctor.availability.reasonCode,'source_unavailable');
-  assert.equal(declaredDoctor.expectedRevision,null);
+  assert.equal(declaredDoctor.availability.available,true);
+  assert.equal(declaredDoctor.availability.reasonCode,null);
+  const configuredRecovery=await request('/api/operator/v2/services/api/recovery?limit=25');
+  assert.equal(declaredDoctor.expectedRevision,configuredRecovery.definitionRevision);
+  assert.ok(typeof declaredDoctor.expectedRevision==='string'&&declaredDoctor.expectedRevision.length>0);
   for(const field of ['id','requiredProfile','requiredScopes','confirmationPolicy','bindingRequirements'])assert.deepEqual(declaredDoctor[field],referenceDoctor[field]);
-  witnessed.push('configured doctor deliberately unavailable with null grant pending #2416; reference executor available');
+  witnessed.push('configured doctor available with exact revision and reference grant shape');
   assert.equal(await owner.close(),true);owner=null;
   assert.equal(await reference.close(),true);reference=null;
+  manifest.doctor.steps[0].command=join(root,'missing-doctor-program');
+  await writeFile(manifestPath,JSON.stringify(manifest));
+  await open();
+  const unavailableDoctor=(await request('/api/operator/v2/services/api/recovery?limit=25')).doctor;
+  assert.equal(unavailableDoctor.availability.available,false);
+  assert.equal(unavailableDoctor.availability.reasonCode,'source_unavailable');
+  assert.equal(unavailableDoctor.expectedRevision,null);
+  witnessed.push('configured doctor with missing executable refuses grant');
+  assert.equal(await owner.close(),true);owner=null;
+  delete manifest.doctor;
   manifest.artifact={kind:'archive',source:{type:'github-release',repo:'fixture/fleet',tag:'v1'},platforms:{default:{assetName:'fixture.zip',archiveType:'zip',command:'fixture',sha256:'a'.repeat(64)}}};
   await writeFile(manifestPath,JSON.stringify(manifest));
   await open();
@@ -248,4 +260,4 @@ try{
   if(reference)assert.equal(await reference.close(),true,'reference owned-child shutdown');
   if(passed)await rm(root,{recursive:true,force:true});else console.error('Retained generated fleet evidence at '+root);
 }
-console.log(JSON.stringify({ok:true,scope:nativeOnly?'native-fleet-http':'native-fleet-http-and-client',witnessed,limits:['generated local native processes','doctor execution unavailable pending #2416','reference empty reload is refused under unchanged Go target contract','reference and backend qualification remain separate']}));
+console.log(JSON.stringify({ok:true,scope:nativeOnly?'native-fleet-http':'native-fleet-http-and-client',witnessed,limits:['generated local native processes','implicit restart doctor remains under #2440','reference empty reload is refused under unchanged Go target contract','reference and backend qualification remain separate']}));

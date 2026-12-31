@@ -201,3 +201,30 @@ without requiring a provider daemon.
 Inventory checked-in declarations and preserve fail-closed denials for unsupported
 interactive, Broker secret mutation and isolation requirements until their actual
 native proof is present; an inventory is not behavioral qualification.
+
+## R1.2723 · Interrupted journal publication (#2723)
+
+The Linux native writer must publish a complete, synced journal atomically before it
+can publish the next state generation. Interruption during journal creation must
+leave only the existing non-authoritative candidate slot, so both current and
+older readers can discard it under their existing lease and validation rules.
+An existing malformed or contradictory authoritative journal remains a closed
+failure with its original bytes preserved. Preserve reader fences, accepted
+state, stale-writer exclusion, receipts and no-replay semantics. Verify actual
+process death at publication boundaries, including retained operation data;
+separate observed reproduction from any uncollected hosted failure.
+
+## R1.2751 · Windows interrupted journal publication (#2751)
+
+On Windows, stage the complete journal in the existing non-authoritative candidate
+slot, flush it, and publish that same held object relative to the held state
+folder without replacing any existing journal. Never reopen a caller-selected
+path to publish or remove an unowned object. A hard exit during staging must
+leave no partial authoritative journal; prior readers may discard the candidate.
+An existing corrupt or contradictory journal remains a closed failure with its
+bytes preserved. Preserve reader fences, accepted state, stale-writer exclusion,
+retained operations and no-replay semantics. Verify real native Windows process
+termination during partial staging and at durable phases, with ownership and
+complete process exit established before recovery; keep platform, architecture,
+reader and candidate identities explicit. Linux behavior remains unchanged.
+macOS is a separate native-evidence follow-up, not a Windows proof.

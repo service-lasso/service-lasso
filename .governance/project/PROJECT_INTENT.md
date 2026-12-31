@@ -1,42 +1,109 @@
 # Project Intent
 
+Development #2464 / #2348 under #2379 maps cooperative command coverage to SPEC-2464 C1-C3.
+
+Development #2577 under #2286 covers generated operator restore in SPEC-2577 P1-P2.
+
+Development #2545 under #2286 covers protected replay admission in SPEC-2545 P1-P2.
+
+Development #2546 under #2542 covers packaged keyboard reload in SPEC-2546 K1-K2.
+
+Development #2524 under #2379 covers catalog store proof in SPEC-2524 S1-S2.
+
+Development #2523 under #2379 covers Echo store inventory in SPEC-2523 I1-I2.
+
+Development #2522 under #2379 covers Echo TUI custody in SPEC-2522 E1-E2.
+
 Development #2507 under #2267 covers ranged endpoint custody in SPEC-2507 P1-P2.
 
 
 
+
+Preserve durable claim test evidence and deterministic teardown under #2486.
 Development #2293 · SPEC-2293 C1–C2 adds supervised cancellation before dispatch for authenticated native MCP update checks and downloads under #2379.
 Development #2363 · SPEC-2363 BI1–BI3 restores installed Broker inventory source identifiers with strict closed metadata, qualified-ID bounds and real provider read-only proof. No live runtime changes or release.
 
 
+Development #2300 · SPEC-2300 S1–S4 adds explicit generated-workspace Broker
+enrollment and public setup readiness from protected identity/store evidence.
+Preserve default refusal, locked-store recovery, private credential custody and
+the outstanding native provisioning and packaged-client qualification gates.
+
+Development #2347 · SPEC-2347 requires strict current-run generated store and startup previous-reader receipts without expanding live or host qualification.
+
 Development #2325 · SPEC-2325 FACT-1..2 / PROOF-1. Expose a read-only generation-zero provenance factory as a prerequisite of native metrics #2318.
+Development #2701 · SPEC-2318 PROOF-1. Publish controlled fixture exit requests atomically for reliable natural-exit proof.
+Development #2318 · SPEC-2318 MET-1..5, COUNT-1, TIME-1, LOG-1, DTO-1 and PROOF-1..4. Produce durable native lifetime metrics only from trusted observed effects; preserve unknown history, rollback fencing and unavailable sources. Cross-platform, protected recovery and open command/workflow prerequisites remain required.
+Development #2429 / SPEC-2429 M1-M3 adds shared durable operator Graph preferences with service-scoped conditional revisions.
 
 Development #2306 · SPEC-2306 R1–R3 adds a read-only redacted native Broker runtime-identity/store projection for #2300, preserving locked-vault recovery and private credential boundaries.
+- #2436 / SPEC-2436 A1-A3. Record closed login validation outcomes before releasing native browser sessions.
 
+
+Development #2566 under #2261 covers isolated local certificate setup in SPEC-2566 P1-P2.
+
+
+Require unattended cross-feature client checks with pinned source and distinct installed evidence (#2477).
 Development #2382 requires the same Rust supervisor and scoped operation ledger for native MCP standard streams and HTTP.
 
+
+Verify prior operator profile return against actual Broker authority under #2489.
 Development #2319 / SPEC-2319 adds an owned versioned native Inbox metadata source and truthful counts, preserving missing-source and foreign-state refusal.
 
+
+Require a private verified protected rollback copy before any return decision under #2485.
 Development #2286 / SPEC-2286 qualifies protected credential and operator ledger handover using generated disposable state, exclusive custody and fail-closed real native proof.
+
+Development #2529 under #2379 covers protected prefix recovery in SPEC-2529 P1-P2.
+For #2647 verify both prior audit chains as part of generated protected handover.
+- #2653 · SPEC-2653-protected-continuity C1–C2 · Bind generated prior histories to verified operation evidence (#2286, #2647).
+For #2634 provide bounded operator Audit snapshots from verified native lifecycle events.
+For #2584 expose authenticated lifecycle Audit HTTP reads under SPEC-2584 A1–A2; login and external historical sources remain separate.
 - #2431 / SPEC-2431 Q1-Q4. Native operator Queue record, projection, review and guarded remediation.
+
+
+Development #2575 under #2384 covers installed operator routing in SPEC-2575 R1-R2.
+- #2655 · SPEC-2655-unified-hosts U1–U2 · Reuse the same installed artifacts across routing and Linux recovery under #2384.
+- #2660 · SPEC-2660-host-transports L1–L2 · Exercise installed API and MCP transports on both native Linux hosts under #2384.
+- #2641 · SPEC-2641 P1–P3 · Check update hook bindings, rollback order and failure outcomes.
+- #2676 · SPEC-2676 M1–M2 · Bind the expanded installed HTTP checks to Linux host verification.
+
 
 Development #2380 · SPEC-2380 OP1–OP2 requires observed archival and cancellation behavior before operation qualification.
 
+
+#2425 · Verify stopped native journals with the exact candidate reader before rollback. A probe alone cannot authorize selection.
 Development #2371 · SPEC-2371 U1–U2. Project actual installation and passive update observations into operator inventory and detail.
+
+Development #2490 under #2286 tracks restored terminal replay, interrupted claims and fresh dispatch in SPEC-2490 R1-R2.
 
 Development #2304 verifies the installed native embedding entry under SPEC-2304 with no bundled operator binaries.
 
 
 - #2384 / SPEC-2384 Q1-Q3. Bind installed Rust product qualification to exact candidates, native journeys and the complete supported host matrix.
+- #2685 / SPEC-2685 S1-S2. Reject incomplete Linux task observations during installed operator cancellation and recovery.
 Development #2312 · SPEC-2312 CAT-1..3 / PROOF-1. Recover bounded transient catalog GET failures and expose safe actionable categories without weakening release verification.
+- #2687 / SPEC-2687 E1-E2. Distinguish catalog failure categories in generated Echo gateway trials.
 
 Development #2202 · SPEC-2202 R0–R7. Migrate Core and API to a replaceable native Rust engine with separate supervisor and authenticated updater. Preserve on-demand catalog acquisition, existing consumers and reversible workspace ownership.
+- #2515 / SPEC-2515 G16-G17. Test private generated configuration staging and refusal on Linux x64 without activating Runtime writes.
+#2673 preserves ordinary Darwin fast-task custody with positive original-only completion evidence under SPEC-2673 T1-T3; PTY activation remains #2609.
 
 
 - **#2459 · Broker producer compatibility**
 Preserve explicit public producer identities under SPEC-2459 P1–P2.
 Development #2309 / SPEC-2309 adds responsive owned one-shot terminal outcomes and cancellation after #2302, preserving private bounded output and definitive custody.
 
+
+Bound current-run log search to verified process capture and authenticated disclosure (#2480).
 Delivered #2251 in #2281 (`72d28e38`) binds SPEC-2202 R5.2251 to authenticated durable native workflow admission, declared scheduling, fixed lifecycle capabilities and isolated restart/denial evidence. No live migration or default switch.
+
+
+- **#2443 · Operator confirmation**
+Match public preview phrases and effect descriptions to the admitted action under SPEC-2443 P1–P2.
+
+Development #2537 under #2379 covers staging repeat verification in SPEC-2537 C1-C2.
+
 
 Development #2280 · SPEC-2280 RESP-1..4 / PROOF-1. Preserve terminal command responses and explicitly version asynchronous workflow admission.
 
@@ -51,6 +118,8 @@ Development #2279 extends SPEC-2202 R5 through SPEC-2279 CAL-1/POL-1/POL-2/INT-1
 Preserve the trusted action actor across native scheduled and manual execution under SPEC-2441 P1–P2.
 Development #2278 · SPEC-2278 EXEC-1..3 / PAY-1..2 / PROOF-1. Execute validated manifest-owned native command actions under existing custody and authorization.
 
+
+Native direct stdin remains opt-in and tied to owned process lifetime (#2476, SPEC-2476 D1–D2).
 Development #2364 / SPEC-2364 H1–H3 restores measured current operator inventory health with read-only probes and truthful missing-source states.
 
 Development #2337 binds declared Linux PTYs to native supervisor custody under SPEC-2337. Private attachment remains local to an owning runtime and launch.
@@ -60,6 +129,11 @@ Development #2194 · SPEC-2194 R0–R4. Connect the read-only native API to an i
 Development #2185 · SPEC-2185 R0–R5. Evaluate a native Rust engine and API using sanitized snapshots, external TypeScript compatibility checks and an isolated process supervisor. Retain current production ownership, catalog acquisition and release boundaries throughout this pilot.
 
 Development #2193 / SPEC-2193 DIAG-1..5 makes intermittent staging failures observable through closed safe boundary/assertion records while preserving all required evidence and release authority.
+Development #2689 / SPEC-2689 P1–P2 distinguishes PTY helper responses from rejected staging requests.
+
+
+Development #2498 under #2274 covers stateless MCP HTTP reconnect evidence in SPEC-2498 H1-H2.
+
 
 Development #2372 · SPEC-2372 U1–U2/P1 admits exact verified update candidates through the existing guarded operator install operation; preserves v1 and closed clients.
 
@@ -1859,6 +1933,8 @@ Active SPEC-1923-SOURCE-API-LIFECYCLE / SOURCE-API-1..4 owns tests/operator-sour
 
 Active SPEC-1925-WINDOWS-OPERATOR-FIXTURE / WIN-FIXTURE-1..4 owns shared fixture controller/worker/private utility+constant PS helper, tests and dedicated hosted workflow. Current-owner+SYSTEM directory/file ACL readback before sensitive writes, literal selected Node/npm-cli build, truthful platform cleanup. Actual Windows CI and separate Linux lifecycle proof required; no runtime/native/release authority changes.
 
+Development #2422 / SPEC-2422 H1-H3 retains recurrence authority while bounding terminal history.
+
 Core #2001 / SPEC-2001 adds Linux same-OS-owner generation-bound local TUI sessions after actual secure setup and credential acknowledgement; explicit remote authentication and first-run gates remain authoritative.
 
 #1991 Development: SPEC-002 AC-4CG.1991 binds generation-owned Admin upstream to the matching current endpoint allocation and projects both API environment names at launch/restart. Remove fixed17883 manifest overrides; preserve unrelated callers and secure onboarding. Owned pinned Admin read-only identity/setup proof precedes integrated browser mutations.
@@ -1870,13 +1946,20 @@ journeys and composes their read disclosure and mutation availability with the
 existing canonical guarded owners. Actual private-stack TUI proof follows the
 source tests and reviewed merge.
 
+Development #2413 / SPEC-2413 A1-A3 binds v2 setup and action forms to native preflight and supervised effects.
+
 Development #2038 limits the native first-custody and hard-crash qualification suites to Linux and Windows. General macOS runtime tests continue to run.
 
 Development #2064 / AC-7G.2064 authenticates bundled release metadata reads
 with an explicitly passed, metadata-only staging credential.
 
+Development #2411 / SPEC-2411 F1-F3 binds scalar configuration previews to the private writable editor, exact actor, catalog revision and verified publication.
+
 Development #2070 / AC-7G.2070 requires explicit confirmation for v1 install,
 config and start, preserving canonical Admin and v2 guarded operation contracts.
+
+Development #2412 / SPEC-2412 H1-H3 adds private editor history, redacted comparisons and confirmed restoration.
+For #2644 expose the effective catalog-bound startup policy to authenticated API readers.
 
 Development #1974 / AC-7G.1974 projects insufficient lifecycle profiles as
 permission_denied while preserving genuine dependency blockers and guards.
@@ -1941,14 +2024,86 @@ Development #2381 / SPEC-2381 S1-S3 binds native recurrence and scheduled action
 
 SPEC-2329 binds interactive Linux process proofs to a private terminal owner under the existing custodian.
 
+Development #2417 / SPEC-2417 L1-L3 executes the declared reload only for the confirmed native service owner.
+
 ### #2366 · Certificate validity
 Track public local provider validity in Infrastructure under SPEC-2366-certificates CV1–CV2.
 
 ### #2370 · Rust Lab TUI delivery
 Track verified on-demand paired operator admission under SPEC-2370 LP1–LP2 for #2365.
 
+Development #2383 / SPEC-2383 L2383-1..6 stages the canonical native launcher and exact distribution composition, preserving catalog-only clients and separate updater authority. Gateway lifecycle/listener/discovery interfaces remain coordinated prerequisites; foundation proof does not imply default adoption or full command parity.
+#2705 / SPEC-2384 Q5 binds source-built launcher qualification to four active native Windows and Linux hosts; Darwin remains deferred and installed release qualification remains separate.
+Explicit CLI baseline bootstrap compatibility remains separately tracked by #2454 under SPEC-2383 L2383-3/L2383-5. Native start/restart preserves the existing durable policy; actual reference baseline effects do not authorize implicit acquisition or StartAll.
+
+- #2317 / SPEC-2317. Rehearse isolated installed and staged Chromium dashboards with real custody and restart.
 #2415 maps SPEC-2415 FLEET1–FLEET4 to native runtime operator actions and truthful
 recovery reads for TUI #374; #2416 separately owns doctor execution.
 
 ### #2444 · Transition safety
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
+- #2677 · SPEC-2677 D1–D2 · Restore the read-only dependency group in public Rust discovery.
+For #2629 use bounded launch-specific HTTP check history for Dashboard without adding traffic.
+- #2678 · SPEC-2678 D1–D2 · Match default service discovery metadata and exact membership.
+- #2650 · SPEC-2650-protected-profile P1–P2 · Require a settled, canonical previous operator profile before protected rehearsal (#2286).
+
+
+
+Under #2626 keep stopped diagnostic log provenance explicit and separate from live native streams.
+Development #2672 under #2466 covers private generated preview observations in SPEC-2672 O1-O4, reusing #2626 custody; no production source activation or new public flags.
+
+- #2657 · SPEC-2657-installed-sdk M1–M2 · Run the complete SDK inventory on the packaged Rust gateway under #2384.
+- #2658 · SPEC-2658-installed-transports T1–T2 · Require same-extraction REST, viewer, HTTP SDK and stdio SDK observations under #2384.
+
+- #2692 · SPEC-2692 O1–O2 · Observe bounded Linux installed executable transitions under #2384.
+
+Development #2339 extends stopped database rehearsal to the catalog Echo TUI with its own isolated data path under SPEC-2339.
+
+- #2555: The generated Echo rollback rehearsal waits within its original deadline for its verified owner listener before one history read; see [SPEC-2555](../specs/SPEC-2555-echo-listener.md).
+
+Development #2316 · SPEC-2316 D2–D4 binds the existing owned Inbox count snapshot to the authenticated native dashboard projection without read-time initialization. Missing or invalid producers remain unavailable; broader Inbox, Admin and dashboard qualification remains open.
+
+Development #2531 under #2379 covers signed operator trials in SPEC-2531 C1-C2.
+
+SPEC-2416 DR1–DR5 governs standalone supervised recovery doctor execution and durable redacted history; implicit restart authority remains with #2440.
+Development #2533 under #2379 covers Rust candidate channel trials in SPEC-2533 C1-C2.
+
+Development #2554 under #2384 covers cold operator staging in SPEC-2554 C1-C2.
+
+Development #2561 under #2384 covers live catalog launch in SPEC-2561 E1-E2.
+Development #2563 under #2384 binds installed acceptance journeys to one pin set in SPEC-2563 J1-J2.
+Development #2542 under #2384 covers installed TUI recovery and offline cache trials in SPEC-2542 C1-C3.
+
+SPEC-2594 T1–T2 governs observer timeout fixture ordering; #2416 composes the signed #2594 prerequisite without assuming ownership or closure of #2595.
+
+SPEC-2519 S1–S2 governs within-call snapshot validation; #2416 composes the reviewed #2519 prerequisite without taking ownership of #2520.
+
+Development #2718 integrates command custody and standalone Doctor under
+SPEC-2718 I1–I4 while retaining SPEC-2340 and SPEC-2416 guarantees. Action forms,
+reload and workflow command leaves remain separate work.
+
+Development #2463 fixture-owned command-query lifetime observation is governed by SPEC-2463-fixture-lifetime F1–F2; diagnostic evidence is not repair or qualification.
+
+Development #2730 under #2554 updates the production archive dependency pin to 8.2.2 in SPEC-2730 A1–A2, superseding the vulnerable 8.1.6 candidate.
+
+Development #2733 links the documentation tooling audit prerequisite to #2730 under SPEC-2730 A3; retain unchanged audit and real consumer proof obligations.
+
+SPEC-2440 RD1–RD5 governs the explicitly confirmed single-service restart-bound
+Doctor slice. It preserves existing Broker-consumer and prepared-checkout refusal
+until their separately owned authority is delivered.
+
+Development #2723 · SPEC-2202 R1.2723: repair interrupted Linux native journal publication without weakening existing custody, reader, receipt or refusal guarantees; native Windows and macOS follow-up is #2751.
+
+Development #2742 diagnoses the intermittent Windows supervised command recovery
+readiness timeout under SPEC-2742 W1–W3. Preserve the original unwrapped scenario
+and independently observe owned process exit; retain the unresolved root cause.
+
+Development #2745 instruments the existing real rotation failure assertion under
+SPEC-2745 D1–D2. Preserve all lifecycle assertions and deadlines; the historical
+503 and its relationship to #2463 remain unresolved until directly evidenced.
+
+Development #2750 · SPEC-2750: preserve the native restart failure while exposing only bounded closed known-case categories; no historical root cause inferred.
+
+Development #2513: SPEC-2513 O1–O2 governs an explicit linked workflow/command offline inspection profile and generated-package joint proof, retaining current legacy v1 behavior and restart Doctor fence. Doctor settlement remains #2526.
+
+Development #2464 follow-up: SPEC-2464 C4 requires verified fixture-owned crash custody and closed difference classification before claiming byte-preserving refusal, retaining original tests and deadlines.

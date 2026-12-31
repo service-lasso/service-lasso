@@ -21,20 +21,22 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut workspace = Workspace::open(&args[1])?;
     match args[2].as_str() {
         "hold" => wait(),
-        "commit" => {
+        "commit" | "commit-fenced" => {
             let generation = workspace.generation()?;
-            workspace.commit_observed(
-                generation,
-                vec![Change::put("service", serde_json::json!({"value": "new"}))],
-                |phase| {
-                    if args
-                        .get(3)
-                        .is_some_and(|wanted| wanted == &format!("{phase:?}"))
-                    {
-                        wait();
-                    }
-                },
-            )?;
+            let changes = vec![Change::put("service", serde_json::json!({"value": "new"}))];
+            let observe = |phase| {
+                if args
+                    .get(3)
+                    .is_some_and(|wanted| wanted == &format!("{phase:?}"))
+                {
+                    wait();
+                }
+            };
+            if args[2] == "commit-fenced" {
+                workspace.commit_observed_with_minimum_reader(generation, changes, 2, observe)?;
+            } else {
+                workspace.commit_observed(generation, changes, observe)?;
+            }
         }
         "broker-presence" => println!(
             "{}",

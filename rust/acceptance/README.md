@@ -84,8 +84,12 @@ cache, checks offline reuse and hashes, and selects the Rust companion from
 the verified TUI archive. It uses six unchanged CLI commands, observes a
 real TUI refresh across worker loss with the same process and service, and
 runs cold/warm Echo installation and recovery. No account, prepared operator,
-API token or pre-existing service is required. Normal full mode stays red
-until Admin, embedding, upgrade and host coverage (#2289, #2290) pass.
+API token or pre-existing service is required. Full Linux mode also holds one
+catalog TUI pane across a signed trial refusal, activation, two recoveries and
+rollback, with six fresh service observations and CLI reads alongside API and
+MCP checks. The trial uses disposable signing keys; the catalog CLI may still
+be Go. Full mode remains red until Admin, embedding, upgrade and supported-host
+coverage (#2289, #2290) pass independently.
 The contracts and full scopes use measured SDK receipts from mcp.mjs.
 Each receipt separates successful calls, resources, templates and denials.
 Only completed writes count. The runner reports missing names in
@@ -179,3 +183,15 @@ against the current host and the five executable hashes. A zero process status
 with outstanding automation still fails qualification. The summary reports
 counts only and tracks live handover and release separately. Run
 `python3 -B rust/acceptance/test_migration_evidence.py` for the negative cases.
+
+### Selected action and setup ownership (#2413)
+
+On Linux, build the API examples, gateway, state and process fixtures and the
+pinned Rust TUI `contract_probe`. Set `SELECTED_PROBE` and
+`SELECTED_PROBE_SHA256` to the absolute probe path and its SHA-256, then run
+`action-forms.mjs`, `selected-actions.mjs`, and
+`selected-setup-interruption.mjs`, and `selected-setup-fault.mjs` with the binary directory. The first compares
+unchanged reference DTOs; the others exercise authenticated HTTP, actual
+command and setup effects, revocation, replay and supervised owner loss. The
+controlled fault proof retains its private fixture and marker after uncertain custody. The
+proofs use generated private catalogs and do not qualify an installed package.

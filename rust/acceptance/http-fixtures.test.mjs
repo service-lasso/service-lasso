@@ -60,3 +60,9 @@ test('too many observed records cannot authorize clean fixture removal',async()=
   finally{assert.equal(await child.close(),false);}
   assert.equal(count,256);
 });
+test('intentional interruption confirms the owned child was killed',async()=>{
+  const child=start('console.log(JSON.stringify({api:"http://127.0.0.1:1234"}));process.stdin.resume()');
+  assert.equal(await child.ready,'http://127.0.0.1:1234');
+  assert.equal(await child.interruptOwner(),true);
+  assert.equal(await child.interruptOwner(),false);
+});

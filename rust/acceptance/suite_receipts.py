@@ -1,6 +1,8 @@
 """Validate process-local suite results without publishing raw subprocess data."""
 import hashlib
 import json
+import platform
+import sys
 import re
 import subprocess
 import threading
@@ -70,6 +72,35 @@ def client_proof(value):
     require(digest(cold["sha256"]) and cold["sha256"] == warm["sha256"])
 
 
+def verify_channel(value):
+    bins = value["echo"]["binaries"]
+    pins = {key: value["operators"][key]["binarySha256"] for key in ("@cli", "@tui")}
+    verify_channel_identities(value["channel"], bins, pins)
+
+
+def verify_channel_identities(channel, bins, pins):
+    stages = ("baseline", "trial-refused", "activated", "recovered", "recovered-again", "rolled-back")
+    require(isinstance(channel, dict) and set(channel) == {
+        "cliReads", "retainedPane", "closed", "identities", "stages", "host"})
+    require(channel["closed"] is True and channel["retainedPane"] is True
+            and type(channel["cliReads"]) is int and channel["cliReads"] == len(stages))
+    require(sys.platform == "linux" and type(channel["host"]) is str
+            and channel["host"] in {"linux-x86_64", "linux-aarch64"}
+            and channel["host"] == "linux-" + platform.machine())
+    require(isinstance(bins, dict) and set(bins) == {"lasso-gateway", "lasso-api", "lasso-process-custodian"})
+    require(all(isinstance(v, str) and re.fullmatch("[0-9a-f]{64}", v) for v in bins.values()))
+    require(isinstance(pins, dict) and set(pins) == {"@cli", "@tui"}
+            and all(isinstance(v, str) and re.fullmatch("[0-9a-f]{64}", v) for v in pins.values())
+            and len(set(pins.values())) == 2 and channel["identities"] == {**bins, **pins})
+    rows = channel["stages"]
+    require(isinstance(rows, list) and len(rows) == len(stages))
+    last = 0
+    for row, stage in zip(rows, stages):
+        require(isinstance(row, list) and len(row) == 2 and row[0] == stage
+                and type(row[1]) is int and row[1] > last)
+        last = row[1]
+
+
 def assess(name, raw, code, reference):
     result = {"ok": False, "exitCode": code}
     if len(raw) > LIMIT:
@@ -88,6 +119,8 @@ def assess(name, raw, code, reference):
                     blocked[key] = len(entries)
         if name == "clients":
             client_proof(value)
+            if value.get("focused", False) is False:
+                verify_channel(value)
             result.update(cliReads=6, reconnected=True)
         else:
             cases = value["cases" if name == "providers" else "passed"]

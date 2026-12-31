@@ -11,11 +11,13 @@ pub(crate) enum Operation {
     Resolve,
     Writeback,
     Provision,
+    RootCa,
+    IssueLeaf,
 }
 impl Operation {
     pub(crate) fn method(self) -> &'static str {
         match self {
-            Self::Status | Self::Telemetry => "GET",
+            Self::Status | Self::Telemetry | Self::RootCa => "GET",
             _ => "POST",
         }
     }
@@ -26,6 +28,8 @@ impl Operation {
             Self::Resolve => "/v1/resolve",
             Self::Writeback => "/v1/writeback",
             Self::Provision => "/v1/provisioning/operations/apply",
+            Self::RootCa => "/v1/trust/tls/root-ca",
+            Self::IssueLeaf => "/v1/trust/tls/issue-leaf",
         }
     }
 }

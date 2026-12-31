@@ -5,6 +5,9 @@ edition = "2024"
 publish = false
 
 [dependencies]
+base64 = "0.22"
+lasso-audit = { path = "../../audit" }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 lasso-state = { path = "../../state" }
 anyhow = "1"
 serde_json = "1"

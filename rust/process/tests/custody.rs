@@ -498,3 +498,49 @@ fn final_stop_snapshot_has_source_totals_after_real_eof() {
     assert!(owner.stop_snapshot().is_err());
     owner.stop().unwrap();
 }
+
+#[test]
+fn final_stop_witness_distinguishes_observed_natural_exits() {
+    use lasso_process::StopWitness;
+    let _fixture = fixture_scope();
+    for (code, expected) in [
+        ("0", StopWitness::Exited),
+        ("1", StopWitness::Crashed),
+        ("7", StopWitness::Crashed),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let mut config = spec("metrics-controlled", None);
+        config.cwd = root.path().to_owned();
+        let mut owner = OwnedService::start(&custodian(), config).unwrap();
+        let pending = root.path().join("end-run.pending");
+        std::fs::write(&pending, code).unwrap();
+        std::fs::rename(pending, root.path().join("end-run")).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while owner.status().unwrap().running {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(10));
+        }
+        let final_state = owner.stop_snapshot().unwrap();
+        assert_eq!(final_state.stop_witness, Some(expected));
+        let mut legacy = serde_json::to_value(final_state).unwrap();
+        legacy.as_object_mut().unwrap().remove("stop_witness");
+        assert_eq!(
+            serde_json::from_value::<lasso_process::Snapshot>(legacy)
+                .unwrap()
+                .stop_witness,
+            None
+        );
+    }
+}
+
+#[test]
+fn final_stop_witness_records_confirmed_owned_dispatch() {
+    use lasso_process::StopWitness;
+    let _fixture = fixture_scope();
+    let mut owner = OwnedService::start(&custodian(), spec("sleep", None)).unwrap();
+    let final_state = owner.stop_snapshot().unwrap();
+    #[cfg(unix)]
+    assert_eq!(final_state.stop_witness, Some(StopWitness::Stopped));
+    #[cfg(windows)]
+    assert_eq!(final_state.stop_witness, Some(StopWitness::Stopped));
+}

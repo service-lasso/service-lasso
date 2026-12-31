@@ -882,12 +882,14 @@ fn runtime_startup_is_opt_in_bound_to_catalog_and_applied_once() {
     );
     let mut rt = s.open().unwrap();
     assert!(!rt.autostart_enabled().unwrap());
+    assert!(!rt.observed_autostart().unwrap());
     rt.apply_startup().unwrap();
     assert!(!rt.running("auto"));
     let rev = rt.revision();
     rt.apply_runtime(rev, SetAutostart(true), &[]).unwrap();
     assert!(rt.apply_runtime(rev, SetAutostart(false), &[]).is_err());
     assert!(rt.autostart_enabled().unwrap());
+    assert!(rt.observed_autostart().unwrap());
     assert!(!rt.running("auto"));
     rt.shutdown().unwrap();
     drop(rt);
@@ -907,11 +909,13 @@ fn runtime_startup_is_opt_in_bound_to_catalog_and_applied_once() {
     );
     let mut rt = s.open().unwrap();
     assert!(!rt.autostart_enabled().unwrap());
+    assert!(!rt.observed_autostart().unwrap());
     rt.apply_startup().unwrap();
     assert!(!rt.running("new") && !rt.running("auto"));
     rt.apply_runtime(rt.revision(), SetAutostart(false), &[])
         .unwrap();
     assert!(!rt.autostart_enabled().unwrap());
+    assert!(!rt.observed_autostart().unwrap());
     rt.shutdown().unwrap();
 }
 
