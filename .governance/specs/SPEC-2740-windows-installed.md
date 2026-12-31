@@ -55,3 +55,23 @@ Before and after execution, classify the independently checked checkout as
 exact or CRLF-only materialization and bind that category in the closed receipt;
 reject every other difference. This classification does not authorize executing
 normalized or otherwise changed worktree bytes.
+
+## W5 · Recovery authority and path-free partial evidence
+A fresh ordinary `serve` process has no retained-supervisor authority merely
+because an external test controller observed the preceding Job empty. Preserve
+its refusal on an unverified crashed owner and prove unchanged generated workspace
+evidence through a separately identified negative control. Do not delete a
+locator, repair a lock, infer authority from process IDs or treat that refusal as
+successful recovery. A positive installed launcher crash recovery remains a
+production dependency on the #2514 retained-supervisor binding; an actual
+supervised-gateway control can be reported separately and cannot replace it.
+Keep the original failed reopen evidence and all unqualified cases explicit.
+
+At the last verified checkpoint before this dependency, retain a closed,
+path-free receipt for actual cold installs, CLI/REST/MCP checks, keyboard actions,
+worker replacement and full observed Job exit; label it partial, never qualified.
+Run independent signed-update and interrupted-trial cases after a failed unrelated
+journey without modifying its retained workspace. Validate each result separately
+and retain only allowlisted path-free receipts and diagnostics. Persist executable
+fixture identities as strictly validated relative identifiers; never upload runner
+paths, private data, credentials, commands or fixture roots.
