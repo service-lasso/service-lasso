@@ -24,6 +24,7 @@ pub mod runtime_control;
 pub mod scheduled;
 pub mod service_config;
 pub mod service_meta;
+pub mod trust;
 pub mod update_http;
 pub mod wire;
 use anyhow::{Context, Result, ensure};
@@ -103,8 +104,7 @@ impl Query {
         self.response(status, json!({"error":code,"code":code}))
     }
     pub fn effect(&self) -> Option<Effect> {
-        if self.role != Role::Admin || self.method != "POST" || self.body != json!({"confirm":true})
-        {
+        if self.role != Role::Admin || self.method != "POST" {
             return None;
         }
         let (id, action) = self
@@ -117,6 +117,20 @@ impl Query {
             "start" | "stop" | "restart" | "install" => action,
             _ => return None,
         };
+        let basic = self.body == json!({"confirm":true});
+        let auto = matches!(action, "start" | "restart")
+            && self.body.as_object().is_some_and(|object| {
+                object.get("confirm") == Some(&json!(true))
+                    && object
+                        .keys()
+                        .all(|key| matches!(key.as_str(), "confirm" | "autoApprove"))
+                    && object
+                        .get("autoApprove")
+                        .is_some_and(|value| value.is_boolean())
+            });
+        if !basic && !auto {
+            return None;
+        }
         if !self.services.iter().any(|s| s["id"] == id) {
             return None;
         }
@@ -139,6 +153,9 @@ impl Query {
         }
         if self.role == Role::Anonymous {
             return Ok(self.reject(401, "authentication_required"));
+        }
+        if let Some(decision) = trust::decide(self) {
+            return Ok(decision);
         }
         if let Some(decision) = restart_doctor::decide(self) {
             return Ok(decision);
@@ -228,6 +245,9 @@ impl Query {
             return Ok(self.response(200, json!({"operatorRoute":action,"id":id})));
         }
         if self.method == "POST" {
+            if let Some(decision) = trust::start_gate(self) {
+                return Ok(decision);
+            }
             if self.role != Role::Admin {
                 return Ok(self.reject(403, "permission_denied"));
             }
