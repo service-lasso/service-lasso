@@ -264,3 +264,41 @@ old-reader guarantee is established. The initial incorrectly permissioned
 fixture was discarded; the retained run used mode 0600, a real ordinary-open
 control and removed its generated roots. Windows and other historical binaries
 remain untested; production format and code were not changed.
+
+## Fresh-workspace-only floor candidate · under evaluation
+
+The coordinator asks to evaluate, without changing existing user workspaces, an
+explicit opt-in that exclusively creates a fresh private workspace and installs a
+new incompatible minimum-reader floor before creating any supervisor authority,
+private continuation material, command binding, gateway, service or effect. The
+ordinary committed generation stays unchanged until publication; the parent holds
+the actual exclusive lease throughout staging and proves the new head and accepted
+snapshot fully committed, synchronized and free of pending journal/candidate before
+admitting retained ownership. A crash before that admission is only unadmitted
+fresh initialization: `candidate.json` contains no prior retained owner material
+or trusted retained evidence. It is not interpreted as a prior retained session.
+The pinned Linux experiment supports only the five state-file observations stated
+above: journal-published v3 and committed v3 refuse that old reader unchanged;
+a pre-journal candidate may be removed. No broader old-reader or Windows claim is
+made without native proof.
+
+This ordering may avoid asking the old reader to preserve nonexistent retained
+evidence before the floor commits; it does not solve the separate full descendant
+containment, effect revocation, command/channel binding or direct-entry audit.
+After the floor is committed, verify actual pinned historical readers and all
+supported prior product entry points refuse before recovery, creation or effects.
+If a reader ignores the floor, if a partly initialized path can contain retained
+material, or if the fully settled commit cannot be established, refuse the opt-in.
+The product format and existing workspaces remain unchanged until a complete
+protocol, backward-compatibility boundary and independent review are approved.
+
+The current `validate_reader_transition` rejects lowering the minimum-reader
+requirement, and an old binary that refuses v3 cannot itself perform an in-place
+downgrade. A clean explicit rollback is therefore not established by this proposal.
+Evaluate separately whether a settled, stopped owner can export a representable
+snapshot to a newly created private prior-compatible workspace while holding the
+original unchanged, verify the exact prior reader and all relevant data, and
+perform an explicit user-selected cutover. In-place floor removal, journal repair,
+implicit data migration or automatic rollback is not authorized by this candidate.
+If compatibility or a safe user-controlled downgrade cannot be proved, keep the
+feature unqualified rather than changing the minimum-reader guard.
