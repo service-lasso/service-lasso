@@ -184,3 +184,21 @@ The two Cargo build processes and their descendants must be contained in
 separately owned native Jobs and observed completely exited before any component
 transition. A returned Cargo parent alone cannot establish that no build writer
 or mapped artifact survives. If complete build-tree exit is unverified, stop.
+
+A second, unselected feasibility route avoids replacing any Cargo output. The
+actual current Core distribution builder may run under a separately owned Job
+with its own freshly generated target directory, disjoint from the prior Core
+builder's directory. After that entire Job exits and the resulting archive is
+verified, the original `windows_update` test may be built in that same target
+with the same native target, release profile and candidate-version inputs.
+The test build and its entire Job must exit before inspection. Its actual
+compiler-reported component paths and the test's embedded `CARGO_BIN_EXE`
+paths must resolve to the same held, no-follow native files, whose full bytes
+must equal the verified archive components both before and after the test and
+whose hashes, target and source are bound to the receipt. Cargo is permitted
+to rebuild during its contained invocation, but any resulting difference from
+the already verified archive refuses. A separately built instrumented test
+cannot satisfy this mandatory unmodified Cargo-path case. No assumption that
+sharing a target directory implies binary equality is evidence. Native
+execution, exact metadata mapping, complete tree exit and review of the
+fixture-only custody boundary remain prerequisites.
