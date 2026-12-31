@@ -150,7 +150,7 @@ def child(scratch, scratch_fd, fd, source, expected_digest, parent_namespace):
             raise ValueError("root changed")
         if digest_fd(fd) != expected_digest: raise ValueError("reader changed")
         ensure_no_children()
-        print(json.dumps({"declaredSource":source, "sourceBinding":"external-build-workflow", "binarySha256":expected_digest,
+        print(json.dumps({"declaredSource":source, "sourceBinding":"external-build-record", "binarySha256":expected_digest,
                           "platform":"linux", "architecture":platform.machine(), "rootFence":"private-bind-mount", "processFence":"private-pid-namespace", "results":results}), flush=True)
     finally:
         os.close(held)

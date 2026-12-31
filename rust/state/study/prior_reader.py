@@ -224,7 +224,7 @@ def main():
     if digest != args.sha256 or len(digest) != 64:
         raise ValueError("reader digest mismatch")
     results = run(args.reader, args.scratch)
-    print(json.dumps({"declaredSource": args.source, "sourceBinding": "external-build-workflow", "binarySha256": digest, "platform": sys.platform, "architecture": arch, "results": results}))
+    print(json.dumps({"declaredSource": args.source, "sourceBinding": "external-build-record", "binarySha256": digest, "platform": sys.platform, "architecture": arch, "results": results}))
 
 
 if __name__ == "__main__":
