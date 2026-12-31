@@ -360,3 +360,13 @@ prior source; reader SHA-256
 It reproduced the same ordinary, committed, journal-published and pre-journal
 results. It did not exercise the #2770 marker, Windows, process-kill timing,
 full namespace metadata or rollback, and is not qualification.
+
+### Windows helper-control failure diagnosis
+
+The first generated-only ARM64 custody-control run reported failure without a
+per-control result; preserve that receipt and the original x64 job. A separate
+ARM64 diagnostic may repeat only the same five helper controls on fresh generated
+fixtures and emit fixed control names with pass, fail, error, skipped, or
+unavailable statuses. It must not emit private logs or paths, execute prior
+readers, relax a control, or replace the original evidence. This diagnostic is
+not a reader compatibility or product authority result.
