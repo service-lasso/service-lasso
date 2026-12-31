@@ -1,0 +1,55 @@
+name: Generated inert insertion API comparison
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Select native ARM toolchain
+        if: matrix.os == 'windows-11-arm'
+        run: |
+          rustup toolchain install stable-aarch64-pc-windows-msvc --profile minimal
+          rustup default stable-aarch64-pc-windows-msvc
+      - name: Run owned inert comparison
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $source = (git rev-parse HEAD).Trim()
+          if ($source -ne $env:GITHUB_SHA -or $source -notmatch '^[0-9a-f]{40}$') { throw 'source mismatch' }
+          $log = Join-Path $env:RUNNER_TEMP 'si-private.log'
+          cargo test --locked --manifest-path rust/state/Cargo.toml --test windows_staged_insertion -- --exact inert_staged_insertion_api_comparison --nocapture *> $log
+          $code = $LASTEXITCODE
+          $text = if (Test-Path $log) { Get-Content -Raw $log } else { '' }
+          $pattern = 'SI_CASE=(win32|native);collision=(collision|access-denied|sharing-violation|invalid-parameter|other);insertion=(allowed|access-denied|sharing-violation|invalid-parameter);final-collision=(refused|unavailable)'
+          $cases = [regex]::Matches($text, $pattern)
+          $starts = [regex]::Matches($text, 'SI_CASE_STARTED=(win32|native)').Count
+          $roots = [regex]::Matches($text, 'WP6_ROOT_CREATED').Count
+          $clean = [regex]::Matches($text, 'WP6_CLEANUP=verified').Count
+          $uncertain = [regex]::Matches($text, 'WP6_CLEANUP=uncertain').Count
+          $complete = $code -eq 0 -and $cases.Count -eq 2 -and $cases[0].Groups[1].Value -eq 'win32' -and $cases[1].Groups[1].Value -eq 'native' -and $starts -eq 2 -and $roots -eq 2 -and $clean -eq 2 -and $uncertain -eq 0 -and ([regex]::Matches($text, 'SI_RESULT=observed').Count -eq 1)
+          function Row($index) {
+            if ($index -ge $cases.Count) { return 'not-established' }
+            $r = $cases[$index]
+            return [ordered]@{api=$r.Groups[1].Value;collision=$r.Groups[2].Value;insertion=$r.Groups[3].Value;finalCollision=$r.Groups[4].Value}
+          }
+          $receipt = [ordered]@{schema='service-lasso.si.v1';source=$source;host='${{ matrix.os }}';run=$env:GITHUB_RUN_ID;complete=$complete;caseStarted=$starts;rootCreated=$roots;verifiedCleanup=$clean;uncertainCleanup=$uncertain;first=(Row 0);second=(Row 1);imageLaunch=$false;productAuthority=$false}
+          $receipt | ConvertTo-Json -Compress -Depth 5 | Set-Content -Encoding utf8 (Join-Path $env:RUNNER_TEMP 'si-receipt.json')
+          $receipt | ConvertTo-Json -Compress -Depth 5
+          if (-not $complete) { exit 1 }
+      - name: Preserve closed receipt
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: si-${{ matrix.os }}
+          path: ${{ runner.temp }}/si-receipt.json
+          if-no-files-found: warn
