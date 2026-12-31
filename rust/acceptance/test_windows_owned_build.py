@@ -16,21 +16,26 @@ class OwnedBuild(unittest.TestCase):
                 order.append("wait")
                 if timed_out[0]:
                     raise TimeoutError()
-                return 0
+                return exit_code[0]
+            def poll(self): return None if timed_out[0] else exit_code[0]
         class Job:
             def __init__(self, argv, **kwargs):
                 order.append("spawn"); self.process = Process()
                 kwargs["stdout"].write(b"payload")
+                kwargs["stderr"].write(b"error: linking with secret\nCalledProcessError: rust/api/Cargo.toml")
             def wait_empty(self, handles, timeout):
                 self.assert_handles = handles; order.append("empty")
+            def active(self): order.append("active"); return 1
             def close(self): order.append("close")
-            def abort(self, handles): order.append("abort")
+            def abort(self, handles):
+                order.append("abort")
+                if cleanup_fails[0]: raise OSError("private failure")
         class Held:
             def __init__(self, *args): order.append("held")
             def close(self): order.append("held-close")
         modules = {"windows_owned_job": types.SimpleNamespace(OwnedJob=Job),
                    "windows_process_handles": types.SimpleNamespace(Held=Held)}
-        timed_out = [False]
+        timed_out = [False]; exit_code = [0]; cleanup_fails = [False]
         with patch.dict(sys.modules, modules):
             result = windows_owned_build.run([sys.executable], cwd="/", env={}, timeout=1)
             self.assertEqual(result, b"payload")
@@ -39,7 +44,21 @@ class OwnedBuild(unittest.TestCase):
             with self.assertRaises(windows_owned_build.BuildFailure) as caught:
                 windows_owned_build.run([sys.executable], cwd="/", env={}, timeout=1)
             self.assertEqual(caught.exception.disposition, "forced-job-cleanup")
-            self.assertEqual(order, ["spawn", "held", "wait", "abort", "held-close"])
+            self.assertEqual((caught.exception.stage, caught.exception.root_exit, caught.exception.remaining),
+                             ("root-wait", "live", "nonzero"))
+            self.assertEqual(order, ["spawn", "held", "wait", "active", "abort", "held-close"])
+            order.clear(); timed_out[0] = False; exit_code[0] = 1
+            with self.assertRaises(windows_owned_build.BuildFailure) as failed:
+                windows_owned_build.run([sys.executable], cwd="/", env={}, timeout=1)
+            self.assertEqual((failed.exception.stage, failed.exception.root_exit, failed.exception.remaining,
+                              failed.exception.disposition, failed.exception.builder_stage, failed.exception.stderr_class),
+                             ("exit-status", "nonzero", "zero", "verified-job-empty", "api", "cargo-link"))
+            self.assertEqual(order, ["spawn", "held", "wait", "empty", "close", "held-close"])
+            order.clear(); timed_out[0] = True; cleanup_fails[0] = True
+            with self.assertRaises(windows_owned_build.BuildFailure) as unknown:
+                windows_owned_build.run([sys.executable], cwd="/", env={}, timeout=1)
+            self.assertEqual(unknown.exception.disposition, "unknown")
+            self.assertEqual(unknown.exception.stderr_class, "unavailable")
 
 
 if __name__ == "__main__":

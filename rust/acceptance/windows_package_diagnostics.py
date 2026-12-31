@@ -3,6 +3,8 @@ import hashlib
 import json
 import subprocess
 
+import windows_owned_build
+
 PHASES = {"build-core", "build-cli", "build-tui-producer", "build-prior", "cold-cli", "cold-tui",
           "installed-journey", "signed-update", "interrupted-update", "supervised-gateway", "supervised-validation", "supervised-receipt"}
 DETAILS = {"producer host", "producer source path", "producer source identity", "producer script",
@@ -30,6 +32,16 @@ DETAILS |= {"retained terminal reason " + reason for reason in {
 def project(phase, error):
     if phase not in PHASES:
         raise ValueError("diagnostic phase")
+    if isinstance(error, windows_owned_build.BuildFailure):
+        fields = ((error.stage, windows_owned_build.STAGES), (error.disposition, windows_owned_build.DISPOSITIONS),
+                  (error.root_exit, windows_owned_build.EXIT_STATES), (error.remaining, windows_owned_build.COUNTS),
+                  (error.builder_stage, windows_owned_build.BUILDER_STAGES),
+                  (error.stderr_class, windows_owned_build.STDERR_CLASSES))
+        if any(type(value) is not str or value not in allowed for value, allowed in fields):
+            raise ValueError("owned build diagnostic")
+        return dict(phase=phase, reason="BuildFailure", fixtureDisposition="ephemeral-not-exported",
+                    ownedStage=error.stage, disposition=error.disposition, rootExit=error.root_exit,
+                    remainingMembers=error.remaining, builderStageHint=error.builder_stage, stderrClass=error.stderr_class)
     kinds = {"CalledProcessError", "TimeoutExpired", "ValueError", "OSError", "Empty"}
     kind = type(error).__name__ if type(error).__name__ in kinds else "other"
     if isinstance(error, OSError) and kind == "other":
