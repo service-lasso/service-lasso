@@ -314,3 +314,11 @@ The new floor must never be raised for ordinary or existing workspaces. The
 separate generated-only reader-fence proof and reviewed rollback design precede
 any v3 adoption. Reconcile later develop changes including #2768 (`dec205874`)
 before any production scope selection.
+
+A second generated Linux experiment used the actual prior `state-fixture`
+compiled from pre-v2 Core `697d6a4f30e8e8ffcf8ae0cae28eba42a54bcf0c`
+(reader SHA-256 `3fa9c98a65cc0a156f9ac3621fe7315827d11b2719170ea096708551c0fc24c0`).
+It reproduced the same results for the same five sampled state-file names and
+ordinary-open control. These are deliberately constructed phase shapes, not an
+actual process-kill test, and do not qualify Windows, every prior binary,
+complete workspace security metadata, rollback or production v3.
