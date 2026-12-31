@@ -330,3 +330,25 @@ Each feature validates its own marker and physical identity; neither grants
 authority to the other. Include both markers in prior-reader, crash, retention,
 export and rollback proof. Current source inspection found no general state-entry
 allowlist, but this is not proof of compatibility or an approved shared design.
+
+### Rollback assessment boundary
+
+A separately reviewed export/cutover would need to keep the v3 source owner
+stopped and physically fenced for the whole operation, read only a proven fully
+settled snapshot without invoking implicit recovery, enumerate every document and
+external binding, and prove representability in the target reader's actual schema.
+The target must be a new, exclusive, private workspace, never the original; a
+real pinned prior reader must open it and verify all required semantic data and
+replay/operation state before an explicit user-selected cutover. Workspace and
+catalog physical identities, client cache links and service ownership cannot be
+silently copied or treated as equivalent across that cutover. Any unsupported
+document, active/pending operation, surviving service, ambiguous lease or failed
+verification leaves the original untouched and the target unselected. Determine
+safe target disposal separately without deleting unknown data.
+
+This is a review scope only. Existing `Workspace::snapshot` goes through
+`recovered_head`, which can perform cleanup, and `inspect_committed` acquires
+its own exclusive lease. Neither by itself is an already-proved read-only export
+under another actor's held lease. An API, a complete format/identity mapping,
+actual prior-reader controls and crash-phase tests are still required. No rollback
+support is claimed.
