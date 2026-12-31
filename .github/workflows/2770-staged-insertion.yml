@@ -1,5 +1,7 @@
 name: Generated inert insertion API comparison
 on:
+  push:
+    branches: [feature/2770-staging-insertion]
   workflow_dispatch:
 permissions:
   contents: read
