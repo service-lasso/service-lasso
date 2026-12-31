@@ -80,9 +80,37 @@ NATIVE_CASES = frozenset({
 })
 
 
-class NativeRestartFailure(RuntimeError):
-    def __init__(self, classification):
-        super().__init__("native restart test failed")
+STAGE_SUBSTAGES = {
+    "native": {"native-suite"},
+    "reader-and-crash": {"reader-control", "physical-crash", "minimum-reader"},
+    "publication": {"publication-control"},
+    "range": {"range-suite"},
+    "offline": {"offline-readers"},
+    "http-and-clients": {"http-clients"},
+    "reference-histories": {"reference-histories"},
+    "broker": {"broker"},
+    "broker-boundaries": {"broker-boundaries"},
+}
+
+
+def closed_location(stage, substage):
+    if not isinstance(stage, str) or not isinstance(substage, str):
+        return "unknown", "unknown"
+    if substage not in STAGE_SUBSTAGES.get(stage, set()):
+        return "unknown", "unknown"
+    return stage, substage
+
+
+class RestartProofFailure(RuntimeError):
+    def __init__(self, stage, substage, category):
+        super().__init__("restart proof subprocess failed")
+        self.stage, self.substage = closed_location(stage, substage)
+        self.category = category if category in {"launch", "timeout", "runner", "nonzero"} else "unknown"
+
+
+class NativeRestartFailure(RestartProofFailure):
+    def __init__(self, classification, category="nonzero"):
+        super().__init__("native", "native-suite", category)
         self.classification = classification
 
 
@@ -130,19 +158,19 @@ def native_failure(stdout):
     return {"category": "known_cases", "cases": sorted(failed)}
 
 
-def run(args, root, env, *, native=False):
+def run(args, root, env, *, native=False, substage="unknown"):
     try:
         result = subprocess.run(args, cwd=root, env=env, capture_output=True, text=True, timeout=900)
-    except (OSError, subprocess.SubprocessError) as error:
+    except (OSError, subprocess.SubprocessError, UnicodeError, ValueError) as error:
+        category = "launch" if isinstance(error, OSError) else "timeout" if isinstance(error, subprocess.TimeoutExpired) else "runner"
         if native:
-            category = "build_or_runner" if isinstance(error, OSError) else "unknown"
-            raise NativeRestartFailure({"category": category, "cases": []}) from None
-        raise
+            native_category = "build_or_runner" if isinstance(error, OSError) else "unknown"
+            raise NativeRestartFailure({"category": native_category, "cases": []}, category) from None
+        raise RestartProofFailure(STAGE, substage, category) from None
     if result.returncode:
         if native:
             raise NativeRestartFailure(native_failure(result.stdout))
-        # Subprocess errors may contain private fixture material; retain only the stage externally.
-        raise RuntimeError("restart subprocess refused: " + Path(str(args[0])).name + " " + " ".join(str(a) for a in args if str(a) in ("restart_doctor", "minimum_reader", "restart_doctor_range", "--ignored", "--nocapture")))
+        raise RestartProofFailure(STAGE, substage, "nonzero") from None
     return result.stdout
 
 
@@ -316,35 +344,36 @@ def execute(root, binary):
             ("unchanged_reader_refuses_prepared_without_child_and_completed_before_writes", "restart_schema_case=", False),
             ("physical_kill_boundaries_fail_closed_without_replay", "restart_reader_case=", True),
         ]:
-            output = run([*command, name, "--", "--ignored", "--nocapture"], root, env)
+            output = run([*command, name, "--", "--ignored", "--nocapture"], root, env,
+                         substage="physical-crash" if physical else "reader-control")
             counts.append(witnesses(output, prefix, physical))
-        run(["cargo", "test", "--locked", "--manifest-path", root / "rust/state/Cargo.toml", "--test", "minimum_reader"], root, env)
+        run(["cargo", "test", "--locked", "--manifest-path", root / "rust/state/Cargo.toml", "--test", "minimum_reader"], root, env, substage="minimum-reader")
         STAGE = "publication"
-        publication=run([*command,"published_marker_refusal_preserves_native_recovery_files","--","--ignored","--nocapture"],root,env)
+        publication=run([*command,"published_marker_refusal_preserves_native_recovery_files","--","--ignored","--nocapture"],root,env,substage="publication-control")
         publication_count = publication_witnesses(publication)
         STAGE = "range"
         range_command = ["cargo", "test", "--locked", "--manifest-path", root / "rust/api/Cargo.toml", "--test", "restart_doctor_range"]
-        ranged = run([*range_command, "--", "--nocapture"], root, env)
+        ranged = run([*range_command, "--", "--nocapture"], root, env, substage="range-suite")
         range_count = range_witnesses(ranged)
         STAGE = "offline"
-        offline = run([*range_command, "actual_offline_readers_preserve_prepared_and_completed_custody", "--", "--ignored", "--nocapture"], root, env)
+        offline = run([*range_command, "actual_offline_readers_preserve_prepared_and_completed_custody", "--", "--ignored", "--nocapture"], root, env, substage="offline-readers")
         offline_count = offline_witnesses(offline)
         STAGE = "http-and-clients"
-        http = receipt(run(["node", root / "rust/acceptance/restart-doctor-http.mjs", binary], root, env),
+        http = receipt(run(["node", root / "rust/acceptance/restart-doctor-http.mjs", binary], root, env, substage="http-clients"),
                        {"nativeRestart": True, "plainRestartPreserved": True, "initialStopped": True,
                         "liveReplacement": True, "readReplayReopen": True, "doctorInvocations": 4, "nativeShutdownSettled": True,
                         "sessionRevocation": True, "crossTargetRefused": True, "ordinaryStartRefused": True,
                         "publicCancellationAvailable": False, "referenceCompared": True, "actualClients": True, "brokerLossVerified": False})
         STAGE = "reference-histories"
-        histories = receipt(run(["node", root / "rust/acceptance/restart-doctor-reference.mjs", binary], root, env),
+        histories = receipt(run(["node", root / "rust/acceptance/restart-doctor-reference.mjs", binary], root, env, substage="reference-histories"),
                             {"ok": True, "generated": True, "referenceRestartHistories": [
                                 "stopped-block", "stopped-warn", "stopped-continue", "stopped-timeout",
                                 "live-block", "live-warn", "live-continue", "live-timeout"]})
         STAGE = "broker"
-        peer = receipt(run(["node", root / "rust/acceptance/restart-doctor-broker.mjs", binary], root, env),
+        peer = receipt(run(["node", root / "rust/acceptance/restart-doctor-broker.mjs", binary], root, env, substage="broker"),
                        {"ok": True, "scope": "restart-doctor-real-broker-fences"})
         STAGE = "broker-boundaries"
-        boundaries = receipt(run(["node", root / "rust/acceptance/restart-doctor-broker-boundaries.mjs", binary], root, env),
+        boundaries = receipt(run(["node", root / "rust/acceptance/restart-doctor-broker-boundaries.mjs", binary], root, env, substage="broker-boundaries"),
                              {"ok": True, "actualBrokerLostBeforeDoctor": True, "simultaneousActorAndBrokerLoss": True, "actualBrokerLostBeforeStop": True, "actualBrokerLostBeforeLaunch": True,
                               "committedFailedParent": True, "noReplacement": True,
                               "priorOwnerRetainedBeforeStop": True, "stoppedAfterStop": True,
@@ -367,7 +396,11 @@ if __name__ == "__main__":
     try:
         print(json.dumps(execute(Path(__file__).resolve().parents[2], sys.argv[1])))
     except NativeRestartFailure as error:
-        print(json.dumps({"ok": False, "error": "NativeRestartFailure", "stage": "native", "nativeFailure": error.classification}))
+        print(json.dumps({"ok": False, "error": "NativeRestartFailure", "stage": "native", "substage": "native-suite", "category": error.category, "nativeFailure": error.classification}))
+        raise SystemExit(1)
+    except RestartProofFailure as error:
+        print(json.dumps({"ok": False, "error": "RestartProofFailure", "stage": error.stage,
+                          "substage": error.substage, "category": error.category}))
         raise SystemExit(1)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, tarfile.TarError) as error:
         print(json.dumps({"ok": False, "error": type(error).__name__, "stage": STAGE}))
