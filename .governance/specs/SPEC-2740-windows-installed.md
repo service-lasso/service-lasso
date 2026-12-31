@@ -257,3 +257,12 @@ violation while held and successful access after closure. These controls do not
 establish loaded-section identity. No package run started in that failed host
 attempt, and earlier signed-test custody claims must not rely on metadata-only
 handles.
+
+The ARM64 release feasibility attempt at `d22d8a41acc4488be750fdf24b06ecc40e295761`
+failed in `build-core` before cold installation; its prior closed projection did
+not identify the owned-build failure stage. Subsequent trials may project only
+fixed owned-build stages, verified cleanup disposition, exit class and a fixed
+bounded class of captured builder diagnostics. Read captured streams only after
+verified Job disposal; never upload their raw bytes, command text, paths or
+private values. An unknown cleanup outcome cannot authorize any later case.
+This diagnostic is not evidence of a successful build or installed journey.
