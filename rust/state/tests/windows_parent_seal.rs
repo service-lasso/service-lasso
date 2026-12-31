@@ -564,37 +564,43 @@ fn run_case(
     let observed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> io::Result<(&'static str,&'static str,&'static str,&'static str,&'static str)> {
         owned.root=Some(open_dir(&owned.path, FILE_GENERIC_READ|FILE_GENERIC_WRITE|DELETE)?);
         owned.root_id=Some(info(owned.root.as_ref().unwrap())?);
-        same(&owned.path,owned.root_id)?; empty(&owned.path)?;
+        same(&owned.path,owned.root_id)?; empty(&owned.path)?; println!("WP5_STAGE=root-held");
         let permissive=Descriptor::new("D:P(A;;0x001200ab;;;OW)")?;
         let sealed=Descriptor::new("D:P(A;;GRGX;;;OW)")?;
         let sharing=if exclusive { FILE_SHARE_READ } else { ALL_SHARE };
         owned.child=Some(create(owned.root.as_ref().unwrap(),"sealed",&permissive,sharing)?);
-        owned.child_id=Some(info(owned.child.as_ref().unwrap())?);
+        owned.child_id=Some(info(owned.child.as_ref().unwrap())?); println!("WP5_STAGE=parent-created");
         same(&owned.path,owned.root_id)?; same(&parent,owned.child_id)?;
         restrictive_child(owned.child.as_ref().unwrap(),true)?; names(&parent,&files)?;
         let (add,delete_child)=parent_rights(owned.child.as_ref().unwrap())?;
-        if !add || !delete_child { return Err(io::Error::other("rights")); }
+        if !add || !delete_child { return Err(io::Error::other("rights")); } println!("WP5_STAGE=parent-verified");
         let old_open=match open_dir(&parent,0x2 | 0x80 | 0x100000) {
             Ok(f) => { let (add, _) = parent_rights(&f)?; if !add || !read_attributes_granted(&f)? { return Err(io::Error::other("observer-rights")); } if Some(info(&f)?)!=owned.child_id { return Err(io::Error::other("identity")); } old=Some(f); "allowed" },
             Err(e) if e.raw_os_error()==Some(ACCESS_DENIED) => "access-denied",
             Err(e) if e.raw_os_error()==Some(32) => "sharing-violation", Err(e)=>return Err(e),
         };
+        println!("WP5_STAGE=old-observed");
         same(&parent,owned.child_id)?; names(&parent,&files)?;
         let before_abs_path=parent.join("before-original");
         let before_abs=outcome(relative_file(owned.child.as_ref().unwrap(),"before-original",Some(&sealed),FILE_CREATE,FILE_GENERIC_READ|FILE_GENERIC_WRITE|DELETE),&before_abs_path,&mut files)?;
+        println!("WP5_STAGE=before-original-observed");
         same(&owned.path,owned.root_id)?; same(&parent,owned.child_id)?; names(&parent,&files)?;
         let before_old_path=parent.join("before-relative");
         let before_old=if let Some(handle)=old.as_ref() { outcome(relative_file(handle,"before-relative",Some(&sealed),FILE_CREATE,FILE_GENERIC_READ|FILE_GENERIC_WRITE|DELETE),&before_old_path,&mut files)? } else { "unavailable" };
+        println!("WP5_STAGE=before-relative-observed");
         same(&owned.path,owned.root_id)?; same(&parent,owned.child_id)?; names(&parent,&files)?;
         if unsafe { SetKernelObjectSecurity(owned.child.as_ref().unwrap().as_raw_handle(), DACL_SECURITY_INFORMATION, sealed.0) }==0 { return Err(io::Error::last_os_error()); }
         restrictive_child(owned.child.as_ref().unwrap(),false)?;
+        println!("WP5_STAGE=sealed-verified");
         same(&parent,owned.child_id)?; names(&parent,&files)?;
         let after_abs_path=parent.join("after-original");
         let after_abs=outcome(relative_file(owned.child.as_ref().unwrap(),"after-original",Some(&sealed),FILE_CREATE,FILE_GENERIC_READ|FILE_GENERIC_WRITE|DELETE),&after_abs_path,&mut files)?;
+        println!("WP5_STAGE=after-original-observed");
         same(&owned.path,owned.root_id)?; same(&parent,owned.child_id)?; names(&parent,&files)?;
         let after_old_path=parent.join("after-relative");
         let after_old=if let Some(handle)=old.as_ref() { outcome(relative_file(handle,"after-relative",Some(&sealed),FILE_CREATE,FILE_GENERIC_READ|FILE_GENERIC_WRITE|DELETE),&after_old_path,&mut files)? } else { "unavailable" };
         same(&owned.path,owned.root_id)?; same(&parent,owned.child_id)?; names(&parent,&files)?;
+        println!("WP5_STAGE=after-relative-observed");
         Ok((old_open,before_abs,before_old,after_abs,after_old))
     }));
     let cleanup = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> io::Result<()> {
@@ -623,7 +629,19 @@ fn run_case(
     println!("WP5_CLEANUP=verified");
     match observed {
         Ok(Ok(row)) => Ok(row),
-        _ => Err(io::Error::other("observation")),
+        Ok(Err(error)) => {
+            let value = match error.raw_os_error() {
+                Some(5) => "access-denied",
+                Some(32) => "sharing-violation",
+                _ => "other",
+            };
+            println!("WP5_FAILURE={value}");
+            Err(io::Error::other("observation"))
+        }
+        Err(_) => {
+            println!("WP5_FAILURE=panic");
+            Err(io::Error::other("observation"))
+        }
     }
 }
 #[test]
