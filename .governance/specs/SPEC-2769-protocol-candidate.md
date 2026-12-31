@@ -121,3 +121,46 @@ stdin/user request frame, behavior on partial input and noninteractive streams,
 lease/custody ownership for each crash boundary, and generation commit/revocation
 order remain open decisions. A new full independent review must cover their actual
 resolved design before product work.
+
+## Coordinator-selected parent claim candidate
+
+The coordinator selects for review a retained v2 parent claim rather than a
+per-generation command-lock transfer. The continuously living product supervisor
+creates and holds the exact legacy-visible command record once, identifying
+itself as owner; the named file, identity, nonce and bytes remain unchanged
+across the two gateway generations. A child receives a distinct authenticated,
+non-owning admission over the private channel, with no capability or `Drop`
+right to remove or replace that claim. The prior locator and retained parent
+claim fence legacy and ordinary startup while the authenticated successor
+acquires its own actual exclusive workspace lease and guard and rechecks both
+physical bindings before publication or effects. There is no delete/recreate,
+PID-only custody or assumption that a missing locator grants authority.
+
+The actual legacy `withCrossProcessFileLock` reader uses the JSON `pid` to test
+whether the recorded owner is alive before stale-lock recovery. That is a
+compatibility observation for this continuously live parent, not sufficient
+proof of native parent/channel custody or full exit; native identity remains held
+and independently verified. Review the transient recovery sentinel, owner-death,
+PID-reuse and process-visibility/permission cases and prove every direct native
+and legacy entry path remains fenced or fails closed. Preserve the existing
+non-retained command claim and its Drop behavior. Define the v2 claim and
+non-owning child types so only the parent can retire its exact claim after clean
+shutdown and all descendants have exited.
+
+A source-only review identified an essential qualification: public native
+`Workspace::open`, `open_existing` and `open_bound` use `open_mode` and can
+perform recovery under the native lease without `Runtime::open_profile`'s
+command-lock scan. Broker inventory rejects the command-lock sibling before its
+own recovery, but that does not fence these direct state APIs. Enumerate every
+entry and establish a supported non-mutating fence under the same held physical
+claim before considering the parent-claim design ready. Existing Linux service
+custodians are per-tree subreapers and do not prove launcher-wide containment.
+
+The selected interaction is an explicit opt-in retained serve with one bounded,
+affirmative resume frame on its private control input only after VERIFIED_EXIT.
+EOF, partial, duplicate, malformed, unexpected-state or ambiguous input refuses;
+no automatic restart loop exists. Complete frame syntax, OS channel inheritance,
+peer verification, descendant containment, effect revocation and crash/lease
+state transitions remain review gates, not implemented claims. If the selected
+parent claim cannot fence any real entrant, retain the counterexample and stop
+this design rather than weakening the old lock or the recovery requirements.
