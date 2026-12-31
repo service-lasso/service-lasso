@@ -22,3 +22,5 @@ source-bound installed controller. Keep Linux x64 as the supported proof scope;
 trials, seven interrupted-driver exit witnesses, and the existing 37 refusal
 controls. Use explicitly selected scratch-only generated roots and pinned actual
 Core/CLI/TUI archives and test sources; no live services or user workspaces.
+Generated cancellation fixtures are retained in an explicitly selected private
+scratch root; no recursive pathname cleanup of potentially substituted data.

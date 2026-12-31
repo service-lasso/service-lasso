@@ -132,3 +132,10 @@ Run on Linux x64 with Python 3.11 and cryptography, tmux, Cargo and
 the locked MCP client dependencies installed via npm ci. These tools
 drive the trial externally. Failed trials retain private staging paths
 reported on stderr for investigation. Keep those directories private.
+
+The installed controller additionally checks eight Linux x64 cancellation
+trials (action/setup, two terminal sizes, normal/lost response), seven held
+process exits in the interrupted-driver control, and 37 altered-receipt refusals.
+Set `SERVICE_LASSO_TEST_SCRATCH` to an owned private scratch directory; generated
+fixtures are retained. Run the standalone proof with isolated imports and an exact clean test-source
+revision: `python3 -I -B rust/acceptance/installed_cancellation.py PINS TUI_REPO REVISION`.

@@ -57,6 +57,17 @@ open(sys.argv[2], 'w').write(str(p.pid))
                 for handle in handles:
                     os.close(handle)
 
+    def test_observer_failure_drains_terminal_process(self):
+        image = Path(shutil.which("sleep")).resolve()
+        driver = "import subprocess,sys,time; subprocess.Popen([sys.argv[1], '12']); time.sleep(12)"
+        def interrupt():
+            raise RuntimeError("controlled observer failure")
+        with tempfile.TemporaryDirectory() as root, Custody(timeout=3) as held:
+            with self.assertRaisesRegex(RuntimeError, "controlled observer failure"):
+                keyboard([sys.executable, "-I", "-c", driver, image], root, {"PATH": ""},
+                         held, digest(image.read_bytes()), observe=interrupt)
+            self.assertTrue(select.select([held.handles["terminal"]], [], [], 2)[0])
+
     def test_dead_held_service_is_not_stable_owner(self):
         proc = subprocess.Popen([shutil.which("true")])
         handle = os.pidfd_open(proc.pid)
