@@ -2099,3 +2099,5 @@ SPEC-2745 D1–D2. Preserve all lifecycle assertions and deadlines; the historic
 503 and its relationship to #2463 remain unresolved until directly evidenced.
 
 Development #2750 · SPEC-2750: preserve the native restart failure while exposing only bounded closed known-case categories; no historical root cause inferred.
+
+Development #2770 / SPEC-002 AC-4CG.2770 adds opt-in fresh operator-cache binding outside the native workspace, preserving historical selections and offline paths without migration.
