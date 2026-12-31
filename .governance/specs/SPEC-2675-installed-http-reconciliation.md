@@ -26,3 +26,10 @@ HTTP harness onto current `develop`; preserve SPEC-2658 T1–T2 and SPEC-2685 S1
   #2540 private integration observed current logs and restart counts, then a
   404 on the unavailable v2 Inbox listing. Retain both dependencies and do not
   present partial evidence as a completed installed HTTP proof.
+- HR6: On the pinned verified same-pair archive, individual resume and MCP
+  HTTP continuity cases passed, while each of three capacity trials observed
+  data on request 129 before any of 128 partial connections was released.
+  Current gateway source serves the listener without a connection admission
+  limit. Preserve all three failures and their generated fixtures; the capacity
+  contract requires independent owner-side resolution and a fresh verified
+  archive. An early data event alone does not identify its HTTP status.
