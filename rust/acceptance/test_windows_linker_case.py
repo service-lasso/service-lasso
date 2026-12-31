@@ -1,0 +1,68 @@
+"""Portable exact-argument and Job-image observation controls."""
+import hashlib
+import importlib
+from pathlib import Path
+import sys
+import tempfile
+import types
+import unittest
+from unittest.mock import patch
+
+
+class LinkerCase(unittest.TestCase):
+    def test_only_linker_argument_changes_and_exact_process_is_held(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary); compiler = root / "rustc.exe"; compiler.write_bytes(b"compiler")
+            linker = root / "rust-lld.exe"; linker.write_bytes(b"linker")
+            state = {"exited": False, "closed": 0, "launch": None}
+            class Item:
+                handle = 11
+                def exited(self, timeout): return state["exited"]
+                def close(self): self.handle = None; state["closed"] += 1
+            class Expected:
+                def verify(self): pass
+            item = Item()
+            def observe(job): return [item], dict(state="complete", count="one", basenameClasses=["other"])
+            class RawJob:
+                handle = 1
+                process = types.SimpleNamespace(poll=lambda: 0 if state["exited"] else None)
+                def wait_empty(self, handles, timeout): state["handles"] = list(handles)
+                def close(self): pass
+            def original_job(argv, **kwargs):
+                state["launch"] = list(argv)
+                return RawJob()
+            fake_lifetime = types.SimpleNamespace(OwnedJob=original_job, collect=lambda *args: None)
+            def run(host, selected_compiler, case_root, source_revision, run_id, attempt):
+                scratch = case_root / "tool-lifetime-fixture"; scratch.mkdir(parents=True)
+                source = scratch / "probe.rs"; source.write_bytes(b"fn main() {}\n")
+                output = scratch / "probe.exe"
+                job = fake_lifetime.OwnedJob([str(selected_compiler), "--target", "native", "-o", str(output), str(source)], env={"SAFE": "1"})
+                job.process.poll()
+                fake_lifetime.collect(job, set())
+                state["exited"] = True
+                job.process.poll(); job.wait_empty([], 5); job.close()
+                return {"cleanup": "natural-empty"}
+            fake_lifetime.run = run
+            modules = {"windows_tool_lifetime": fake_lifetime,
+                       "windows_owned_members": types.SimpleNamespace(observe=observe, image=lambda handle: str(linker),
+                                                                        member=lambda handle, job: True)}
+            with patch.dict(sys.modules, modules):
+                sys.modules.pop("windows_linker_case", None)
+                module = importlib.import_module("windows_linker_case")
+                row, status, observed, duration = module.run("lld-link", "win32-x64", compiler, root, "a"*40, "123", "1", linker, Expected())
+                self.assertEqual(status, "verified")
+                self.assertIsInstance(duration, int)
+                self.assertEqual(state["launch"][-2:], ["-C", "linker-flavor=lld-link"])
+                self.assertEqual(observed["sourceSha"], hashlib.sha256(b"fn main() {}\n").hexdigest())
+                self.assertEqual(observed["environment"], {"SAFE": "1"})
+                self.assertEqual(state["closed"], 1)
+                self.assertEqual(state["handles"], [item])
+                self.assertIs(fake_lifetime.OwnedJob, original_job)
+                state["exited"] = False
+                with patch.object(module, "observe", return_value=([], dict(state="complete", count="zero", basenameClasses=[]))):
+                    _, missed, _, _ = module.run("lld-link", "win32-x64", compiler, root / "missed", "a"*40, "123", "1", linker, Expected())
+                self.assertEqual(missed, "unavailable")
+                sys.modules.pop("windows_linker_case", None)
+
+
+if __name__ == "__main__": unittest.main()

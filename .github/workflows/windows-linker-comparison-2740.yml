@@ -1,0 +1,74 @@
+name: Generated Windows linker comparison 2740
+on:
+  push:
+    branches: [feature/2740-windows-installed]
+    paths:
+      - .github/workflows/windows-linker-comparison-2740.yml
+      - scripts/compare-windows-linker-lifetime.py
+      - rust/acceptance/windows_linker_case.py
+      - rust/acceptance/windows_linker_case_receipt.py
+      - rust/acceptance/windows_linker_timing.py
+      - rust/acceptance/windows_linker_provenance.py
+      - rust/acceptance/windows_linker_diagnostic.py
+      - rust/acceptance/windows_linker_comparison_receipt.py
+      - rust/acceptance/test_windows_linker_case.py
+      - rust/acceptance/test_windows_linker_case_receipt.py
+      - rust/acceptance/test_windows_linker_timing.py
+      - rust/acceptance/test_windows_linker_provenance.py
+      - rust/acceptance/test_windows_linker_diagnostic.py
+      - rust/acceptance/test_windows_linker_comparison_receipt.py
+      - rust/acceptance/test_windows_linker_comparison_workflow.py
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-latest, target: win32-x64, arch: x64}
+          - {os: windows-11-arm, target: win32-arm64, arch: arm64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+          architecture: ${{ matrix.arch }}
+      - name: Check closed comparison controls
+        run: |
+          python -B rust/acceptance/test_windows_linker_case.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B rust/acceptance/test_windows_linker_case_receipt.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B rust/acceptance/test_windows_linker_timing.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B rust/acceptance/test_windows_linker_provenance.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B rust/acceptance/test_windows_linker_diagnostic.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B rust/acceptance/test_windows_linker_comparison_receipt.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B rust/acceptance/test_windows_linker_comparison_workflow.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify native host
+        run: python -B scripts/installed-windows-host.py ${{ matrix.target }}
+      - name: Compare generated native linker lifetimes
+        env:
+          TEST_SOURCE_SHA: ${{ github.sha }}
+        run: python -B scripts/compare-windows-linker-lifetime.py ${{ matrix.target }} "$env:RUNNER_TEMP/linker-baseline.json" "$env:RUNNER_TEMP/linker-alternative.json" "$env:RUNNER_TEMP/linker-comparison.json" "$env:RUNNER_TEMP/linker-diagnostic.json"
+      - name: Retain closed comparison receipts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-linker-comparison-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/linker-baseline.json
+            ${{ runner.temp }}/linker-alternative.json
+            ${{ runner.temp }}/linker-comparison.json
+            ${{ runner.temp }}/linker-diagnostic.json
+          if-no-files-found: ignore
+          retention-days: 14
