@@ -91,3 +91,30 @@ post-journal refusal and preserve failures for inspection. Constructed shapes
 are not process-kill evidence, do not change production formats or authority,
 and do not prove retained exit, downgrade or unsupported hosts. Native trials
 require distinct review of the exact candidate before dispatch.
+
+#### Generated Linux x64 control · 2026-12-31
+A reviewed source-only controller at `558a372714c96409bb4e971ab0ba6f8e0d31152d`
+ran on Linux x86_64 in a private user/mount/PID namespace with a generated
+private bind-mounted root and sealed source-built reader images. The three exact
+sources were `697d6a4f30e8e8ffcf8ae0cae28eba42a54bcf0c`,
+`0b8449f58bdf9dee7f0f33dd418b26f32de15083`, and
+`556058342d112866a3d0154f00b8bfd3f6a742e5`. Each same-reader ordinary control
+opened without observed namespace, byte, identity or security change. In each
+pre-journal candidate, staged-journal and partial-journal shape the prior reader
+opened and removed the candidate as expected; the comparison matched that
+expected removal, not the original tree. Published-journal, restaged, published
+head, accepted and clean-committed v3 shapes refused and matched the observed
+before snapshot. All snapshots include supported POSIX mode/owner, identity and
+extended-attribute digests. This is generated fixture evidence, not a kill test,
+production state-format adoption, rollback proof, Windows or Linux ARM evidence.
+
+The first attempt was refused before reader execution because the Cargo output
+had two hard links; separately copied single-link images matched the independently
+reviewed clean locked-build digests. The raw receipts label source binding
+`external-build-workflow`; this is inaccurate for this run: the binding was an
+independently reviewed **local** clean-source locked-build record, not a hosted
+workflow. Preserve the raw receipts and this correction. Coordinator-owned scratch
+build logs, receipts and generated fixture roots are retained for this study;
+no cleanup or deletion of unknown state is authorized. Native Windows and Linux
+ARM controls, full compatibility scope, rollback and reviewed production design
+remain open under RL1–RL5.
