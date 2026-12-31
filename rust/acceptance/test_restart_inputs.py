@@ -141,16 +141,19 @@ class Admission(unittest.TestCase):
             with self.assertRaises(proof.NativeRestartFailure) as raised:
                 proof.run(["cargo"], ".", {}, native=True)
         self.assertEqual(raised.exception.classification, {"category": "known_cases", "cases": [name]})
+        self.assertEqual(raised.exception.category, "nonzero")
         self.assertNotIn(secret, str(raised.exception))
         self.assertNotIn(secret, json.dumps(raised.exception.classification))
 
     def test_native_runner_errors_remain_closed_failures(self):
-        for error, category in [(OSError("private path"), "build_or_runner"),
-                                (proof.subprocess.TimeoutExpired("private command", 900), "unknown")]:
+        for error, category, closed in [(OSError("private path"), "build_or_runner", "launch"),
+                                (proof.subprocess.TimeoutExpired("private command", 900), "unknown", "timeout"),
+                                (proof.subprocess.SubprocessError("private"), "unknown", "runner")]:
             with patch.object(proof.subprocess, "run", side_effect=error):
                 with self.assertRaises(proof.NativeRestartFailure) as raised:
                     proof.run(["cargo"], ".", {}, native=True)
             self.assertEqual(raised.exception.classification, {"category": category, "cases": []})
+            self.assertEqual(raised.exception.category, closed)
             self.assertNotIn("private", str(raised.exception))
 
     def test_rejects_ambiguous_or_oversized_receipt(self):

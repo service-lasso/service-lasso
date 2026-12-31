@@ -148,7 +148,7 @@ def main():
         try:
             results[name] = {"ok": True, "evidence": fn()}
         except restart_inputs.NativeRestartFailure as exc:
-            results[name] = {"ok": False, "error": "NativeRestartFailure", "stage": "native", "substage": "native-suite", "nativeFailure": exc.classification}
+            results[name] = {"ok": False, "error": "NativeRestartFailure", "stage": "native", "substage": "native-suite", "category": exc.category, "nativeFailure": exc.classification}
         except restart_inputs.RestartProofFailure as exc:
             results[name] = {"ok": False, "error": "RestartProofFailure", "stage": exc.stage,
                              "substage": exc.substage, "category": exc.category}

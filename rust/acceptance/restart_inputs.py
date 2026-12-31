@@ -109,8 +109,8 @@ class RestartProofFailure(RuntimeError):
 
 
 class NativeRestartFailure(RestartProofFailure):
-    def __init__(self, classification):
-        super().__init__("native", "native-suite", "nonzero")
+    def __init__(self, classification, category="nonzero"):
+        super().__init__("native", "native-suite", category)
         self.classification = classification
 
 
@@ -162,10 +162,10 @@ def run(args, root, env, *, native=False, substage="unknown"):
     try:
         result = subprocess.run(args, cwd=root, env=env, capture_output=True, text=True, timeout=900)
     except (OSError, subprocess.SubprocessError, UnicodeError, ValueError) as error:
-        if native:
-            category = "build_or_runner" if isinstance(error, OSError) else "unknown"
-            raise NativeRestartFailure({"category": category, "cases": []}) from None
         category = "launch" if isinstance(error, OSError) else "timeout" if isinstance(error, subprocess.TimeoutExpired) else "runner"
+        if native:
+            native_category = "build_or_runner" if isinstance(error, OSError) else "unknown"
+            raise NativeRestartFailure({"category": native_category, "cases": []}, category) from None
         raise RestartProofFailure(STAGE, substage, category) from None
     if result.returncode:
         if native:
@@ -396,7 +396,7 @@ if __name__ == "__main__":
     try:
         print(json.dumps(execute(Path(__file__).resolve().parents[2], sys.argv[1])))
     except NativeRestartFailure as error:
-        print(json.dumps({"ok": False, "error": "NativeRestartFailure", "stage": "native", "substage": "native-suite", "nativeFailure": error.classification}))
+        print(json.dumps({"ok": False, "error": "NativeRestartFailure", "stage": "native", "substage": "native-suite", "category": error.category, "nativeFailure": error.classification}))
         raise SystemExit(1)
     except RestartProofFailure as error:
         print(json.dumps({"ok": False, "error": "RestartProofFailure", "stage": error.stage,
