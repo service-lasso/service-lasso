@@ -11,6 +11,7 @@ import platform
 import re
 import secrets
 import selectors
+import signal
 import shutil
 import subprocess
 import tarfile
@@ -141,7 +142,94 @@ def ready(proc):
     return info["api"], url.port, info
 
 
-def exercise(home, installed, pair, env, credentials, prior_replies, hashes, custody):
+def run_cli(args, home, env, routes, *, timeout=20):
+    # A new session confines even a child which inherits the capture pipes.
+    # Keep the group leader unreaped until cleanup so its group identity cannot
+    # be recycled; the pidfd supplies an authoritative exit observation.
+    client = subprocess.Popen(args, cwd=home, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              env=env, start_new_session=True)
+    handle = None
+    try:
+        handle = os.pidfd_open(client.pid)
+        if routes is not None:
+            from installed_recovery import children
+            deadline = time.monotonic() + min(timeout, 10)
+            with selectors.DefaultSelector() as selector:
+                selector.register(handle, selectors.EVENT_READ)
+                while time.monotonic() < deadline:
+                    require(not selector.select(0), "CLI exited before identity")
+                    owned = children(client.pid)
+                    if owned:
+                        require(len(owned) == 1, "CLI child count")
+                        child = owned.pop()
+                        try:
+                            if (os.path.samefile(f"/proc/{client.pid}/exe", routes["launcher"])
+                                    and os.path.samefile(f"/proc/{child}/exe", routes["cli_image"])
+                                    and children(client.pid) == {child}):
+                                break
+                        except FileNotFoundError:
+                            pass
+                else:
+                    raise ValueError("CLI identity timeout")
+        stdout, stderr = client.communicate(timeout=timeout)
+        return subprocess.CompletedProcess(args, client.returncode, stdout, stderr)
+    except BaseException:
+        handles = []
+        uncertain = False
+        # waitid with WNOWAIT checks ownership without reaping. In particular,
+        # communicate may have reaped during interruption; never signal a group
+        # after losing the leader that reserved its identity.
+        try:
+            os.waitid(os.P_PID, client.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+            owned = True
+        except ChildProcessError:
+            owned = False
+            uncertain = True
+        if owned:
+            try:
+                for entry in Path('/proc').iterdir():
+                    if not entry.name.isdecimal():
+                        continue
+                    try:
+                        pid = int(entry.name)
+                        if os.getpgid(pid) == client.pid and pid != client.pid:
+                            handles.append(os.pidfd_open(pid))
+                    except ProcessLookupError:
+                        continue
+            except OSError:
+                uncertain = True
+            # Signal even if inventory failed; the unreaped leader pins the ID.
+            try:
+                os.killpg(client.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            except OSError:
+                uncertain = True
+        try:
+            client.communicate(timeout=5)
+            with selectors.DefaultSelector() as selector:
+                for child_handle in handles:
+                    selector.register(child_handle, selectors.EVENT_READ)
+                deadline = time.monotonic() + 5
+                while selector.get_map():
+                    remaining = deadline - time.monotonic()
+                    require(remaining > 0, "CLI descendants still live")
+                    for key, _ in selector.select(remaining):
+                        selector.unregister(key.fd)
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError("CLI teardown unconfirmed") from exc
+        finally:
+            for child_handle in handles:
+                os.close(child_handle)
+        if uncertain:
+            raise RuntimeError("CLI teardown unconfirmed")
+        raise
+    finally:
+        if handle is not None:
+            os.close(handle)
+
+
+def exercise(home, installed, pair, env, credentials, prior_replies, hashes, custody, routes=None):
     admin, observer, mcp = credentials
     owner = subprocess.Popen(
         [installed / "service-lasso", "serve", "--noautostart", "--services-root",
@@ -182,15 +270,18 @@ def exercise(home, installed, pair, env, credentials, prior_replies, hashes, cus
             rows = result["structuredContent"]["services"]
             require(len(rows) == 1 and rows[0]["id"] == "demo" and
                     rows[0]["lifecycle"]["running"] is running, "MCP service")
-            args = [installed / "service-lassoctl", "--core-url", api, "service", "list", "--json"]
-            output = subprocess.run(args, cwd=home, timeout=20, capture_output=True,
-                                    env=dict(env, SERVICE_LASSO_CORE_TOKEN=admin))
+            command = [installed / "service-lassoctl"] if routes is None else [installed / "service-lasso", "cli"]
+            client_env = env if routes is None else routes["env"]
+            args = [*command, "--core-url", api, "service", "list", "--json"]
+            def invoke(token):
+                return run_cli(args, home, dict(client_env, SERVICE_LASSO_CORE_TOKEN=token), routes)
+
+            output = invoke(admin)
             require(output.returncode == 0 and b'"demo"' in output.stdout, "CLI read")
             require(admin.encode() not in output.stdout + output.stderr, "CLI redaction")
             decode(output.stdout)
             invalid = secrets.token_hex(32)
-            refusal = subprocess.run(args, cwd=home, timeout=20, capture_output=True,
-                                     env=dict(env, SERVICE_LASSO_CORE_TOKEN=invalid))
+            refusal = invoke(invalid)
             require(refusal.returncode == 1 and not refusal.stdout and
                     invalid.encode() not in refusal.stderr, "CLI refusal")
 
@@ -222,8 +313,8 @@ def exercise(home, installed, pair, env, credentials, prior_replies, hashes, cus
             require(current["lifecycle"]["pid"] == receipt["state"]["pid"], "service replaced")
 
         from installed_recovery import recover
-        recover(home, env, api, observer, owner, first, event, hashes, continuity,
-                custody, receipt["state"]["pid"])
+        recover(home, env if routes is None else routes["env"], api, observer, owner, first, event, hashes, continuity,
+                custody, receipt["state"]["pid"], routes=routes)
         request("/api/services/demo/stop", admin, {"confirm": True})
         check(False)
     finally:
@@ -242,7 +333,7 @@ def exercise(home, installed, pair, env, credentials, prior_replies, hashes, cus
     return {k: {f: pin[f] for f in ("sha256", "version", "revision")} for k, pin in pair.items()}
 
 
-def rehearse(candidates, fixture, tui, tui_hash):
+def rehearse(candidates, fixture, tui, tui_hash, *, catalog_tui=None):
     require(platform.system() == "Linux" and platform.machine() == "x86_64", "host")
     require(candidates.keys() == {"prior", "current"}, "release set")
     for role in ("core", "cli"):
@@ -274,6 +365,16 @@ def rehearse(candidates, fixture, tui, tui_hash):
         credentials = tuple(secrets.token_hex(32) for _ in range(3))
         prior_replies = {}
         for name in ("prior", "current", "prior"):
+            routes = None
+            if name == "current" and catalog_tui is not None:
+                from installed_routes import provision
+                client = home / "installed-routes-catalog"
+                client.mkdir(mode=0o700)
+                cli_image = provision(client, "@cli", candidates[name]["cli"], verified[name])
+                image = provision(client, "@tui", catalog_tui, {"service-lasso-tui": terminal})
+                routes = dict(image=image, cli_image=cli_image, launcher=home / name / "service-lasso",
+                              env=dict(env, SERVICE_LASSO_WORKSPACE_ROOT=str(client / "workspace"),
+                                       SERVICE_LASSO_SERVICES_ROOT=str(client / "services")))
             for file, data in verified[name].items():
                 require(read(home / name / file, LIMIT) == data, "changed executable")
             hashes = {key: digest(verified[name][key]) for key in COMPONENTS}
@@ -281,9 +382,13 @@ def rehearse(candidates, fixture, tui, tui_hash):
             try:
                 from installed_recovery import Custody
                 hashes.update(tui=tui_hash, fixture=digest(read(fixture, LIMIT)))
+                hashes["launcher"] = digest(verified[name]["service-lasso"])
                 with Custody() as custody:
                     result = exercise(home, home / name, candidates[name], env,
-                                      credentials, prior_replies, hashes, custody)
+                                      credentials, prior_replies, hashes, custody, routes=routes)
+                if routes is not None:
+                    result["catalogLaunch"] = {"cli": candidates[name]["cli"]["sha256"],
+                                               "tui": catalog_tui["sha256"]}
                 runs.append(result)
             except Exception as exc:
                 print(json.dumps(dict(qualified=False, completed=len(runs), failed=name,

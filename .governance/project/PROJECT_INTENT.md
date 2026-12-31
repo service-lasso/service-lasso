@@ -1,6 +1,8 @@
 # Project Intent
 
-Development #2526 under #2379 covers offline Doctor settlement in SPEC-2526 D1-D2.
+Development #2464 / #2348 under #2379 maps cooperative command coverage to SPEC-2464 C1-C3.
+
+Development #2577 under #2286 covers generated operator restore in SPEC-2577 P1-P2.
 
 Development #2545 under #2286 covers protected replay admission in SPEC-2545 P1-P2.
 
@@ -2063,6 +2065,9 @@ SPEC-2416 DR1–DR5 governs standalone supervised recovery doctor execution and 
 Development #2533 under #2379 covers Rust candidate channel trials in SPEC-2533 C1-C2.
 
 Development #2554 under #2384 covers cold operator staging in SPEC-2554 C1-C2.
+
+Development #2561 under #2384 covers live catalog launch in SPEC-2561 E1-E2.
+Development #2563 under #2384 binds installed acceptance journeys to one pin set in SPEC-2563 J1-J2.
 Development #2542 under #2384 covers installed TUI recovery and offline cache trials in SPEC-2542 C1-C3.
 
 SPEC-2594 T1–T2 governs observer timeout fixture ordering; #2416 composes the signed #2594 prerequisite without assuming ownership or closure of #2595.
@@ -2082,3 +2087,21 @@ Development #2733 links the documentation tooling audit prerequisite to #2730 un
 SPEC-2440 RD1–RD5 governs the explicitly confirmed single-service restart-bound
 Doctor slice. It preserves existing Broker-consumer and prepared-checkout refusal
 until their separately owned authority is delivered.
+
+Development #2723 · SPEC-2202 R1.2723: repair interrupted Linux native journal publication without weakening existing custody, reader, receipt or refusal guarantees; native Windows and macOS follow-up is #2751.
+
+Development #2742 diagnoses the intermittent Windows supervised command recovery
+readiness timeout under SPEC-2742 W1–W3. Preserve the original unwrapped scenario
+and independently observe owned process exit; retain the unresolved root cause.
+
+Development #2745 instruments the existing real rotation failure assertion under
+SPEC-2745 D1–D2. Preserve all lifecycle assertions and deadlines; the historical
+503 and its relationship to #2463 remain unresolved until directly evidenced.
+
+Development #2750 · SPEC-2750: preserve the native restart failure while exposing only bounded closed known-case categories; no historical root cause inferred.
+
+Development #2513: SPEC-2513 O1–O2 governs an explicit linked workflow/command offline inspection profile and generated-package joint proof, retaining current legacy v1 behavior and restart Doctor fence. Doctor settlement remains #2526.
+
+Development #2464 follow-up: SPEC-2464 C4 requires verified fixture-owned crash custody and closed difference classification before claiming byte-preserving refusal, retaining original tests and deadlines.
+
+Development #2526 under #2379 covers offline Doctor settlement in SPEC-2526 D1-D2.

@@ -486,10 +486,38 @@ impl Workspace {
         if bytes.len() > MAX_BYTES {
             return Err(Error::Oversized);
         }
-        io::write_new(&self.state, "candidate.json", &candidate)?;
-        observe(CommitPhase::CandidateSynced);
-        io::write_new(&self.state, "journal.json", &bytes)?;
-        observe(CommitPhase::JournalSynced);
+        #[cfg(target_os = "linux")]
+        {
+            // The pre-journal candidate slot is already non-authoritative to
+            // old readers. Stage the complete journal there before publishing.
+            io::write_new(&self.state, "candidate.json", &bytes)?;
+            observe(CommitPhase::CandidateSynced);
+            self.verify()?;
+            io::publish_journal(&self.state)?;
+            observe(CommitPhase::JournalSynced);
+            io::write_new(&self.state, "candidate.json", &candidate)?;
+            observe(CommitPhase::CandidateRestaged);
+        }
+        #[cfg(windows)]
+        {
+            let staged = io::stage_journal(&self.state, &bytes, || {
+                observe(CommitPhase::CandidatePartial)
+            })?;
+            observe(CommitPhase::CandidateSynced);
+            self.verify()?;
+            io::publish_held_journal(&self.state, &staged)?;
+            drop(staged);
+            observe(CommitPhase::JournalSynced);
+            io::write_new(&self.state, "candidate.json", &candidate)?;
+            observe(CommitPhase::CandidateRestaged);
+        }
+        #[cfg(not(any(target_os = "linux", windows)))]
+        {
+            io::write_new(&self.state, "candidate.json", &candidate)?;
+            observe(CommitPhase::CandidateSynced);
+            io::write_new(&self.state, "journal.json", &bytes)?;
+            observe(CommitPhase::JournalSynced);
+        }
         self.verify()?;
         self.state
             .rename("candidate.json", &self.state, "state.json")?;
@@ -516,6 +544,10 @@ impl Workspace {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommitPhase {
+    /// Windows journal staging has written a prefix but not yet flushed it.
+    #[cfg(windows)]
+    CandidatePartial,
+    CandidateRestaged,
     CandidateSynced,
     JournalSynced,
     Published,

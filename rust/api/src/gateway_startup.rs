@@ -11,6 +11,7 @@ pub enum Policy {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Startup {
     pub autostart: bool,
+    pub auto_approve: bool,
     pub port: u16,
     pub policy: Policy,
 }
@@ -27,18 +28,24 @@ impl Startup {
         );
         let mut value = Self {
             autostart: true,
+            auto_approve: false,
             port: 0,
             policy: Policy::Automatic,
         };
         let mut port = None;
         let mut policy = None;
         let mut noautostart = false;
+        let mut auto_approve = false;
         let mut words = args[boundary..].iter();
         while let Some(word) = words.next() {
             match word.to_str() {
                 Some("--noautostart") if !noautostart => {
                     noautostart = true;
                     value.autostart = false;
+                }
+                Some("--auto-approve") if !auto_approve => {
+                    auto_approve = true;
+                    value.auto_approve = true;
                 }
                 Some("--port") if port.is_none() => {
                     let text = words
@@ -179,12 +186,14 @@ mod tests {
             default,
             Startup {
                 autostart: true,
+                auto_approve: false,
                 port: 0,
                 policy: Policy::Automatic
             }
         );
         let (_, explicit) = Startup::parse(args(&[
             "--noautostart",
+            "--auto-approve",
             "--port",
             "12345",
             "--port-policy",
@@ -192,6 +201,7 @@ mod tests {
         ]))
         .unwrap();
         assert!(!explicit.autostart);
+        assert!(explicit.auto_approve);
         assert_eq!(explicit.port, 12345);
         assert_eq!(explicit.policy, Policy::Fixed);
         for invalid in [
@@ -201,6 +211,7 @@ mod tests {
             vec!["--port-policy", "fixed"],
             vec!["--port-policy", "other"],
             vec!["--noautostart", "--noautostart"],
+            vec!["--auto-approve", "--auto-approve"],
             vec!["--port", "12", "--port", "13"],
             vec!["--unknown"],
         ] {
@@ -216,6 +227,7 @@ mod tests {
         assert!(
             Startup {
                 autostart: false,
+                auto_approve: false,
                 port,
                 policy: Policy::Fixed
             }
@@ -225,6 +237,7 @@ mod tests {
         );
         let next = Startup {
             autostart: false,
+            auto_approve: false,
             port,
             policy: Policy::Preferred,
         }
@@ -243,6 +256,7 @@ mod tests {
         use std::{cell::RefCell, io};
         let startup = Startup {
             autostart: false,
+            auto_approve: false,
             port: 65534,
             policy: Policy::Preferred,
         };

@@ -4,6 +4,7 @@ from pathlib import Path
 import platform
 import subprocess
 import sys
+import shutil
 import tempfile
 
 from suite_receipts import verify_channel_identities
@@ -35,7 +36,8 @@ def inputs(pins):
 def exercise(pins):
     files = inputs(pins)
     hashes = {name: digest(data) for name, data in files.items()}
-    with tempfile.TemporaryDirectory(prefix="rust-channel-") as folder:
+    folder = tempfile.mkdtemp(prefix="rust-channel-")
+    try:
         root = Path(folder).resolve()
         (root / "examples").mkdir(mode=0o700)
         for name, data in files.items():
@@ -43,7 +45,17 @@ def exercise(pins):
                 stream.write(data)
             (root / name).chmod(0o500)
         driver = Path(__file__).resolve().parents[1] / "api/tests/update.py"
-        result = subprocess.run([sys.executable, "-B", driver, root, root / CLI, root / TUI],
+        # Isolated mode omits the script directory: restore only the pinned
+        # sibling test sources, using a fresh cache before importing them.
+        bootstrap = ("import runpy,sys,tempfile\n"
+                     "from pathlib import Path\n"
+                     "with tempfile.TemporaryDirectory(prefix='channel-pycache-') as cache:\n"
+                     " sys.pycache_prefix=cache\n"
+                     " sys.argv=sys.argv[1:]\n"
+                     " sys.path.insert(0,str(Path(sys.argv[0]).resolve().parent))\n"
+                     " runpy.run_path(sys.argv[0],run_name='__main__')\n")
+        result = subprocess.run([sys.executable, "-I", "-B", "-c", bootstrap,
+                                 driver, root, root / CLI, root / TUI],
                                 timeout=180, capture_output=True)
         require(result.returncode == 0 and 0 < len(result.stdout) <= 65536, "signed trial")
         channel = decode(result.stdout.splitlines()[-1])
@@ -52,6 +64,10 @@ def exercise(pins):
         verify_channel_identities(channel, {name: hashes[name] for name in COMPONENTS}, operators)
         for name, expected in hashes.items():
             require(digest(read(root / name, LIMIT)) == expected, "changed candidate")
+    except BaseException:
+        print("Retained private staging:", folder, file=sys.stderr)
+        raise
+    shutil.rmtree(folder)
     return dict(qualified=False, scope="linux-x64-rust-source-channel", hashes=hashes,
                 revisions={role: row["revision"] for role, row in pins["archives"].items()},
                 stages=channel["stages"], retainedPane=True, cliReads=6, closed=True)

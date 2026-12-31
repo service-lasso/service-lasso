@@ -157,6 +157,87 @@ fn refuses_unsettled_or_incompatible_setup_roots() {
 }
 
 #[test]
+fn linked_profile_is_explicit_and_refuses_restart_doctor() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("work");
+    let mut ws = lasso_state::create_private_workspace(&root).unwrap();
+    let generation = ws
+        .commit(0, vec![Change::put("marker", json!(true))])
+        .unwrap();
+    drop(ws);
+    drop(Engine::open(&root.join(".service-lasso/native-state/workflows")).unwrap());
+    let check = |expected: Option<u64>| {
+        let before = tree(&root);
+        let out = Command::new(env!("CARGO_BIN_EXE_lasso-gateway"))
+            .env_clear()
+            .arg("--inspect-workflow-commands")
+            .arg(&root)
+            .output()
+            .unwrap();
+        assert_eq!(tree(&root), before);
+        assert_eq!(out.status.success(), expected.is_some());
+        if let Some(n) = expected {
+            assert_eq!(
+                serde_json::from_slice::<Value>(&out.stdout).unwrap(),
+                json!({"generation":n,"scope":"operator-workflow-command-v2","selectionAuthorized":false})
+            );
+        } else {
+            assert!(out.stdout.is_empty());
+        }
+    };
+    check(Some(generation));
+    let mut ws = Workspace::open(&root).unwrap();
+    ws.commit(
+        generation,
+        vec![Change::put("restart-doctor-v1", json!({}))],
+    )
+    .unwrap();
+    drop(ws);
+    check(None);
+    probe(&root, None);
+}
+
+#[test]
+#[ignore = "requires the actual pinned historical v2 gateway"]
+fn historical_v2_and_explicit_profile_agree_on_legacy_settled_state() {
+    use sha2::{Digest, Sha256};
+    let prior = std::env::var_os("LASSO_HISTORICAL_V2_GATEWAY").expect("historical gateway");
+    assert_eq!(
+        format!("{:x}", Sha256::digest(fs::read(&prior).unwrap())),
+        "74682712fd921a854b237e5e10379418407413295f6c1b1fcb57cee5903d7d39"
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("work");
+    let mut ws = lasso_state::create_private_workspace(&root).unwrap();
+    let n = ws
+        .commit(0, vec![Change::put("marker", json!(true))])
+        .unwrap();
+    drop(ws);
+    drop(Engine::open(&root.join(".service-lasso/native-state/workflows")).unwrap());
+    let before = tree(&root);
+    for (binary, flag) in [
+        (PathBuf::from(prior), "--inspect-journals"),
+        (
+            PathBuf::from(env!("CARGO_BIN_EXE_lasso-gateway")),
+            "--inspect-workflow-commands",
+        ),
+    ] {
+        let out = Command::new(binary)
+            .env_clear()
+            .arg(flag)
+            .arg(&root)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(
+            serde_json::from_slice::<Value>(&out.stdout).unwrap(),
+            json!({"generation":n,"scope":"operator-workflow-command-v2","selectionAuthorized":false})
+        );
+        assert_eq!(tree(&root), before);
+    }
+}
+
+#[test]
 fn standalone_doctor_phases_require_settlement_without_mutation() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap().join("work");

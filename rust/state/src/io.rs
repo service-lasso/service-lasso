@@ -266,6 +266,49 @@ pub(crate) fn write_new(dir: &Dir, name: &str, bytes: &[u8]) -> Result<()> {
     sync_dir(dir)
 }
 
+#[cfg(windows)]
+pub(crate) fn stage_journal(
+    dir: &Dir,
+    bytes: &[u8],
+    partial: impl FnOnce(),
+) -> Result<std::fs::File> {
+    if bytes.len() > MAX_BYTES {
+        return Err(Error::Oversized);
+    }
+    let mut file = crate::windows::create_journal_candidate(&dir.try_clone()?.into_std_file())?;
+    let split = bytes.len() / 2;
+    file.write_all(&bytes[..split])?;
+    partial();
+    file.write_all(&bytes[split..])?;
+    file.sync_all()?;
+    Ok(file)
+}
+
+#[cfg(windows)]
+pub(crate) fn publish_held_journal(dir: &Dir, candidate: &std::fs::File) -> Result<()> {
+    crate::windows::publish_journal(&dir.try_clone()?.into_std_file(), candidate)
+}
+
+// Publish the staged journal without replacing an unexpected existing entry.
+#[cfg(target_os = "linux")]
+pub(crate) fn publish_journal(dir: &Dir) -> Result<()> {
+    use std::os::fd::AsRawFd;
+    let directory = dir.try_clone()?.into_std_file();
+    let result = unsafe {
+        libc::renameat2(
+            directory.as_raw_fd(),
+            c"candidate.json".as_ptr(),
+            directory.as_raw_fd(),
+            c"journal.json".as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    if result != 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    sync_dir(dir)
+}
+
 pub(crate) fn remove(dir: &Dir, name: &str) -> Result<()> {
     match dir.symlink_metadata(name) {
         Ok(meta) if regular(&meta) => dir.remove_file(name)?,

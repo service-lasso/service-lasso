@@ -140,26 +140,36 @@ fn begin(rt: &mut Runtime, n: u32) -> RestartDoctorRun {
     begin_for(rt, n, 120_000)
 }
 fn begin_for(rt: &mut Runtime, n: u32, millis: i64) -> RestartDoctorRun {
+    begin_for_expiring(rt, n, millis).0
+}
+fn begin_for_expiring(
+    rt: &mut Runtime,
+    n: u32,
+    millis: i64,
+) -> (RestartDoctorRun, chrono::DateTime<chrono::Utc>) {
     let binding = rt.restart_doctor_binding("demo").unwrap();
+    let expires = chrono::Utc::now() + chrono::Duration::milliseconds(millis);
     let claim = RestartDoctorClaim {
         operation_id: format!("restart-doctor-operation-{n:032x}"),
         plan_id: format!("restart-doctor-plan-{n:032x}"),
         definition_revision: rt.inventory.digest.clone(),
         generation: rt.revision(),
         epoch: 1,
-        expires_at: (chrono::Utc::now() + chrono::Duration::milliseconds(millis))
-            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+        expires_at: expires.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
     };
-    rt.begin_restart_doctor(
-        "demo",
-        &binding,
-        &hash(&format!("key{n}")),
-        &hash("actor"),
-        &hash("request"),
-        claim,
-        &|| true,
+    (
+        rt.begin_restart_doctor(
+            "demo",
+            &binding,
+            &hash(&format!("key{n}")),
+            &hash("actor"),
+            &hash("request"),
+            claim,
+            &|| true,
+        )
+        .unwrap(),
+        expires,
     )
-    .unwrap()
 }
 fn finish(
     rt: &mut Runtime,
@@ -606,18 +616,27 @@ fn physical_kill_boundaries_fail_closed_without_replay() {
     }
 }
 
-fn expire_at_stop_intent(phase: &str) {
-    if phase == "restart_doctor_stop_intent" {
-        thread::sleep(Duration::from_millis(1200));
+thread_local! {
+    static EXPIRY_DEADLINE: std::cell::Cell<Option<chrono::DateTime<chrono::Utc>>> =
+        const { std::cell::Cell::new(None) };
+}
+fn wait_until_expired(phase: &str, target: &str) {
+    if phase == target {
+        let deadline = EXPIRY_DEADLINE.with(|deadline| deadline.get()).unwrap();
+        while chrono::Utc::now() < deadline {
+            thread::sleep(Duration::from_millis(5));
+        }
     }
 }
+fn expire_at_stop_intent(phase: &str) {
+    wait_until_expired(phase, "restart_doctor_stop_intent");
+}
 fn expire_at_launch_intent(phase: &str) {
-    if phase == "restart_doctor_launch_intent" {
-        thread::sleep(Duration::from_millis(1200));
-    }
+    wait_until_expired(phase, "restart_doctor_launch_intent");
 }
 #[test]
 fn authority_expiry_crossing_preflight_cannot_stop_or_launch() {
+    const EXPIRY_WINDOW_MS: i64 = 5_000;
     for post_stop in [false, true] {
         let f = Fixture::new("success", "block");
         let mut rt = f.configured();
@@ -629,8 +648,10 @@ fn authority_expiry_crossing_preflight_cannot_stop_or_launch() {
         } else {
             expire_at_stop_intent
         });
-        let mut run = begin_for(&mut rt, 2, 1000);
+        let (mut run, expires) = begin_for_expiring(&mut rt, 2, EXPIRY_WINDOW_MS);
+        EXPIRY_DEADLINE.with(|deadline| deadline.set(Some(expires)));
         let result = finish(&mut rt, &mut run);
+        EXPIRY_DEADLINE.with(|deadline| deadline.set(None));
         assert_ne!(result.status, "succeeded");
         assert_eq!(f.count(), 2);
         if post_stop {
@@ -708,6 +729,8 @@ fn published_marker_refusal_preserves_native_recovery_files() {
     for phase in [
         "CandidateSynced",
         "JournalSynced",
+        #[cfg(target_os = "linux")]
+        "CandidateRestaged",
         "Published",
         "Accepted",
         "Cleaned",
@@ -759,7 +782,10 @@ fn published_marker_refusal_preserves_native_recovery_files() {
             .args([&f.root, &f.catalog, &f.custodian])
             .output()
             .unwrap();
-        let uncommitted = matches!(phase, "CandidateSynced" | "JournalSynced");
+        let uncommitted = matches!(
+            phase,
+            "CandidateSynced" | "JournalSynced" | "CandidateRestaged"
+        );
         let allowed = phase == "CandidateSynced";
         if allowed {
             assert!(output.status.success());

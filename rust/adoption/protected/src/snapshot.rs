@@ -182,6 +182,12 @@ pub(super) fn capture(
         .open(root)?;
     private(&owner)?;
     ensure!(lock(root)? == guard, "previous owner changed");
+    if matches!(
+        mode,
+        "pause-operator" | "restore-operator" | "resume-operator"
+    ) {
+        return restore_operator(&owner, root, mode, entries, original, guard);
+    }
     let inspect = mode == "verify-return";
     let name = if inspect { READY } else { STAGE };
     let other = if inspect { STAGE } else { READY };
@@ -249,22 +255,7 @@ pub(super) fn capture(
         }
     }
     if !inspect {
-        let from = CString::new(STAGE)?;
-        let to = CString::new(READY)?;
-        // SAFETY: both fixed names are relative to the same held private root.
-        let result = unsafe {
-            libc::renameat2(
-                owner.as_raw_fd(),
-                from.as_ptr(),
-                owner.as_raw_fd(),
-                to.as_ptr(),
-                libc::RENAME_NOREPLACE,
-            )
-        };
-        if result != 0 {
-            return Err(std::io::Error::last_os_error().into());
-        }
-        owner.sync_all()?;
+        publish(&owner, STAGE, READY)?;
         verify(root, &root.join(READY), &stage, entries, original, guard)?;
     }
     println!(
@@ -275,4 +266,132 @@ pub(super) fn capture(
 }
 pub(super) fn guard(root: &Path) -> Result<Vec<u8>> {
     lock(root)
+}
+
+fn publish(owner: &File, source: &str, destination: &str) -> Result<()> {
+    let from = CString::new(source)?;
+    let to = CString::new(destination)?;
+    // SAFETY: both fixed names are relative to the same held private root.
+    let result = unsafe {
+        libc::renameat2(
+            owner.as_raw_fd(),
+            from.as_ptr(),
+            owner.as_raw_fd(),
+            to.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    if result != 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    owner.sync_all()?;
+    Ok(())
+}
+
+fn restore_operator(
+    owner: &File,
+    root: &Path,
+    mode: &str,
+    entries: &Members,
+    original: &[u8],
+    guard: &[u8],
+) -> Result<()> {
+    const STAGED: &str = "writer-staged";
+    const TARGET: &str = "writer-trial";
+    let base = root.join(READY);
+    let source = child(owner, READY, false)?;
+    let check_source = || -> Result<()> {
+        ensure!(
+            matches!(fs::symlink_metadata(root.join(STAGE)), Err(e) if e.kind()==std::io::ErrorKind::NotFound),
+            "conflicting snapshot"
+        );
+        verify(root, &base, &source, entries, original, guard)
+    };
+    check_source()?;
+    ensure!(
+        matches!(fs::symlink_metadata(root.join(TARGET)), Err(e) if e.kind()==std::io::ErrorKind::NotFound),
+        "previous operator destination exists"
+    );
+    // The complete source inventory was validated by the stopped reader.
+    // Path-bound Broker records are never portable operator state.
+    let selected: Members = entries
+        .iter()
+        .filter(|(name, _)| !name.starts_with("workspace/.service-lasso/secretsbroker/"))
+        .map(|(name, pin)| (name.clone(), pin.clone()))
+        .collect();
+    ensure!(
+        !selected.is_empty() && selected.len() < entries.len(),
+        "invalid operator selection"
+    );
+    let create = mode != "resume-operator";
+    let stage = child(owner, STAGED, create)?;
+    if create {
+        let mut created = BTreeSet::new();
+        for (member, pin) in &selected {
+            let bytes = read(&base, member)?;
+            ensure!(hash(&bytes) == *pin, "operator input changed");
+            write_member(&stage, member, &bytes, &mut created)?;
+        }
+        stage.sync_all()?;
+    }
+    let check_copy = |name: &str| -> Result<()> {
+        let dir = root.join(name);
+        let identity = || -> Result<()> {
+            private(&stage)?;
+            let named = fs::symlink_metadata(&dir)?;
+            let held = stage.metadata()?;
+            ensure!(
+                named.dev() == held.dev() && named.ino() == held.ino(),
+                "operator root replaced"
+            );
+            Ok(())
+        };
+        identity()?;
+        let mut expected = BTreeSet::new();
+        for member in selected.keys() {
+            expected.extend(
+                Path::new(member)
+                    .ancestors()
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .map(Path::to_owned),
+            );
+        }
+        closed(&dir, Path::new(""), &mut expected)?;
+        ensure!(expected.is_empty(), "operator tree incomplete");
+        for (member, pin) in &selected {
+            ensure!(
+                hash(&read(&dir, member)?) == *pin,
+                "operator content changed"
+            );
+        }
+        check_source()?;
+        identity()
+    };
+    check_copy(STAGED)?;
+    if mode == "pause-operator" {
+        println!("OPERATOR");
+        std::io::stdout().flush()?;
+        loop {
+            std::thread::park();
+        }
+    }
+    // A complete stage may have lost its writer before the last fsync.
+    // Confirm data and bottom-up directory durability before publication.
+    if !create {
+        for (member, pin) in &selected {
+            ensure!(
+                hash(&read_member(&root.join(STAGED), member, true)?) == *pin,
+                "resumed member changed"
+            );
+        }
+        owner.sync_all()?;
+        check_copy(STAGED)?;
+    }
+    publish(owner, STAGED, TARGET)?;
+    check_copy(TARGET)?;
+    println!(
+        "{}",
+        json!({"operator":"restored","members":selected.len(),"adoption":false})
+    );
+    Ok(())
 }
