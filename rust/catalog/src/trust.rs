@@ -1,5 +1,10 @@
 //! Publisher certificate approval, signed release verification, and per-service
 //! insecure execution/update policy for the native catalog. SPEC-2759.
+use crate::x509::verify_message_with_certificate;
+pub use crate::x509::{
+    OID_EKU_CODE_SIGNING, VerifiedChain, X509Certificate, parse_certificate_bundle,
+    parse_pem_certificate, parse_pem_certificates, parse_x509_der, verify_x509_chain,
+};
 use crate::{Result, Selection, invalid, pin};
 use ring::hmac;
 use ring::signature::{ED25519, Ed25519KeyPair, UnparsedPublicKey};
@@ -56,6 +61,27 @@ pub enum ApprovalMethod {
     ImportedCert,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum PublisherCertKind {
+    #[default]
+    Ed25519,
+    X509CodeSigning,
+}
+
+impl PublisherCertKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Ed25519 => "ed25519",
+            Self::X509CodeSigning => "x509_code_signing",
+        }
+    }
+
+    fn is_default_ed25519(&self) -> bool {
+        *self == Self::Ed25519
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PublisherScope {
@@ -86,6 +112,28 @@ pub struct PublisherRecord {
     pub approval: PublisherApproval,
     pub rotated_from_key_id: Option<String>,
     pub revision: u64,
+    #[serde(
+        default,
+        alias = "cert_kind",
+        skip_serializing_if = "PublisherCertKind::is_default_ed25519"
+    )]
+    pub cert_kind: PublisherCertKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub certificate_der: Option<Vec<u8>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub certificate_chain_der: Vec<Vec<u8>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issuer: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub serial: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub eku: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spki_fingerprint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotated_from_fingerprint: Option<String>,
 }
 
 impl PublisherRecord {
@@ -141,6 +189,13 @@ pub struct ReleaseManifest {
     pub asset: String,
     pub sha256: String,
     pub sequence: u64,
+    #[serde(
+        default,
+        rename = "elf_binaries",
+        alias = "elfBinaries",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub elf_binaries: BTreeMap<String, String>,
 }
 
 impl ReleaseManifest {
@@ -166,12 +221,26 @@ impl SignedReleaseManifest {
         keypair: &Ed25519KeyPair,
     ) -> Result<Self> {
         let payload = manifest.payload_bytes()?;
-        Ok(Self {
+        Ok(Self::with_signature(
+            manifest,
+            publisher_id,
+            key_id,
+            keypair.sign(&payload).as_ref().to_vec(),
+        ))
+    }
+
+    pub fn with_signature(
+        manifest: ReleaseManifest,
+        publisher_id: impl Into<String>,
+        key_id: impl Into<String>,
+        signature: Vec<u8>,
+    ) -> Self {
+        Self {
             manifest,
             publisher_id: publisher_id.into(),
             key_id: key_id.into(),
-            signature: keypair.sign(&payload).as_ref().to_vec(),
-        })
+            signature,
+        }
     }
 }
 
@@ -253,6 +322,17 @@ pub struct TrustedInstallReceipt {
     pub insecure_execution: bool,
     pub installed_at: u64,
     pub integrity: String,
+    #[serde(
+        default,
+        rename = "elf_binaries",
+        alias = "elfBinaries",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub elf_binaries: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cert_fingerprint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spki_fingerprint: Option<String>,
 }
 
 pub type TrustedReceipt = TrustedInstallReceipt;
@@ -437,6 +517,157 @@ fn scope_matches(patterns: &[String], value: &str) -> bool {
             pattern == value
         }
     })
+}
+
+pub fn validate_elf_manifest_entry(path: &str, digest: &str) -> Result<()> {
+    if path.is_empty()
+        || path.len() > 1024
+        || path.starts_with('/')
+        || path.contains('\\')
+        || path.bytes().any(|b| b.is_ascii_control())
+    {
+        return Err(invalid("invalid ELF manifest path"));
+    }
+    for segment in path.split('/') {
+        if segment.is_empty() || matches!(segment, "." | "..") {
+            return Err(invalid("unsafe ELF manifest path"));
+        }
+    }
+    if pin(digest)? != digest.to_ascii_lowercase() {
+        return Err(invalid("invalid ELF manifest digest"));
+    }
+    Ok(())
+}
+
+/// Recursively discover Linux ELF binaries in an extracted payload. Returns a normalized
+/// relative POSIX path -> lowercase SHA-256 map. Symlinks and traversal are rejected.
+pub fn scan_elf_binaries(root: &Path) -> Result<BTreeMap<String, String>> {
+    fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, String>) -> Result<()> {
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            let metadata = fs::symlink_metadata(&path)?;
+            if metadata.file_type().is_symlink() {
+                return Err(invalid("payload symlink not allowed"));
+            }
+            if metadata.is_dir() {
+                walk(root, &path, out)?;
+                continue;
+            }
+            if !metadata.is_file() {
+                return Err(invalid("unsupported payload file type"));
+            }
+            if out.len() >= 65_536 {
+                return Err(invalid("ELF payload inventory exceeds limits"));
+            }
+            let relative = path
+                .strip_prefix(root)?
+                .components()
+                .map(|component| {
+                    component
+                        .as_os_str()
+                        .to_str()
+                        .map(str::to_owned)
+                        .ok_or_else(|| invalid("invalid payload filename"))
+                })
+                .collect::<Result<Vec<_>>>()?
+                .join("/");
+            for segment in relative.split('/') {
+                if segment.is_empty() || matches!(segment, "." | "..") {
+                    return Err(invalid("unsafe payload path"));
+                }
+            }
+            let mut file = File::open(&path)?;
+            let mut magic = [0u8; 4];
+            let read = file.read(&mut magic)?;
+            if read == 4 && magic == *b"\x7fELF" {
+                let mut hasher = Sha256::new();
+                hasher.update(magic);
+                let mut buffer = [0u8; 65_536];
+                loop {
+                    let bytes = file.read(&mut buffer)?;
+                    if bytes == 0 {
+                        break;
+                    }
+                    hasher.update(&buffer[..bytes]);
+                }
+                out.insert(relative, format!("{:x}", hasher.finalize()));
+            }
+        }
+        Ok(())
+    }
+    if fs::symlink_metadata(root).is_ok_and(|m| !m.is_dir() || m.file_type().is_symlink()) {
+        return Err(invalid("payload root must be a real directory"));
+    }
+    let mut out = BTreeMap::new();
+    walk(root, root, &mut out)?;
+    Ok(out)
+}
+
+fn hash_payload_file(root: &Path, relative: &str) -> Result<String> {
+    validate_elf_manifest_entry(relative, &"0".repeat(64))?;
+    let path = root.join(relative);
+    let metadata = fs::symlink_metadata(&path)?;
+    if !metadata.is_file() || metadata.file_type().is_symlink() {
+        return Err(invalid("listed ELF binary is missing or not a file"));
+    }
+    let mut file = File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 65_536];
+    loop {
+        let bytes = file.read(&mut buffer)?;
+        if bytes == 0 {
+            break;
+        }
+        hasher.update(&buffer[..bytes]);
+    }
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+/// Verify every detected ELF binary against the signed manifest and ensure listed
+/// entries resolve to matching files.
+pub fn verify_elf_binaries(root: &Path, expected: &BTreeMap<String, String>) -> Result<()> {
+    let detected = scan_elf_binaries(root)?;
+    for (path, digest) in expected {
+        validate_elf_manifest_entry(path, digest)?;
+    }
+    let mut problems = Vec::new();
+    for (path, digest) in &detected {
+        match expected.get(path) {
+            None => problems.push(format!("unlisted ELF binary: {path}")),
+            Some(expected_digest) if expected_digest != digest => {
+                problems.push(format!("ELF binary digest mismatch: {path}"));
+            }
+            Some(_) => {}
+        }
+    }
+    for (path, expected_digest) in expected {
+        let actual = hash_payload_file(root, path)
+            .map_err(|_| invalid(&format!("listed ELF binary missing: {path}")))?;
+        if &actual != expected_digest
+            && !problems
+                .iter()
+                .any(|problem| problem.ends_with(path.as_str()))
+        {
+            problems.push(format!("ELF binary digest mismatch: {path}"));
+        }
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(invalid(&format!(
+            "ELF verification failed: {}",
+            problems.join("; ")
+        )))
+    }
+}
+
+pub fn verify_elf_manifest(root: &Path, expected: &BTreeMap<String, String>) -> Result<()> {
+    verify_elf_binaries(root, expected)
+}
+
+pub fn scan_elf_payload(root: &Path) -> Result<BTreeMap<String, String>> {
+    scan_elf_binaries(root)
 }
 
 pub fn publisher_reference(publisher_id: &str, key_id: &str) -> Result<String> {
@@ -660,6 +891,96 @@ fn receipt_integrity_message(receipt: &TrustedInstallReceipt) -> Result<Vec<u8>>
     Ok(message)
 }
 
+fn select_leaf_certificate(certificates: &[X509Certificate]) -> Result<&X509Certificate> {
+    certificates
+        .iter()
+        .find(|certificate| certificate.has_code_signing_eku() && !certificate.is_ca)
+        .or_else(|| {
+            certificates
+                .iter()
+                .find(|certificate| certificate.has_code_signing_eku())
+        })
+        .ok_or_else(|| invalid("certificate bundle has no code-signing leaf certificate"))
+}
+
+fn build_chain_bundle(
+    certificates: &[X509Certificate],
+    leaf: &X509Certificate,
+) -> Result<Vec<Vec<u8>>> {
+    let chain: Vec<Vec<u8>> = certificates
+        .iter()
+        .filter(|certificate| certificate.der != leaf.der)
+        .map(|certificate| certificate.der.clone())
+        .collect();
+    if chain.len() > 8 {
+        return Err(invalid("x509 certificate chain exceeds maximum depth"));
+    }
+    Ok(chain)
+}
+
+fn parse_chain_certificates(chain_der: &[Vec<u8>]) -> Result<Vec<X509Certificate>> {
+    if chain_der.len() > 8 {
+        return Err(invalid("x509 certificate chain exceeds maximum depth"));
+    }
+    chain_der
+        .iter()
+        .map(|der| parse_x509_der(der))
+        .collect::<Result<Vec<_>>>()
+}
+
+fn verify_chain_for_record(
+    leaf: &X509Certificate,
+    chain: &[X509Certificate],
+    now_unix: u64,
+) -> Result<()> {
+    if chain.is_empty() {
+        if leaf.is_self_issued() {
+            verify_x509_chain(leaf, &[], std::slice::from_ref(leaf), now_unix)?;
+        } else if !leaf.has_code_signing_eku() || !leaf.is_valid_at(now_unix) {
+            return Err(invalid("leaf certificate is expired or not code-signing"));
+        }
+        return Ok(());
+    }
+    let roots: Vec<X509Certificate> = chain
+        .iter()
+        .filter(|certificate| certificate.is_self_issued() && certificate.is_ca)
+        .cloned()
+        .collect();
+    if roots.is_empty() {
+        let root = chain
+            .last()
+            .ok_or_else(|| invalid("x509 certificate chain is missing its root"))?
+            .clone();
+        if !root.is_ca || !root.has_key_cert_sign() {
+            return Err(invalid("x509 certificate chain root is not a CA"));
+        }
+        let intermediates = chain[..chain.len() - 1].to_vec();
+        verify_x509_chain(leaf, &intermediates, &[root], now_unix)?;
+        return Ok(());
+    }
+    let intermediates: Vec<X509Certificate> = chain
+        .iter()
+        .filter(|certificate| !roots.iter().any(|root| root.der == certificate.der))
+        .cloned()
+        .collect();
+    verify_x509_chain(leaf, &intermediates, &roots, now_unix)?;
+    Ok(())
+}
+
+fn record_leaf_certificate(record: &PublisherRecord) -> Result<X509Certificate> {
+    let der = record
+        .certificate_der
+        .as_deref()
+        .ok_or_else(|| invalid("x509 publisher record missing certificate"))?;
+    let leaf = parse_x509_der(der)?;
+    if leaf.fingerprint != record.fingerprint
+        || record.spki_fingerprint.as_deref() != Some(leaf.spki_fingerprint.as_str())
+    {
+        return Err(invalid("x509 publisher certificate fingerprint mismatch"));
+    }
+    Ok(leaf)
+}
+
 fn validate_publisher_record(record: &PublisherRecord, reference: &str) -> Result<()> {
     validate_publisher_reference(reference)?;
     let expected_reference = publisher_reference(&record.publisher_id, &record.key_id)?;
@@ -672,9 +993,45 @@ fn validate_publisher_record(record: &PublisherRecord, reference: &str) -> Resul
         || record.approval.approved_by.len() > 256
         || record.revision == 0
         || record.valid_from > record.expires_at
-        || record.fingerprint != fingerprint(&record.public_key)
     {
         return Err(invalid("invalid publisher record"));
+    }
+    match record.cert_kind {
+        PublisherCertKind::Ed25519 => {
+            if record.certificate_der.is_some()
+                || !record.certificate_chain_der.is_empty()
+                || record.spki_fingerprint.is_some()
+                || record.fingerprint != fingerprint(&record.public_key)
+            {
+                return Err(invalid("invalid Ed25519 publisher record"));
+            }
+        }
+        PublisherCertKind::X509CodeSigning => {
+            let der = record
+                .certificate_der
+                .as_deref()
+                .ok_or_else(|| invalid("x509 publisher record missing certificate"))?;
+            let certificate = parse_x509_der(der)?;
+            if certificate.fingerprint != record.fingerprint
+                || record.spki_fingerprint.as_deref() != Some(certificate.spki_fingerprint.as_str())
+                || !certificate.has_code_signing_eku()
+            {
+                return Err(invalid("invalid x509 publisher certificate record"));
+            }
+            if record.subject.as_deref() != Some(certificate.subject.as_str())
+                || record.issuer.as_deref() != Some(certificate.issuer.as_str())
+                || record.serial.as_deref() != Some(certificate.serial.as_str())
+                || !record.eku.iter().any(|oid| oid == OID_EKU_CODE_SIGNING)
+            {
+                return Err(invalid("invalid x509 publisher certificate metadata"));
+            }
+            if record.certificate_chain_der.len() > 8 {
+                return Err(invalid("x509 certificate chain exceeds maximum depth"));
+            }
+            for chain_der in &record.certificate_chain_der {
+                parse_x509_der(chain_der)?;
+            }
+        }
     }
     validate_scope(&record.scope)?;
     Ok(())
@@ -848,6 +1205,15 @@ impl PublisherTrustStore {
             },
             rotated_from_key_id: None,
             revision: 0,
+            cert_kind: PublisherCertKind::Ed25519,
+            certificate_der: None,
+            certificate_chain_der: Vec::new(),
+            subject: None,
+            issuer: None,
+            serial: None,
+            eku: Vec::new(),
+            spki_fingerprint: None,
+            rotated_from_fingerprint: None,
         };
         let _ = self.store_publisher_record(&mut record)?;
         Ok(())
@@ -1117,6 +1483,15 @@ impl PublisherTrustStore {
             },
             rotated_from_key_id: None,
             revision: 0,
+            cert_kind: PublisherCertKind::Ed25519,
+            certificate_der: None,
+            certificate_chain_der: Vec::new(),
+            subject: None,
+            issuer: None,
+            serial: None,
+            eku: Vec::new(),
+            spki_fingerprint: None,
+            rotated_from_fingerprint: None,
         };
         let result = self.store_publisher_record(&mut record)?;
         let mut metadata = BTreeMap::new();
@@ -1199,6 +1574,19 @@ impl PublisherTrustStore {
         approved_by: &str,
         now_unix: u64,
     ) -> Result<PublisherRecord> {
+        if key_material.contains("-----BEGIN CERTIFICATE-----") {
+            return self.import_publisher_certificate(
+                publisher_id,
+                display_name,
+                key_id,
+                key_material,
+                scope,
+                valid_from,
+                expires_at,
+                approved_by,
+                now_unix,
+            );
+        }
         let key = parse_public_key_material(key_material)?;
         let record = self.add_publisher_record(
             publisher_id,
@@ -1226,6 +1614,293 @@ impl PublisherTrustStore {
             now_unix,
         );
         Ok(record)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn import_publisher_certificate(
+        &mut self,
+        publisher_id: &str,
+        display_name: &str,
+        key_id: &str,
+        certificate_material: &str,
+        scope: PublisherScope,
+        valid_from: u64,
+        expires_at: u64,
+        approved_by: &str,
+        now_unix: u64,
+    ) -> Result<PublisherRecord> {
+        self.import_publisher_certificate_bytes(
+            publisher_id,
+            display_name,
+            key_id,
+            certificate_material.as_bytes(),
+            scope,
+            valid_from,
+            expires_at,
+            approved_by,
+            ApprovalMethod::ImportedCert,
+            None,
+            now_unix,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn import_publisher_certificate_der(
+        &mut self,
+        publisher_id: &str,
+        display_name: &str,
+        key_id: &str,
+        certificate_der: &[u8],
+        scope: PublisherScope,
+        valid_from: u64,
+        expires_at: u64,
+        approved_by: &str,
+        now_unix: u64,
+    ) -> Result<PublisherRecord> {
+        self.import_publisher_certificate_bytes(
+            publisher_id,
+            display_name,
+            key_id,
+            certificate_der,
+            scope,
+            valid_from,
+            expires_at,
+            approved_by,
+            ApprovalMethod::ImportedCert,
+            None,
+            now_unix,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn import_x509_certificate(
+        &mut self,
+        publisher_id: &str,
+        display_name: &str,
+        key_id: &str,
+        certificate_material: &str,
+        scope: PublisherScope,
+        valid_from: u64,
+        expires_at: u64,
+        approved_by: &str,
+        now_unix: u64,
+    ) -> Result<PublisherRecord> {
+        self.import_publisher_certificate(
+            publisher_id,
+            display_name,
+            key_id,
+            certificate_material,
+            scope,
+            valid_from,
+            expires_at,
+            approved_by,
+            now_unix,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn approve_publisher_certificate(
+        &mut self,
+        publisher_id: &str,
+        display_name: &str,
+        key_id: &str,
+        certificate_material: &str,
+        scope: PublisherScope,
+        valid_from: u64,
+        expires_at: u64,
+        approved_by: &str,
+        now_unix: u64,
+    ) -> Result<PublisherRecord> {
+        self.import_publisher_certificate(
+            publisher_id,
+            display_name,
+            key_id,
+            certificate_material,
+            scope,
+            valid_from,
+            expires_at,
+            approved_by,
+            now_unix,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn approve_x509_by_fingerprint(
+        &mut self,
+        publisher_id: &str,
+        display_name: &str,
+        key_id: &str,
+        certificate_material: &str,
+        supplied_fingerprint: &str,
+        scope: PublisherScope,
+        valid_from: u64,
+        expires_at: u64,
+        approved_by: &str,
+        now_unix: u64,
+    ) -> Result<PublisherRecord> {
+        let certificates = parse_certificate_bundle(certificate_material.as_bytes())?;
+        let leaf = select_leaf_certificate(&certificates)?;
+        let expected = leaf.fingerprint.to_ascii_lowercase();
+        let supplied = supplied_fingerprint.to_ascii_lowercase();
+        if supplied.len() != 64
+            || !supplied.bytes().all(|b| b.is_ascii_hexdigit())
+            || supplied != expected
+        {
+            self.audit_event(
+                "trust.publisher.approval.denied",
+                "failure",
+                "Publisher certificate fingerprint confirmation rejected",
+                Some("fingerprint mismatch"),
+                approved_by,
+                None,
+                BTreeMap::new(),
+                now_unix,
+            );
+            return Err(invalid("publisher fingerprint does not match certificate"));
+        }
+        self.import_publisher_certificate_bytes(
+            publisher_id,
+            display_name,
+            key_id,
+            certificate_material.as_bytes(),
+            scope,
+            valid_from,
+            expires_at,
+            approved_by,
+            ApprovalMethod::FingerprintConfirmed,
+            None,
+            now_unix,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn rotate_publisher_certificate(
+        &mut self,
+        publisher_id: &str,
+        display_name: &str,
+        key_id: &str,
+        certificate_material: &str,
+        scope: PublisherScope,
+        valid_from: u64,
+        expires_at: u64,
+        approved_by: &str,
+        rotated_from_fingerprint: &str,
+        now_unix: u64,
+    ) -> Result<PublisherRecord> {
+        let previous = self
+            .list_publishers()?
+            .into_iter()
+            .find(|record| {
+                record.publisher_id == publisher_id
+                    && record.fingerprint == rotated_from_fingerprint.to_ascii_lowercase()
+            })
+            .ok_or_else(|| invalid("rotation source certificate is not approved"))?;
+        self.import_publisher_certificate_bytes(
+            publisher_id,
+            display_name,
+            key_id,
+            certificate_material.as_bytes(),
+            scope,
+            valid_from,
+            expires_at,
+            approved_by,
+            ApprovalMethod::FingerprintConfirmed,
+            Some((previous.fingerprint, previous.key_id)),
+            now_unix,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn import_publisher_certificate_bytes(
+        &mut self,
+        publisher_id: &str,
+        display_name: &str,
+        key_id: &str,
+        certificate_material: &[u8],
+        scope: PublisherScope,
+        valid_from: u64,
+        expires_at: u64,
+        approved_by: &str,
+        approval_method: ApprovalMethod,
+        rotation: Option<(String, String)>,
+        now_unix: u64,
+    ) -> Result<PublisherRecord> {
+        let reference = publisher_reference(publisher_id, key_id)?;
+        if display_name.trim().is_empty() || approved_by.trim().is_empty() {
+            return Err(invalid(
+                "publisher approval requires actor and display name",
+            ));
+        }
+        validate_scope(&scope)?;
+        if valid_from > expires_at {
+            return Err(invalid("invalid publisher validity window"));
+        }
+        let certificates = parse_certificate_bundle(certificate_material)?;
+        let leaf = select_leaf_certificate(&certificates)?;
+        if !leaf.has_code_signing_eku() {
+            return Err(invalid(
+                "leaf certificate missing codeSigning extended key usage",
+            ));
+        }
+        if !leaf.is_valid_at(now_unix) {
+            return Err(invalid("leaf certificate is expired or not yet valid"));
+        }
+        let chain = build_chain_bundle(&certificates, leaf)?;
+        let chain_certs = parse_chain_certificates(&chain)?;
+        verify_chain_for_record(leaf, &chain_certs, now_unix)?;
+        let (rotated_from_key_id, rotated_from_fingerprint) = match rotation {
+            Some((fingerprint, key_id)) => (Some(key_id), Some(fingerprint)),
+            None => (None, None),
+        };
+        let mut record = PublisherRecord {
+            publisher_id: publisher_id.into(),
+            display_name: display_name.into(),
+            key_id: key_id.into(),
+            public_key: [0u8; 32],
+            fingerprint: leaf.fingerprint.clone(),
+            scope,
+            valid_from,
+            expires_at,
+            status: PublisherStatus::Active,
+            approval: PublisherApproval {
+                approved_at: now_unix,
+                approved_by: approved_by.into(),
+                approval_method,
+            },
+            rotated_from_key_id,
+            revision: 0,
+            cert_kind: PublisherCertKind::X509CodeSigning,
+            certificate_der: Some(leaf.der.clone()),
+            certificate_chain_der: chain,
+            subject: Some(leaf.subject.clone()),
+            issuer: Some(leaf.issuer.clone()),
+            serial: Some(leaf.serial.clone()),
+            eku: leaf.eku.clone(),
+            spki_fingerprint: Some(leaf.spki_fingerprint.clone()),
+            rotated_from_fingerprint,
+        };
+        let result = self.store_publisher_record(&mut record)?;
+        let mut metadata = BTreeMap::new();
+        metadata.insert("publisherid".into(), Value::String(publisher_id.into()));
+        metadata.insert("keyid".into(), Value::String(key_id.into()));
+        metadata.insert("reference".into(), Value::String(reference));
+        metadata.insert("certkind".into(), Value::String("x509_code_signing".into()));
+        metadata.insert(
+            "fingerprint".into(),
+            Value::String(result.fingerprint.clone()),
+        );
+        metadata.insert("revision".into(), Value::from(result.revision));
+        self.audit_event(
+            "trust.publisher.approved",
+            "success",
+            &format!("Publisher X.509 certificate approved: {publisher_id}/{key_id}"),
+            None,
+            approved_by,
+            None,
+            metadata,
+            now_unix,
+        );
+        Ok(result)
     }
 
     pub fn set_publisher_status(
@@ -1379,6 +2054,15 @@ impl PublisherTrustStore {
             },
             rotated_from_key_id: Some(statement.old_key_id.clone()),
             revision: 0,
+            cert_kind: PublisherCertKind::Ed25519,
+            certificate_der: None,
+            certificate_chain_der: Vec::new(),
+            subject: None,
+            issuer: None,
+            serial: None,
+            eku: Vec::new(),
+            spki_fingerprint: None,
+            rotated_from_fingerprint: None,
         };
         let result = self.store_publisher_record(&mut record)?;
         let mut metadata = BTreeMap::new();
@@ -1608,8 +2292,14 @@ impl PublisherTrustStore {
             return Err(invalid("invalid release repository"));
         }
         validate_publisher_reference(&publisher_reference(&signed.publisher_id, &signed.key_id)?)?;
-        if signed.signature.len() != 64 {
+        if signed.signature.is_empty() {
             return Err(invalid("missing release signature"));
+        }
+        if manifest.elf_binaries.len() > 65_536 {
+            return Err(invalid("release manifest ELF inventory exceeds limits"));
+        }
+        for (path, digest) in &manifest.elf_binaries {
+            validate_elf_manifest_entry(path, digest)?;
         }
         let record = self
             .get_publisher(&signed.publisher_id, &signed.key_id)?
@@ -1626,9 +2316,35 @@ impl PublisherTrustStore {
         if !record.matches_scope(&manifest.repository, &manifest.service_id) {
             return Err(invalid("release outside publisher scope"));
         }
-        UnparsedPublicKey::new(&ED25519, &record.public_key)
-            .verify(&manifest.payload_bytes()?, &signed.signature)
-            .map_err(|_| invalid("invalid release manifest signature"))?;
+        match record.cert_kind {
+            PublisherCertKind::Ed25519 => {
+                if signed.signature.len() != 64 {
+                    return Err(invalid("missing release signature"));
+                }
+                UnparsedPublicKey::new(&ED25519, &record.public_key)
+                    .verify(&manifest.payload_bytes()?, &signed.signature)
+                    .map_err(|_| invalid("invalid release manifest signature"))?;
+            }
+            PublisherCertKind::X509CodeSigning => {
+                let leaf = record_leaf_certificate(&record)?;
+                if !leaf.has_code_signing_eku() {
+                    return Err(invalid(
+                        "leaf certificate missing codeSigning extended key usage",
+                    ));
+                }
+                if !leaf.is_valid_at(now_unix) {
+                    return Err(invalid("leaf certificate is expired or not yet valid"));
+                }
+                let chain = parse_chain_certificates(&record.certificate_chain_der)?;
+                verify_chain_for_record(&leaf, &chain, now_unix)?;
+                verify_message_with_certificate(
+                    &leaf,
+                    &manifest.payload_bytes()?,
+                    &signed.signature,
+                )
+                .map_err(|_| invalid("invalid release manifest signature"))?;
+            }
+        }
         if manifest.service_id != selection.service_id
             || manifest.version != selection.version
             || manifest.repository != selection.repo

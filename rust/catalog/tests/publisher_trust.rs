@@ -70,6 +70,7 @@ fn manifest(selection: &Selection, sequence: u64) -> ReleaseManifest {
         asset: selection.asset_name.clone(),
         sha256: selection.sha256.clone().unwrap(),
         sequence,
+        elf_binaries: BTreeMap::new(),
     }
 }
 

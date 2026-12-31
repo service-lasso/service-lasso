@@ -793,6 +793,16 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
                 "allowInsecureExecution",
                 "allowInsecureUpdates",
                 "revoked",
+                "certKind",
+                "certificateKind",
+                "subject",
+                "issuer",
+                "serial",
+                "eku",
+                "spkiFingerprint",
+                "certificatePem",
+                "certPem",
+                "pem",
             ] {
                 if let Some(value) = m.get(key) {
                     row[key] = value.clone();
