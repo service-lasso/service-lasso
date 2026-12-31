@@ -19,6 +19,7 @@ import installed_windows_inputs as inputs
 import windows_reload_controller
 import windows_signed_update
 import windows_interrupted_update
+import windows_supervised_recovery
 import windows_tui_builder
 import windows_package_diagnostics
 import windows_partial_progress
@@ -135,6 +136,19 @@ def run(sources, output, host):
                 windows_partial_progress.write_independent(output / "interrupted-partial.json", row)
                 return True
             interrupted_verified = phase("interrupted-update", verify_interrupted)
+        except BaseException:
+            if keyboard_error is None:
+                raise
+        if interrupted is None:
+            diag_path = output / "interrupted-diagnostic.json"
+            require(diag_path.is_file() and windows_partial_progress.allow_after_interrupted_failure(
+                json.loads(diag_path.read_bytes())), "independent interrupted custody")
+        try:
+            supervised = phase("supervised-gateway", lambda: windows_supervised_recovery.run(
+                home, output, sources, current, host, inputs, verify_sources))
+            partial = json.loads((output / "keyboard-progress.json").read_bytes())
+            row = windows_partial_progress.supervised(supervised, verify_sources(), partial)
+            windows_partial_progress.write_independent(output / "supervised-partial.json", row)
         except BaseException:
             if keyboard_error is None:
                 raise

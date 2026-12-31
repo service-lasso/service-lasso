@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import subprocess
 
+import windows_signed_diagnostic
 from windows_owned_job import OwnedJob
 from windows_process_handles import Held
 
@@ -71,9 +72,11 @@ def run(home, output, sources, pin, host, inputs):
     proc = job.process
     owner = None
     primary = None
+    observation = windows_signed_diagnostic.project(b"", b"", None)
     try:
         owner = Held(proc.pid, test, test_sha)
         stdout, stderr = proc.communicate(timeout=240)
+        observation = windows_signed_diagnostic.project(stdout, stderr, proc.returncode)
         require(proc.returncode == 0 and len(stdout) <= 65536 and len(stderr) <= 65536
                 and b"test result: ok. 1 passed; 0 failed" in stdout
                 and b"PASS native Windows signed notification" in stdout, "signed native test")
@@ -115,7 +118,8 @@ def run(home, output, sources, pin, host, inputs):
             except OSError:
                 cleanup.append("handle-close-failed")
         if primary is not None or cleanup:
-            diagnostic = dict(primary=primary, cleanup=cleanup, fixtureDisposition="ephemeral-not-exported")
+            diagnostic = dict(primary=primary, cleanup=cleanup, observation=observation,
+                              fixtureDisposition="ephemeral-not-exported")
             (output / "signed-diagnostic.json").write_text(json.dumps(diagnostic), encoding="utf-8")
         if primary is None and cleanup:
             raise ValueError("owned signed test cleanup failed")

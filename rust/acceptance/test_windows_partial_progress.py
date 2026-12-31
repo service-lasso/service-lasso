@@ -18,13 +18,15 @@ def sample():
                 testSourceRevision="a" * 40, runId="12", runAttempt="1", coreRevision="b" * 40,
                 cliRevision="c" * 40, tuiRevision="c" * 40, coreArchive="d" * 64, cliArchive="e" * 64,
                 tuiArchive="f" * 64, launcherImage="1" * 64, gatewayImage="3" * 64, workerImage="4" * 64,
-                cliImage="2" * 64, tuiImage="6" * 64, fixture="5" * 64, coldInstalls=2, baseline=runs[0].copy(), runs=runs,
+                cliImage="2" * 64, tuiImage="6" * 64, fixture="5" * 64, clientBaselineSha256="7" * 64,
+                coldInstalls=2, baseline=runs[0].copy(), runs=runs,
                 cli=[dict(launcher="1" * 64, cli="2" * 64, denied=x) for x in (False, True)],
                 rest=["read", "denied"], mcp=["read", "denied"],
                 workerReplacement=dict(oldWorkerExited=True, replacement=True, serviceContinuity=True,
                                        retainedTerminal=True, postRecoveryKeyboard=True),
                 oldGatewayExited=True, priorJobEmpty=True, retainedData=True, clientCacheUnchanged=True,
-                clientCatalogUnchanged=True, plainReopen="not-observed", remaining=progress.REMAINING.copy(),
+                clientCatalogUnchanged=True, priorCommandCustody="not-observed", priorLocator="not-observed", plainReopen="not-observed",
+                remaining=progress.REMAINING.copy(),
                 producer={**candidate.PRODUCER, "materialization": "exact"})
 
 
@@ -38,7 +40,8 @@ class Partial(unittest.TestCase):
         progress.validate(row, binding(row))
         changes = [lambda x: x.update(qualified=0), lambda x: x.update(plainReopen="success"),
                    lambda x: x.update(coreRevision="0" * 40), lambda x: x.update(cliImage="0" * 64),
-                   lambda x: x.update(priorJobEmpty=1), lambda x: x["runs"].pop(),
+                   lambda x: x.update(priorJobEmpty=1), lambda x: x.update(plainReopen="refused-unchanged"),
+                   lambda x: x["runs"].pop(),
                    lambda x: x["workerReplacement"].update(oldWorkerExited=1),
                    lambda x: x["producer"].update(materialization="other"),
                    lambda x: x["remaining"].clear(), lambda x: x.update(privatePath="private")]
@@ -68,10 +71,64 @@ class Partial(unittest.TestCase):
         changed["priorJobEmpty"] = False
         self.assertFalse(progress.allow_independent_after_reopen(changed, diag, binding(row)))
         signed = dict(primary=dict(stage="test-execution", reason="other"), cleanup=["forced-job-cleanup"],
+                      observation=dict(exit="nonzero", events=[], panic="other-or-none", result="one-failure"),
                       fixtureDisposition="ephemeral-not-exported")
         self.assertTrue(progress.allow_after_signed_failure(signed))
         signed["cleanup"].append("forced-cleanup-unconfirmed")
         self.assertFalse(progress.allow_after_signed_failure(signed))
+        interrupted = dict(primary=dict(stage="reopen", reason="other"), cleanup=["owner-exit-nonzero"],
+                           ownerExitCode=1, stderrClass="not-captured", fixtureDisposition="ephemeral-not-exported")
+        self.assertTrue(progress.allow_after_interrupted_failure(interrupted))
+        interrupted["cleanup"].append("tree-exit-unconfirmed")
+        self.assertFalse(progress.allow_after_interrupted_failure(interrupted))
+
+    def test_supervised_receipt_is_closed_and_source_bound(self):
+        row = sample(); expected = binding(row)
+        result = dict(qualified=False, scope=row["host"] + "-packaged-gateway-supervised-development",
+                      oldJobEmpty=True, oldJobDisposition="forced-after-gateway-exit", stateFixture="b" * 64,
+                      wrongOwnerRefusedUnchanged=True, keyboardExactlyOnce=True, retainedData=True,
+                      completedEffectUnchanged=True, clientCacheUnchanged=True, clientCatalogUnchanged=True,
+                      cliReconnected=dict(launcher=row["launcherImage"], cli=row["cliImage"], denied=False),
+                      launcherRecoveryQualified=False)
+        receipt = progress.supervised(result, expected, row)
+        self.assertNotIn("supervised-gateway-positive", receipt["remaining"])
+        self.assertIn("installed-launcher-recovery-2769", receipt["remaining"])
+        for change in (lambda x: x.update(launcherRecoveryQualified=True),
+                       lambda x: x.update(oldJobDisposition="natural"),
+                       lambda x: x.update(wrongOwnerRefusedUnchanged=1),
+                       lambda x: x["cliReconnected"].update(denied=0),
+                       lambda x: x.update(privatePath="not-allowed")):
+            altered = deepcopy(result); change(altered)
+            with self.assertRaises(ValueError): progress.supervised(altered, expected, row)
+        changed = deepcopy(row); changed["gatewayImage"] = "0" * 64
+        with self.assertRaises(ValueError): progress.supervised(result, expected, changed)
+
+    def test_prior_custody_requires_exact_old_owner_and_locator(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            state = root / ".service-lasso"
+            state.mkdir()
+            lock = state / "workspace-command.lock"
+            locator = state / "native-instance.json"
+            record = dict(pid=123, nonce="a" * 32, createdAt="1970-01-01T00:00:00.000Z",
+                          nativeCustody="service-lasso.native-command.owner.v1", workspaceId="b" * 64)
+            instance = dict(schemaVersion=1, workspaceId="b" * 64, servicesId="c" * 64,
+                            instanceId="native-owner-" + "d" * 32, api="http://127.0.0.1:18080")
+            lock.write_text(json.dumps(record)); locator.write_text(json.dumps(instance))
+            observed = workspace.read_native_locator(root)
+            self.assertEqual(workspace.prior_command_custody(root, 123, observed), "retained")
+            locator.unlink()
+            self.assertEqual(workspace.prior_command_custody(root, 123, observed), "retired")
+            locator.write_text(json.dumps({**instance, "instanceId": "native-owner-" + "e" * 32}))
+            with self.assertRaises(ValueError): workspace.prior_command_custody(root, 123, observed)
+            locator.write_text(json.dumps(instance))
+            for changed in ({**record, "pid": 124}, {**record, "nativeCustody": "pending"},
+                            {**record, "workspaceId": "0" * 64}):
+                lock.write_text(json.dumps(changed))
+                with self.assertRaises(ValueError): workspace.prior_command_custody(root, 123, observed)
+            lock.write_text(json.dumps(record))
+            (state / "workspace-command.lock.recovery").write_bytes(b"pending")
+            with self.assertRaises(ValueError): workspace.prior_command_custody(root, 123, observed)
 
     def test_snapshot_detects_changes_and_refuses_links(self):
         with tempfile.TemporaryDirectory() as tmp:

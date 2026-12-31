@@ -28,6 +28,11 @@ on:
       - rust/acceptance/windows_owned_job.py
       - rust/acceptance/test_windows_owned_job.py
       - rust/acceptance/windows_reload_controller.py
+      - rust/acceptance/windows_reconnected.py
+      - rust/acceptance/test_windows_reconnected.py
+      - rust/acceptance/windows_supervised_recovery.py
+      - rust/acceptance/windows_signed_diagnostic.py
+      - rust/acceptance/test_windows_signed_diagnostic.py
       - rust/acceptance/windows_diagnostics.py
       - rust/acceptance/test_windows_diagnostics.py
       - rust/acceptance/windows_installed_cli.py
@@ -73,6 +78,11 @@ on:
       - rust/acceptance/windows_owned_job.py
       - rust/acceptance/test_windows_owned_job.py
       - rust/acceptance/windows_reload_controller.py
+      - rust/acceptance/windows_reconnected.py
+      - rust/acceptance/test_windows_reconnected.py
+      - rust/acceptance/windows_supervised_recovery.py
+      - rust/acceptance/windows_signed_diagnostic.py
+      - rust/acceptance/test_windows_signed_diagnostic.py
       - rust/acceptance/windows_diagnostics.py
       - rust/acceptance/test_windows_diagnostics.py
       - rust/acceptance/windows_installed_cli.py
@@ -124,6 +134,10 @@ jobs:
         run: python -B scripts/installed-windows-host.py ${{ matrix.target }}
       - name: Exercise closed failure diagnostics
         run: python -B rust/acceptance/test_windows_diagnostics.py
+      - name: Exercise retained reconnect checks
+        run: python -B rust/acceptance/test_windows_reconnected.py
+      - name: Exercise closed signed-test diagnostics
+        run: python -B rust/acceptance/test_windows_signed_diagnostic.py
       - name: Exercise closed package diagnostics
         run: python -B rust/acceptance/test_windows_package_diagnostics.py
       - name: Exercise private replay capture controls
@@ -240,6 +254,7 @@ jobs:
             ${{ runner.temp }}/packages/keyboard-progress.json
             ${{ runner.temp }}/packages/signed-partial.json
             ${{ runner.temp }}/packages/interrupted-partial.json
+            ${{ runner.temp }}/packages/supervised-partial.json
           if-no-files-found: ignore
           retention-days: 14
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -250,5 +265,6 @@ jobs:
             ${{ runner.temp }}/packages/keyboard-progress.json
             ${{ runner.temp }}/packages/signed-partial.json
             ${{ runner.temp }}/packages/interrupted-partial.json
+            ${{ runner.temp }}/packages/supervised-partial.json
           if-no-files-found: error
           retention-days: 14

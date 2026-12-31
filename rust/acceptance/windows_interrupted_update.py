@@ -249,7 +249,11 @@ def run(home, output, sources, pins, host, inputs):
                    "interrupted gateway exit", "trial did not remain interrupted", "interrupted event reader",
                    "trial recovery state", "recovered endpoint", "replay capture", "replay identity", "recovered data or replay", "interruption fixture drift"}
         reason = ("event-timeout" if isinstance(error, queue.Empty)
-                  else str(error) if isinstance(error, ValueError) and str(error) in allowed else "other")
+                  else str(error) if isinstance(error, ValueError) and str(error) in allowed
+                  else "json-invalid" if isinstance(error, json.JSONDecodeError)
+                  else "key-missing" if isinstance(error, KeyError)
+                  else "type-invalid" if isinstance(error, TypeError)
+                  else "os-error" if isinstance(error, OSError) else "other")
         primary = dict(stage=stage, reason=reason)
         raise
     finally:

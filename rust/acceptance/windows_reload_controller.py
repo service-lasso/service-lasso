@@ -152,6 +152,7 @@ def execute(home, output, sources, pin, host, inputs, producer, verify_sources):
         component_root = gateway.expected_path.parent
         worker = child(gateway, ready["pid"], component_root / "lasso-api.exe", expected_images["lasso-api.exe"],
                        terminate_access=True); handles.append(worker)
+        prior_locator = windows_workspace_snapshot.read_native_locator(workspace)
         def request(path, body=None, credential=token, expected=200):
             connection = http.client.HTTPConnection("127.0.0.1", url.port, timeout=15)
             try:
@@ -331,6 +332,13 @@ def execute(home, output, sources, pin, host, inputs, producer, verify_sources):
         require({str(path.relative_to(client_catalog)): digest(path) for path in client_catalog.rglob("*") if path.is_file()} == catalog_before,
                 "cold client catalog changed")
         results.sort(key=lambda row: row["columns"])
+        baseline_raw = json.dumps(dict(cache=cache_before, catalog=catalog_before), sort_keys=True,
+                                  separators=(",", ":")).encode()
+        require(0 < len(baseline_raw) <= 1048576, "private client baseline")
+        baseline_path = output / "private-client-baseline.json"
+        with baseline_path.open("xb") as stream:
+            stream.write(baseline_raw); stream.flush(); os.fsync(stream.fileno())
+        baseline_sha = hashlib.sha256(baseline_raw).hexdigest()
         progress_binding = verify_sources()
         progress = dict(qualified=False, scope=host + "-installed-keyboard-partial", host=host,
                         testSourceRevision=os.environ["TEST_SOURCE_SHA"], runId=os.environ["GITHUB_RUN_ID"],
@@ -339,13 +347,18 @@ def execute(home, output, sources, pin, host, inputs, producer, verify_sources):
                         coreArchive=pin["core"]["sha256"], cliArchive=pin["cli"]["sha256"], tuiArchive=pin["tui"]["sha256"],
                         launcherImage=digest(launcher), gatewayImage=expected_images["lasso-gateway.exe"],
                         workerImage=expected_images["lasso-api.exe"], cliImage=pin["cli"]["binarySha256"],
-                        tuiImage=pin["tui"]["binarySha256"], fixture=fixture_sha, coldInstalls=2, baseline=baseline,
+                        tuiImage=pin["tui"]["binarySha256"], fixture=fixture_sha, clientBaselineSha256=baseline_sha,
+                        coldInstalls=2, baseline=baseline,
                         runs=results, cli=[cli_good, cli_denied], rest=["read", "denied"], mcp=["read", "denied"],
                         workerReplacement=dict(oldWorkerExited=True, replacement=True, serviceContinuity=True,
                                                retainedTerminal=True, postRecoveryKeyboard=True),
                         oldGatewayExited=True, priorJobEmpty=True, retainedData=True, clientCacheUnchanged=True,
-                        clientCatalogUnchanged=True, plainReopen="not-observed", remaining=windows_partial_progress.REMAINING.copy(),
+                        clientCatalogUnchanged=True, priorCommandCustody="not-observed", priorLocator="not-observed", plainReopen="not-observed",
+                        remaining=windows_partial_progress.REMAINING.copy(),
                         producer=producer.copy())
+        windows_partial_progress.write(output / "keyboard-progress.json", progress, progress_binding)
+        progress["priorLocator"] = windows_workspace_snapshot.prior_command_custody(workspace, gateway.pid, prior_locator)
+        progress["priorCommandCustody"] = "exact-old-owner"
         windows_partial_progress.write(output / "keyboard-progress.json", progress, progress_binding)
         before_reopen = windows_workspace_snapshot.snapshot(workspace)
         # This new launch is deliberately sequenced after the proven empty job.
@@ -357,62 +370,11 @@ def execute(home, output, sources, pin, host, inputs, producer, verify_sources):
         owner = job.process
         lines, errors, thread, error_thread = readers(owner)
         line = lines.get(timeout=40)
-        # The current launcher has no retained-supervisor authority. Unexpected
-        # readiness is a refusal-control failure, never successful recovery.
+        # A fresh ordinary launcher has no retained-supervisor authority.
+        # Unexpected readiness is a refusal-control failure, never recovery.
         if line is not None:
             raise ValueError("unverified reopen unexpectedly ready")
-        require(line is not None, "reopen readiness eof")
-        # The original positive assertions remain below for the future installed
-        # retained-supervisor integration; this ordinary lane cannot reach them.
-        require(len(line) <= 8192 and token.encode() not in line, "reopen readiness frame")
-        reopened = json.loads(line)
-        url = urlsplit(reopened["api"])
-        require(url.scheme == "http" and url.hostname == "127.0.0.1" and url.port and
-                not (url.path or url.query or url.fragment or url.username or url.password), "reopen endpoint")
-        reopened_launcher = Held(owner.pid, launcher, digest(launcher)); handles.append(reopened_launcher)
-        reopened_gateway = None
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline and reopened_gateway is None:
-            for path in home.glob("service-lasso-components-*/bundle/lasso-gateway.exe"):
-                for pid, ppid in parents().items():
-                    if ppid == owner.pid:
-                        try:
-                            reopened_gateway = child(reopened_launcher, pid, path,
-                                                     expected_images["lasso-gateway.exe"])
-                            break
-                        except (OSError, ValueError):
-                            pass
-                if reopened_gateway is not None:
-                    break
-            if reopened_gateway is None:
-                time.sleep(.02)
-        require(reopened_gateway is not None, "reopened gateway ownership"); handles.append(reopened_gateway)
-        reopened_worker = child(reopened_gateway, reopened["pid"], reopened_gateway.expected_path.parent / "lasso-api.exe",
-                                expected_images["lasso-api.exe"]); handles.append(reopened_worker)
-        require(request("/api/health")["status"] == "ok", "reopened health")
-        snapshot = request("/api/services")["services"]
-        reopened_demo, = [row for row in snapshot if row["id"] == "demo"]
-        require(reopened_demo["lifecycle"]["running"] is False and (data / "first").read_bytes() == b"ok"
-                and (data / "effects").read_bytes() == b"x", "reopened data or replay")
-        require({str(path.relative_to(client_cache)): digest(path) for path in client_cache.rglob("*") if path.is_file()} == cache_before,
-                "cold client cache changed")
-        require({str(path.relative_to(client_catalog)): digest(path) for path in client_catalog.rglob("*") if path.is_file()} == catalog_before,
-                "cold client catalog changed")
-        require(digest(cli_file) == pin["cli"]["binarySha256"] and digest(tui_file) == pin["tui"]["binarySha256"],
-                "reopened client identity")
-        cli_reopened = windows_installed_cli.exercise(home, launcher, digest(launcher), cli_file,
-                                                     pin["cli"]["binarySha256"], reopened["api"], env, token, denied=False)
-        require({str(path.relative_to(client_cache)): digest(path) for path in client_cache.rglob("*") if path.is_file()} == cache_before,
-                "cold client cache changed after reconnect")
-        results.sort(key=lambda row: row["columns"])
-        return dict(qualified=False, scope=host + "-installed-keyboard-reload", baseline=baseline, runs=results,
-                    coreArchive=pin["core"]["sha256"], tuiArchive=pin["tui"]["sha256"], fixture=fixture_sha,
-                    cli=[cli_good, cli_denied], rest=["read", "denied"], mcp=["read", "denied"],
-                    recovery=dict(oldWorkerExited=True, replacement=True, serviceContinuity=True,
-                                  retainedTerminal=True, postRecoveryKeyboard=True),
-                    gatewayRecovery=dict(oldGatewayExited=True, priorJobEmpty=True, reopened=True,
-                                         retainedData=True, noReplay=True, clientCacheUnchanged=True, clientCatalogUnchanged=True,
-                                         cliReconnected=cli_reopened))
+        raise ValueError("reopen readiness eof")
     except BaseException as error:
         primary = windows_diagnostics.primary(stage, error)
         raise
@@ -455,6 +417,7 @@ def execute(home, output, sources, pin, host, inputs, producer, verify_sources):
                 and errors == ["generic-refusal"]):
             try:
                 if (windows_workspace_snapshot.snapshot(workspace) == before_reopen
+                        and windows_workspace_snapshot.prior_command_custody(workspace, gateway.pid, prior_locator) == progress["priorLocator"]
                         and {str(path.relative_to(client_cache)): digest(path) for path in client_cache.rglob("*") if path.is_file()} == cache_before
                         and {str(path.relative_to(client_catalog)): digest(path) for path in client_catalog.rglob("*") if path.is_file()} == catalog_before):
                     progress["plainReopen"] = "refused-unchanged"

@@ -4,7 +4,7 @@ import json
 import subprocess
 
 PHASES = {"build-core", "build-cli", "build-tui-producer", "build-prior", "cold-cli", "cold-tui",
-          "installed-journey", "signed-update", "interrupted-update"}
+          "installed-journey", "signed-update", "interrupted-update", "supervised-gateway"}
 DETAILS = {"producer host", "producer source path", "producer source identity", "producer script",
            "producer script materialization", "producer source drift", "producer destination", "producer receipt",
            "producer archive", "producer executable", "producer execution output", "producer execution identity",
