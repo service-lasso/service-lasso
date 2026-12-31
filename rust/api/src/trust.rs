@@ -119,6 +119,13 @@ struct ServiceBase {
     allow_updates: bool,
     has_cert: bool,
     insecure_reason: Option<String>,
+    cert_kind: Option<String>,
+    subject: Option<String>,
+    issuer: Option<String>,
+    serial: Option<String>,
+    spki_fingerprint: Option<String>,
+    eku: Vec<String>,
+    x509_metadata: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -223,6 +230,122 @@ fn expiry(dt: DateTime<Utc>, now: DateTime<Utc>) -> (i64, &'static str) {
     (days, status)
 }
 
+fn normalize_cert_kind(raw: &str) -> Option<&'static str> {
+    match raw {
+        "x509_code_signing" | "x509" | "code_signing" => Some("x509_code_signing"),
+        "ed25519" => Some("ed25519"),
+        _ => None,
+    }
+}
+
+fn extract_eku(value: Option<&V>) -> Vec<String> {
+    let mut out = Vec::new();
+    match value {
+        Some(V::Array(items)) => {
+            for item in items {
+                if let Some(text) = item.as_str() {
+                    let text = text.trim();
+                    if !text.is_empty() && text.len() <= 128 && !out.contains(&text.to_owned()) {
+                        out.push(text.to_owned());
+                    }
+                }
+            }
+        }
+        Some(V::String(text)) => {
+            for item in text.split([',', ' ', ';']) {
+                let item = item.trim();
+                if !item.is_empty() && item.len() <= 128 && !out.contains(&item.to_owned()) {
+                    out.push(item.to_owned());
+                }
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+#[derive(Default)]
+struct CertMetadataFields {
+    cert_kind: Option<String>,
+    subject: Option<String>,
+    issuer: Option<String>,
+    serial: Option<String>,
+    spki_fingerprint: Option<String>,
+    eku: Vec<String>,
+    x509: bool,
+}
+
+fn certificate_metadata_fields(row: &V) -> CertMetadataFields {
+    let raw_kind = non_empty_str(pick_any(
+        row,
+        &[
+            "certKind",
+            "certificateKind",
+            "publisherCertKind",
+            "keyKind",
+        ],
+    ))
+    .or_else(|| {
+        non_empty_str(pick_any(row, &["kind"])).filter(|kind| normalize_cert_kind(kind).is_some())
+    });
+    let pem = pick_any(row, &["certificatePem", "certPem", "pem", "certificate"])
+        .and_then(V::as_str)
+        .filter(|text| text.contains("-----BEGIN CERTIFICATE-----"));
+    let parsed = pem.and_then(parse_pem_certificate);
+    let parsed_meta = parsed.as_ref().and_then(|cert| cert.metadata.as_ref());
+    let subject = non_empty_str(pick_any(
+        row,
+        &["subject", "certSubject", "certificateSubject"],
+    ))
+    .or_else(|| parsed_meta.map(|meta| meta.subject.clone()));
+    let issuer = non_empty_str(pick_any(
+        row,
+        &["issuer", "certIssuer", "certificateIssuer"],
+    ))
+    .or_else(|| parsed_meta.map(|meta| meta.issuer.clone()));
+    let serial = non_empty_str(pick_any(row, &["serial", "certSerial", "serialNumber"]))
+        .or_else(|| parsed_meta.map(|meta| meta.serial.clone()));
+    let spki_fingerprint = non_empty_str(pick_any(
+        row,
+        &["spkiFingerprint", "spkiSha256", "publicKeyFingerprint"],
+    ))
+    .or_else(|| parsed_meta.map(|meta| meta.spki_fingerprint.clone()));
+    let mut eku = extract_eku(pick_any(row, &["eku", "extendedKeyUsage"]));
+    if eku.is_empty()
+        && let Some(meta) = parsed_meta
+    {
+        eku.extend(meta.eku.iter().cloned());
+    }
+    let normalized = raw_kind
+        .as_deref()
+        .and_then(normalize_cert_kind)
+        .map(str::to_owned)
+        .or_else(|| raw_kind.clone());
+    let x509 = normalized.as_deref() == Some("x509_code_signing")
+        || subject.is_some()
+        || issuer.is_some()
+        || serial.is_some()
+        || spki_fingerprint.is_some()
+        || !eku.is_empty()
+        || parsed_meta.is_some();
+    let cert_kind = if let Some(kind) = normalized {
+        Some(kind)
+    } else if x509 {
+        Some("x509_code_signing".to_owned())
+    } else {
+        None
+    };
+    CertMetadataFields {
+        cert_kind,
+        subject,
+        issuer,
+        serial,
+        spki_fingerprint,
+        eku,
+        x509,
+    }
+}
+
 fn parse_service(row: &V, now: DateTime<Utc>) -> ServiceBase {
     let id = row["id"]
         .as_str()
@@ -274,6 +397,7 @@ fn parse_service(row: &V, now: DateTime<Utc>) -> ServiceBase {
     let scope =
         non_empty_str(pick_any(row, &["certScope", "scope"])).unwrap_or_else(|| "publisher".into());
     let _ = now;
+    let metadata = certificate_metadata_fields(row);
     ServiceBase {
         id,
         publisher_id,
@@ -293,6 +417,13 @@ fn parse_service(row: &V, now: DateTime<Utc>) -> ServiceBase {
         allow_updates: bool_any(row, &["allowInsecureUpdates"]),
         has_cert,
         insecure_reason: non_empty_str(pick_any(row, &["insecureReason"])),
+        cert_kind: metadata.cert_kind,
+        subject: metadata.subject,
+        issuer: metadata.issuer,
+        serial: metadata.serial,
+        spki_fingerprint: metadata.spki_fingerprint,
+        eku: metadata.eku,
+        x509_metadata: metadata.x509,
     }
 }
 
@@ -392,8 +523,23 @@ impl ServiceProjection {
         }
     }
 
+    fn attach_certificate_metadata(&self, row: &mut V) {
+        let x509 =
+            self.base.x509_metadata || self.base.cert_kind.as_deref() == Some("x509_code_signing");
+        if let Some(kind) = &self.base.cert_kind {
+            row["certKind"] = json!(kind);
+        }
+        if x509 {
+            row["subject"] = json!(self.base.subject);
+            row["issuer"] = json!(self.base.issuer);
+            row["serial"] = json!(self.base.serial);
+            row["eku"] = json!(self.base.eku);
+            row["spkiFingerprint"] = json!(self.base.spki_fingerprint);
+        }
+    }
+
     fn service_row(&self) -> V {
-        json!({
+        let mut row = json!({
             "serviceId": self.service_id,
             "approvalStatus": self.approval_status,
             "publisherId": self.base.publisher_id,
@@ -404,7 +550,17 @@ impl ServiceProjection {
             "allowInsecureExecution": self.allow_exec,
             "allowInsecureUpdates": self.allow_updates,
             "insecureWarning": self.insecure_warning(),
-        })
+        });
+        self.attach_certificate_metadata(&mut row);
+        let x509 =
+            self.base.x509_metadata || self.base.cert_kind.as_deref() == Some("x509_code_signing");
+        if x509 {
+            row["fingerprint"] = json!(self.base.fingerprint);
+            row["expiresAt"] = json!(self.base.expires_at_raw);
+            row["daysUntilExpiry"] = json!(self.days_until_expiry);
+            row["expiryStatus"] = json!(self.cert_expiry_status);
+        }
+        row
     }
 
     fn publisher_row(&self) -> Option<V> {
@@ -446,7 +602,7 @@ impl ServiceProjection {
         } else {
             "active"
         };
-        Some(json!({
+        let mut row = json!({
             "id": publisher_id,
             "name": self.base.cert_name.as_deref().unwrap_or(&publisher_id),
             "displayName": self.base.cert_display_name.as_deref().unwrap_or(self.base.cert_name.as_deref().unwrap_or(&publisher_id)),
@@ -460,7 +616,9 @@ impl ServiceProjection {
             "expiryStatus": expiry_status,
             "scope": self.base.scope,
             "approvalMethod": self.approval_method,
-        }))
+        });
+        self.attach_certificate_metadata(&mut row);
+        Some(row)
     }
 
     fn write_projection(&self, row: &mut V) {
@@ -1057,6 +1215,7 @@ fn extra_certificates(q: &Query, now: DateTime<Utc>) -> Vec<V> {
 fn normalize_kind(raw: &str) -> Option<&'static str> {
     match raw {
         "publisher" => Some("publisher"),
+        "x509_code_signing" | "x509" | "code_signing" => Some("publisher"),
         "tls_root_ca" | "root" | "root_ca" | "authority" => Some("tls_root_ca"),
         "tls_leaf" | "leaf" => Some("tls_leaf"),
         _ => None,
@@ -1129,7 +1288,7 @@ fn publisher_source_row(item: &V, now: DateTime<Utc>) -> Option<V> {
         .get("expiresAt")
         .and_then(V::as_str)
         .filter(|s| DateTime::parse_from_rfc3339(s).is_ok());
-    certificate_row(
+    let mut row = certificate_row(
         kind,
         &id,
         item.get("name").and_then(V::as_str).unwrap_or(&id),
@@ -1142,7 +1301,20 @@ fn publisher_source_row(item: &V, now: DateTime<Utc>) -> Option<V> {
         item.get("scope").and_then(V::as_str).unwrap_or("publisher"),
         item.get("approvalMethod").and_then(V::as_str),
         now,
-    )
+    )?;
+    let metadata = certificate_metadata_fields(item);
+    if let Some(kind) = &metadata.cert_kind {
+        row["certKind"] = json!(kind);
+    }
+    let x509 = metadata.x509 || metadata.cert_kind.as_deref() == Some("x509_code_signing");
+    if x509 {
+        row["subject"] = json!(metadata.subject);
+        row["issuer"] = json!(metadata.issuer);
+        row["serial"] = json!(metadata.serial);
+        row["eku"] = json!(metadata.eku);
+        row["spkiFingerprint"] = json!(metadata.spki_fingerprint);
+    }
+    Some(row)
 }
 
 fn tls_certificate_row(item: &V, now: DateTime<Utc>) -> Option<V> {
@@ -1524,6 +1696,16 @@ struct ParsedCertificate {
     der: Vec<u8>,
     not_before: DateTime<Utc>,
     not_after: DateTime<Utc>,
+    metadata: Option<CertMetadata>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct CertMetadata {
+    subject: String,
+    issuer: String,
+    serial: String,
+    spki_fingerprint: String,
+    eku: Vec<String>,
 }
 
 fn decode_pem(pem: &str) -> Option<Vec<u8>> {
@@ -1679,6 +1861,216 @@ fn parse_der_certificate(der: &[u8]) -> Option<(DateTime<Utc>, DateTime<Utc>)> {
     ))
 }
 
+fn der_oid(bytes: &[u8]) -> Option<String> {
+    let (&first, mut rest) = bytes.split_first()?;
+    let mut parts = Vec::new();
+    let first_arc = u64::from(first);
+    if first_arc < 40 {
+        parts.push(0);
+        parts.push(first_arc);
+    } else if first_arc < 80 {
+        parts.push(1);
+        parts.push(first_arc - 40);
+    } else {
+        parts.push(2);
+        parts.push(first_arc - 80);
+    }
+    while !rest.is_empty() {
+        let mut value = 0u64;
+        let mut count = 0;
+        loop {
+            let (&byte, remaining) = rest.split_first()?;
+            rest = remaining;
+            count += 1;
+            if count > 9 {
+                return None;
+            }
+            value = value.checked_shl(7)?.checked_add(u64::from(byte & 0x7f))?;
+            if byte & 0x80 == 0 {
+                break;
+            }
+        }
+        parts.push(value);
+    }
+    Some(
+        parts
+            .iter()
+            .map(u64::to_string)
+            .collect::<Vec<_>>()
+            .join("."),
+    )
+}
+
+fn der_name(content: &[u8]) -> Option<String> {
+    let mut rdns = Vec::new();
+    let mut rest = content;
+    while !rest.is_empty() {
+        let (tag, set, next) = read_tlv(rest)?;
+        if tag != 0x31 {
+            return None;
+        }
+        rest = next;
+        let mut attributes = Vec::new();
+        let mut values = set;
+        while !values.is_empty() {
+            let (tag, seq, next) = read_tlv(values)?;
+            if tag != 0x30 {
+                return None;
+            }
+            values = next;
+            let (oid_tag, oid_bytes, attr_rest) = read_tlv(seq)?;
+            if oid_tag != 0x06 {
+                return None;
+            }
+            let oid = der_oid(oid_bytes)?;
+            let (value_tag, value_bytes, trailing) = read_tlv(attr_rest)?;
+            if !trailing.is_empty() {
+                return None;
+            }
+            let value = match value_tag {
+                0x0c | 0x12 | 0x13 | 0x14 | 0x16 | 0x1a => {
+                    String::from_utf8(value_bytes.to_vec()).ok()?
+                }
+                _ => return None,
+            };
+            let key = match oid.as_str() {
+                "2.5.4.3" => "CN",
+                "2.5.4.6" => "C",
+                "2.5.4.7" => "L",
+                "2.5.4.8" => "ST",
+                "2.5.4.10" => "O",
+                "2.5.4.11" => "OU",
+                "2.5.4.5" => "serialNumber",
+                _ => "OID",
+            };
+            attributes.push(format!("{key}={value}"));
+        }
+        if attributes.is_empty() {
+            return None;
+        }
+        rdns.push(attributes.join("+"));
+    }
+    if rdns.is_empty() {
+        return None;
+    }
+    Some(rdns.join(","))
+}
+
+fn parse_x509_metadata(der: &[u8]) -> Option<CertMetadata> {
+    let (tag, body, _) = read_tlv(der)?;
+    if tag != 0x30 {
+        return None;
+    }
+    let (tag, tbs, _) = read_tlv(body)?;
+    if tag != 0x30 {
+        return None;
+    }
+    let mut cursor = tbs;
+    let (first_tag, _, rest) = read_tlv(cursor)?;
+    if first_tag == 0xa0 {
+        cursor = rest;
+    }
+    let (tag, serial, rest) = read_tlv(cursor)?;
+    if tag != 0x02 {
+        return None;
+    }
+    let mut serial_bytes = serial;
+    while serial_bytes.len() > 1 && serial_bytes[0] == 0 {
+        serial_bytes = &serial_bytes[1..];
+    }
+    let serial_hex = serial_bytes
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    cursor = rest;
+    let (tag, _, rest) = read_tlv(cursor)?;
+    if tag != 0x30 {
+        return None;
+    }
+    let (tag, issuer, rest) = read_tlv(rest)?;
+    if tag != 0x30 {
+        return None;
+    }
+    let issuer = der_name(issuer)?;
+    let (tag, validity, rest) = read_tlv(rest)?;
+    if tag != 0x30 {
+        return None;
+    }
+    let _ = read_tlv(validity)?;
+    cursor = rest;
+    let (tag, subject, rest) = read_tlv(cursor)?;
+    if tag != 0x30 {
+        return None;
+    }
+    let subject = der_name(subject)?;
+    let spki_start = rest;
+    let (tag, _, after_spki) = read_tlv(spki_start)?;
+    if tag != 0x30 {
+        return None;
+    }
+    let spki_der = &spki_start[..spki_start.len() - after_spki.len()];
+    let spki_fingerprint = format!("{:x}", Sha256::digest(spki_der));
+    cursor = after_spki;
+    let mut eku = Vec::new();
+    while !cursor.is_empty() {
+        let (tag, content, rest) = read_tlv(cursor)?;
+        cursor = rest;
+        if tag == 0xa3 {
+            let (ext_tag, extensions, trailing) = read_tlv(content)?;
+            if ext_tag != 0x30 || !trailing.is_empty() {
+                continue;
+            }
+            let mut ext_cursor = extensions;
+            while !ext_cursor.is_empty() {
+                let (ext_tag, ext_body, ext_rest) = read_tlv(ext_cursor)?;
+                ext_cursor = ext_rest;
+                if ext_tag != 0x30 {
+                    continue;
+                }
+                let (oid_tag, oid_bytes, after_oid) = read_tlv(ext_body)?;
+                if oid_tag != 0x06 {
+                    continue;
+                }
+                let oid = der_oid(oid_bytes)?;
+                let (maybe_critical_tag, _, after_critical) = read_tlv(after_oid)?;
+                let value_input = if maybe_critical_tag == 0x01 {
+                    after_critical
+                } else {
+                    after_oid
+                };
+                let (value_tag, value_bytes, _) = read_tlv(value_input)?;
+                if value_tag != 0x04 || oid != "2.5.29.37" {
+                    continue;
+                }
+                let (seq_tag, eku_body, _) = read_tlv(value_bytes)?;
+                if seq_tag != 0x30 {
+                    continue;
+                }
+                let mut eku_cursor = eku_body;
+                while !eku_cursor.is_empty() {
+                    let (oid_tag, oid_bytes, eku_rest) = read_tlv(eku_cursor)?;
+                    eku_cursor = eku_rest;
+                    if oid_tag != 0x06 {
+                        continue;
+                    }
+                    if let Some(oid) = der_oid(oid_bytes)
+                        && !eku.contains(&oid)
+                    {
+                        eku.push(oid);
+                    }
+                }
+            }
+        }
+    }
+    Some(CertMetadata {
+        subject,
+        issuer,
+        serial: serial_hex,
+        spki_fingerprint,
+        eku,
+    })
+}
+
 fn parse_pem_certificate(pem: &str) -> Option<ParsedCertificate> {
     let der = decode_pem(pem)?;
     if der.len() > MAX_CERT_BYTES {
@@ -1688,10 +2080,12 @@ fn parse_pem_certificate(pem: &str) -> Option<ParsedCertificate> {
     if not_after < not_before {
         return None;
     }
+    let metadata = parse_x509_metadata(&der);
     Some(ParsedCertificate {
         der,
         not_before,
         not_after,
+        metadata,
     })
 }
 

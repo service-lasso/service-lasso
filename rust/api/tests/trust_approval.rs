@@ -663,3 +663,137 @@ fn negative_invalid_ids_bodies_and_unknown_fields_return_400() {
         .unwrap();
     assert_eq!(invalid_path.status, 400);
 }
+
+#[test]
+fn positive_x509_code_signing_metadata_is_surfaced_on_trust_endpoints() {
+    let mut state = TrustState::default();
+    let services = vec![json!({
+        "id": "xsvc",
+        "name": "xsvc",
+        "lifecycle": {"installed": true, "configured": false, "running": false, "healthy": null},
+        "trust": {
+            "publisherId": "xpub",
+            "name": "X Publisher",
+            "displayName": "X Publisher",
+            "keyId": "x-key-1",
+            "certKind": "x509_code_signing",
+            "certFingerprint": fingerprint("x509-leaf"),
+            "spkiFingerprint": fingerprint("x509-spki"),
+            "subject": "CN=X Publisher Code Signing,O=Example",
+            "issuer": "CN=Example Intermediate CA,O=Example",
+            "serial": "03",
+            "eku": ["1.3.6.1.5.5.7.3.3", "codeSigning"],
+            "validFrom": stamp(-30),
+            "expiresAt": stamp(45),
+            "scope": "publisher",
+            "approvalMethod": "operator"
+        }
+    })];
+
+    let certificates = state
+        .decide(&query(
+            Role::Admin,
+            "GET",
+            "/api/v1/trust/certificates",
+            V::Null,
+            services.clone(),
+        ))
+        .unwrap();
+    assert_eq!(certificates.status, 200);
+    let cert = row_for(
+        certificates.result["certificates"].as_array().unwrap(),
+        "id",
+        "xpub",
+    );
+    assert_eq!(cert["certKind"], "x509_code_signing");
+    assert_eq!(cert["subject"], "CN=X Publisher Code Signing,O=Example");
+    assert_eq!(cert["issuer"], "CN=Example Intermediate CA,O=Example");
+    assert_eq!(cert["serial"], "03");
+    assert_eq!(cert["spkiFingerprint"], fingerprint("x509-spki"));
+    assert_eq!(cert["fingerprint"], fingerprint("x509-leaf"));
+    assert!(
+        cert["eku"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "codeSigning")
+    );
+    assert_eq!(cert["expiryStatus"], "valid");
+    assert!(cert["daysUntilExpiry"].as_i64().unwrap() > 30);
+    assert!(cert["expiresAt"].is_string());
+
+    let listed = state
+        .decide(&query(
+            Role::Admin,
+            "GET",
+            "/api/v1/trust/services",
+            V::Null,
+            services,
+        ))
+        .unwrap();
+    assert_eq!(listed.status, 200);
+    let svc = &listed.result["services"][0];
+    assert_eq!(svc["certKind"], "x509_code_signing");
+    assert_eq!(svc["subject"], "CN=X Publisher Code Signing,O=Example");
+    assert_eq!(svc["issuer"], "CN=Example Intermediate CA,O=Example");
+    assert_eq!(svc["serial"], "03");
+    assert_eq!(svc["spkiFingerprint"], fingerprint("x509-spki"));
+    assert_eq!(svc["fingerprint"], fingerprint("x509-leaf"));
+    assert_eq!(svc["expiryStatus"], "valid");
+    assert!(svc["daysUntilExpiry"].as_i64().unwrap() > 30);
+    assert!(
+        svc["eku"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "codeSigning")
+    );
+}
+
+#[test]
+fn positive_x509_trust_source_publisher_rows_include_metadata() {
+    let mut state = TrustState::default();
+    let body = json!({
+        "trustSource": {
+            "publishers": [{
+                "id": "xpub",
+                "name": "X Publisher",
+                "displayName": "X Publisher",
+                "kind": "publisher",
+                "certKind": "x509_code_signing",
+                "subject": "CN=X Publisher Code Signing",
+                "issuer": "CN=Root CA",
+                "serial": "0a0b",
+                "eku": ["codeSigning"],
+                "spkiFingerprint": fingerprint("spki-x"),
+                "fingerprint": fingerprint("cert-x"),
+                "status": "active",
+                "validFrom": stamp(-10),
+                "expiresAt": stamp(20),
+                "scope": "publisher",
+                "approvalMethod": "operator"
+            }]
+        }
+    });
+    let decision = state
+        .decide(&query(
+            Role::Admin,
+            "GET",
+            "/api/v1/trust/certificates",
+            body,
+            vec![],
+        ))
+        .unwrap();
+    assert_eq!(decision.status, 200);
+    let cert = row_for(
+        decision.result["certificates"].as_array().unwrap(),
+        "id",
+        "xpub",
+    );
+    assert_eq!(cert["certKind"], "x509_code_signing");
+    assert_eq!(cert["subject"], "CN=X Publisher Code Signing");
+    assert_eq!(cert["issuer"], "CN=Root CA");
+    assert_eq!(cert["serial"], "0a0b");
+    assert_eq!(cert["spkiFingerprint"], fingerprint("spki-x"));
+    assert_eq!(cert["expiryStatus"], "expiring_soon");
+}
