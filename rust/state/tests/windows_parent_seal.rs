@@ -408,6 +408,28 @@ fn parent_rights(file: &File) -> io::Result<(bool, bool)> {
         value.granted_access & DELETE_CHILD != 0,
     ))
 }
+fn read_attributes_granted(file: &File) -> io::Result<bool> {
+    let mut value = std::mem::MaybeUninit::<ObjectBasic>::zeroed();
+    let mut returned = 0;
+    let status = unsafe {
+        NtQueryObject(
+            file.as_raw_handle(),
+            ObjectBasicInformation,
+            value.as_mut_ptr().cast(),
+            std::mem::size_of::<ObjectBasic>() as u32,
+            &mut returned,
+        )
+    };
+    if status < 0 {
+        return Err(io::Error::from_raw_os_error(
+            unsafe { RtlNtStatusToDosError(status) } as i32,
+        ));
+    }
+    if returned as usize != std::mem::size_of::<ObjectBasic>() {
+        return Err(io::Error::other("object-information-size"));
+    }
+    Ok(unsafe { value.assume_init() }.granted_access & 0x80 != 0)
+}
 fn file_info(file: &File) -> io::Result<(u32, u32, u32)> {
     let mut data = std::mem::MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::uninit();
     if unsafe { GetFileInformationByHandle(file.as_raw_handle(), data.as_mut_ptr()) } == 0 {
@@ -535,6 +557,7 @@ fn run_case(
         child: None,
         child_id: None,
     };
+    println!("WP5_ROOT_CREATED");
     let parent = owned.path.join("sealed");
     let mut old: Option<File> = None;
     let mut files: Vec<(PathBuf, File)> = Vec::new();
@@ -551,8 +574,8 @@ fn run_case(
         restrictive_child(owned.child.as_ref().unwrap(),true)?; names(&parent,&files)?;
         let (add,delete_child)=parent_rights(owned.child.as_ref().unwrap())?;
         if !add || !delete_child { return Err(io::Error::other("rights")); }
-        let old_open=match open_dir(&parent,0x2 | 0x100000) {
-            Ok(f) => { if Some(info(&f)?)!=owned.child_id { return Err(io::Error::other("identity")); } old=Some(f); "allowed" },
+        let old_open=match open_dir(&parent,0x2 | 0x80 | 0x100000) {
+            Ok(f) => { let (add, _) = parent_rights(&f)?; if !add || !read_attributes_granted(&f)? { return Err(io::Error::other("observer-rights")); } if Some(info(&f)?)!=owned.child_id { return Err(io::Error::other("identity")); } old=Some(f); "allowed" },
             Err(e) if e.raw_os_error()==Some(ACCESS_DENIED) => "access-denied",
             Err(e) if e.raw_os_error()==Some(32) => "sharing-violation", Err(e)=>return Err(e),
         };
@@ -605,12 +628,14 @@ fn run_case(
 }
 #[test]
 fn inert_one_way_seal_comparison() {
+    println!("WP5_TEST_STARTED");
     assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
     assert_eq!(
         std::env::var("RUNNER_ENVIRONMENT").as_deref(),
         Ok("github-hosted")
     );
     for (label, exclusive) in [("exclusive", true), ("all-share", false)] {
+        println!("WP5_CASE_STARTED={label}");
         let (old, before_abs, before_old, after_abs, after_old) =
             run_case(exclusive).expect("WP5_CONTROL_FAILED");
         println!(

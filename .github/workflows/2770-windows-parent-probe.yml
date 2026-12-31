@@ -30,21 +30,35 @@ jobs:
           $source = (git rev-parse HEAD).Trim()
           $sourceOk = $source -match '^[0-9a-f]{40}$' -and $source -eq $env:GITHUB_SHA
           $runOk = $env:GITHUB_RUN_ID -match '^[0-9]+$' -and $env:GITHUB_RUN_ATTEMPT -match '^[0-9]+$'
+          $buildStatus = 'not-run'
+          $code = 1
+          $text = ''
           if ($sourceOk -and $runOk) {
-            cargo test --locked --manifest-path rust/state/Cargo.toml --test windows_parent_seal -- --exact inert_one_way_seal_comparison --nocapture *> $log
-            $code = $LASTEXITCODE
-            $text = if (Test-Path $log) { Get-Content -Raw $log } else { '' }
-          } else { $code = 1; $text = '' }
+            $buildLog = Join-Path $env:RUNNER_TEMP 'wp5-build-private.log'
+            cargo test --locked --manifest-path rust/state/Cargo.toml --test windows_parent_seal --no-run *> $buildLog
+            if ($LASTEXITCODE -eq 0) {
+              $buildStatus = 'passed'
+              cargo test --locked --manifest-path rust/state/Cargo.toml --test windows_parent_seal -- --exact inert_one_way_seal_comparison --nocapture *> $log
+              $code = $LASTEXITCODE
+              $text = if (Test-Path $log) { Get-Content -Raw $log } else { '' }
+            } else { $buildStatus = 'failed' }
+          }
           if ($null -eq $text) { $text = '' }
           $pattern = 'WP5_CASE=(exclusive|all-share);old=(allowed|access-denied|sharing-violation);before-original=(allowed|access-denied|sharing-violation);before-relative=(allowed|access-denied|sharing-violation|unavailable);after-original=(allowed|access-denied|sharing-violation);after-relative=(allowed|access-denied|sharing-violation|unavailable)'
-          $matches = [regex]::Matches($text, $pattern)
-          $valid = $matches.Count -eq 2 -and $matches[0].Groups[1].Value -eq 'exclusive' -and $matches[1].Groups[1].Value -eq 'all-share'
-          $cleanup = if ($text -match 'WP5_CLEANUP=uncertain') { 'uncertain' } elseif ([regex]::Matches($text, 'WP5_CLEANUP=verified').Count -eq 2) { 'verified' } else { 'not-established' }
-          $observed = $code -eq 0 -and $valid -and $cleanup -eq 'verified' -and ([regex]::Matches($text, 'WP5_RESULT=observed').Count -eq 1)
+          $caseRecords = [regex]::Matches($text, $pattern)
+          $valid = $caseRecords.Count -eq 2 -and $caseRecords[0].Groups[1].Value -eq 'exclusive' -and $caseRecords[1].Groups[1].Value -eq 'all-share'
+          $testStarts = [regex]::Matches($text, 'WP5_TEST_STARTED').Count
+          $caseStarts = [regex]::Matches($text, 'WP5_CASE_STARTED=(exclusive|all-share)')
+          $rootsCreated = [regex]::Matches($text, 'WP5_ROOT_CREATED').Count
+          $verifiedCount = [regex]::Matches($text, 'WP5_CLEANUP=verified').Count
+          $uncertainCount = [regex]::Matches($text, 'WP5_CLEANUP=uncertain').Count
+          $executionStatus = if ($testStarts -eq 1) { 'started' } elseif ($testStarts -eq 0) { 'not-established' } else { 'invalid' }
+          $cleanup = if ($uncertainCount -gt 0) { 'uncertain' } elseif ($verifiedCount -eq 2) { 'verified' } else { 'not-established' }
+          $observed = $code -eq 0 -and $buildStatus -eq 'passed' -and $testStarts -eq 1 -and $caseStarts.Count -eq 2 -and $caseStarts[0].Groups[1].Value -eq 'exclusive' -and $caseStarts[1].Groups[1].Value -eq 'all-share' -and $rootsCreated -eq 2 -and $valid -and $cleanup -eq 'verified' -and ([regex]::Matches($text, 'WP5_RESULT=observed').Count -eq 1)
           function CaseValue($match) {
             return [ordered]@{oldOpen=$match.Groups[2].Value; beforeOriginal=$match.Groups[3].Value; beforeRelative=$match.Groups[4].Value; afterOriginal=$match.Groups[5].Value; afterRelative=$match.Groups[6].Value}
           }
-          $receipt = [ordered]@{schema='service-lasso.wp5.v1'; source=$(if ($sourceOk) { $source } else { 'invalid' }); run=$(if ($runOk) { $env:GITHUB_RUN_ID } else { 'invalid' }); attempt=$(if ($runOk) { $env:GITHUB_RUN_ATTEMPT } else { 'invalid' }); host='${{ matrix.os }}'; outcome=$(if ($observed) { 'observed' } else { 'failed' }); exclusive=$(if ($valid) { CaseValue $matches[0] } else { 'not-established' }); allShare=$(if ($valid) { CaseValue $matches[1] } else { 'not-established' }); cleanup=$cleanup; imageLaunch=$false; productAuthority=$false; loaderApproved=$false}
+          $receipt = [ordered]@{schema='service-lasso.wp5.v1'; source=$(if ($sourceOk) { $source } else { 'invalid' }); run=$(if ($runOk) { $env:GITHUB_RUN_ID } else { 'invalid' }); attempt=$(if ($runOk) { $env:GITHUB_RUN_ATTEMPT } else { 'invalid' }); host='${{ matrix.os }}'; outcome=$(if ($observed) { 'observed' } else { 'failed' }); build=$buildStatus; execution=$executionStatus; caseStartedCount=$caseStarts.Count; rootCreatedCount=$rootsCreated; caseCompletedCount=$caseRecords.Count; verifiedCleanupCount=$verifiedCount; uncertainCleanupCount=$uncertainCount; exclusive=$(if ($valid) { CaseValue $caseRecords[0] } else { 'not-established' }); allShare=$(if ($valid) { CaseValue $caseRecords[1] } else { 'not-established' }); cleanup=$cleanup; imageLaunch=$false; productAuthority=$false; loaderApproved=$false}
           $receipt | ConvertTo-Json -Compress -Depth 5 | Set-Content -Encoding utf8 (Join-Path $env:RUNNER_TEMP 'wp5-receipt.json')
           $receipt | ConvertTo-Json -Compress -Depth 5
           if (-not $observed) { exit 1 }
