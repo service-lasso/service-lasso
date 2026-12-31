@@ -33,3 +33,7 @@ HTTP harness onto current `develop`; preserve SPEC-2658 T1–T2 and SPEC-2685 S1
   limit. Preserve all three failures and their generated fixtures; the capacity
   contract requires independent owner-side resolution and a fresh verified
   archive. An early data event alone does not identify its HTTP status.
+  The bounded listener is owned by #2501 / PR #2502; its reconciled candidate
+  passed the existing generated capacity fixture locally. The original pinned
+  archive failures remain authoritative until that work lands and a newly
+  verified matching archive passes the installed proof.
