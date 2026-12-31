@@ -19,6 +19,19 @@ class WindowsSnapshot(unittest.TestCase):
             with member.open("r+b"):
                 with self.assertRaises(ValueError): windows_snapshot.snapshot(root)
 
+    def test_preopened_security_writer_refuses(self):
+        import ctypes
+        import windows_snapshot
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); member = root / "member"; member.write_bytes(b"fixture")
+            handle = windows_snapshot.kernel.CreateFileW(str(member), 0x00040000, 7, None, 3, 0x00200000, None)
+            if not handle or handle == windows_snapshot.INVALID:
+                self.fail("security writer unavailable")
+            try:
+                with self.assertRaises(ValueError): windows_snapshot.snapshot(root)
+            finally:
+                if not windows_snapshot.kernel.CloseHandle(handle): self.fail("handle close")
+
     def test_same_size_replacement_after_enumeration_refuses(self):
         import windows_snapshot
         with tempfile.TemporaryDirectory() as tmp:
