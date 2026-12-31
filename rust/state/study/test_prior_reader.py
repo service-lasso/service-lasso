@@ -37,6 +37,13 @@ class Study(unittest.TestCase):
             os.symlink(state / "state.json", state / "symlink")
             with self.assertRaises(ValueError): study.snapshot_held_posix(root)
 
+    @unittest.skipUnless(os.name == "posix", "POSIX xattr stability")
+    def test_held_snapshot_rejects_changing_security(self):
+        with tempfile.TemporaryDirectory() as temp:
+            with patch.object(study.os, "listxattr", return_value=["user.test"]), patch.object(study.os, "getxattr", side_effect=[b"old", b"new"]):
+                with self.assertRaisesRegex(ValueError, "namespace changed"):
+                    study.snapshot_held_posix(Path(temp))
+
     def test_unproved_custody_refuses(self):
         with tempfile.TemporaryDirectory() as temp:
             with self.assertRaisesRegex(RuntimeError, "custody unavailable"):

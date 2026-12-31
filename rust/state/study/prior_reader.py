@@ -43,7 +43,8 @@ def snapshot_held_posix(root):
         info = os.fstat(fd)
         if not stat.S_ISDIR(info.st_mode):
             raise ValueError("fixture directory type")
-        result[rel] = ("directory", metadata(info), security(fd), None)
+        security_before = security(fd)
+        result[rel] = ("directory", metadata(info), security_before, None)
         names = sorted(os.listdir(fd))
         if len(result) + len(names) > 10000:
             raise ValueError("fixture namespace bound")
@@ -64,6 +65,7 @@ def snapshot_held_posix(root):
                 child = os.open(name, flags | os.O_NONBLOCK, dir_fd=fd)
                 held.append(child)
                 opened = os.fstat(child)
+                security_before = security(child)
                 if metadata(opened) != metadata(before) or opened.st_size != before.st_size:
                     raise ValueError("fixture file changed")
                 content = bytearray()
@@ -73,14 +75,20 @@ def snapshot_held_posix(root):
                     content.extend(chunk)
                 after = os.fstat(child)
                 named = os.stat(name, dir_fd=fd, follow_symlinks=False)
-                expected = (metadata(before), before.st_size, before.st_mtime_ns)
-                if (len(content) != before.st_size or (metadata(after), after.st_size, after.st_mtime_ns) != expected
-                        or (metadata(named), named.st_size, named.st_mtime_ns) != expected):
+                security_after = security(child)
+                final = os.fstat(child)
+                expected = (metadata(before), before.st_size, before.st_mtime_ns, before.st_ctime_ns)
+                if (len(content) != before.st_size or security_before != security_after
+                        or any((metadata(item), item.st_size, item.st_mtime_ns, item.st_ctime_ns) != expected
+                               for item in (after, named, final))):
                     raise ValueError("fixture file changed")
-                result[child_rel] = ("file", metadata(after), security(child), hashlib.sha256(content).hexdigest())
+                result[child_rel] = ("file", metadata(final), security_after, hashlib.sha256(content).hexdigest())
             else:
                 raise ValueError("fixture member type")
-        if sorted(os.listdir(fd)) != names:
+        final = os.fstat(fd)
+        if (sorted(os.listdir(fd)) != names or security(fd) != security_before
+                or (metadata(final), final.st_mtime_ns, final.st_ctime_ns)
+                != (metadata(info), info.st_mtime_ns, info.st_ctime_ns)):
             raise ValueError("fixture namespace changed")
     try:
         if metadata(os.fstat(root_fd)) != metadata(root_before):
