@@ -3,7 +3,7 @@ use super::*;
 use serde_json::json;
 use std::sync::Mutex;
 
-pub(super) struct Responses(Mutex<BTreeMap<String, Vec<u8>>>);
+pub(super) struct Responses(pub(super) Mutex<BTreeMap<String, Vec<u8>>>);
 
 impl Responses {
     pub(super) fn get(&self, url: &str, max: u64) -> Result<Vec<u8>> {

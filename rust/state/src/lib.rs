@@ -498,7 +498,20 @@ impl Workspace {
             io::write_new(&self.state, "candidate.json", &candidate)?;
             observe(CommitPhase::CandidateRestaged);
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(windows)]
+        {
+            let staged = io::stage_journal(&self.state, &bytes, || {
+                observe(CommitPhase::CandidatePartial)
+            })?;
+            observe(CommitPhase::CandidateSynced);
+            self.verify()?;
+            io::publish_held_journal(&self.state, &staged)?;
+            drop(staged);
+            observe(CommitPhase::JournalSynced);
+            io::write_new(&self.state, "candidate.json", &candidate)?;
+            observe(CommitPhase::CandidateRestaged);
+        }
+        #[cfg(not(any(target_os = "linux", windows)))]
         {
             io::write_new(&self.state, "candidate.json", &candidate)?;
             observe(CommitPhase::CandidateSynced);
@@ -531,6 +544,9 @@ impl Workspace {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommitPhase {
+    /// Windows journal staging has written a prefix but not yet flushed it.
+    #[cfg(windows)]
+    CandidatePartial,
     CandidateRestaged,
     CandidateSynced,
     JournalSynced,

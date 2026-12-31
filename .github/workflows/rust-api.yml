@@ -82,6 +82,11 @@ jobs:
           python -B rust/api/tests/cooperative.py "$CARGO_TARGET_DIR/debug"
           python -B rust/api/tests/cooperative_supervised.py "$CARGO_TARGET_DIR/debug"
           python -B rust/api/tests/cooperative_pressure.py "$CARGO_TARGET_DIR/debug"
+      - name: Observe complete Linux cooperative crash custody
+        if: runner.os == 'Linux'
+        run: |
+          python -B rust/api/tests/cooperative.py "$CARGO_TARGET_DIR/debug" --observe-linux-custody
+          python -B rust/api/tests/cooperative.py "$CARGO_TARGET_DIR/debug" --observe-linux-control
       - name: Load actual typed fleet client proof source
         if: runner.os == 'Linux'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

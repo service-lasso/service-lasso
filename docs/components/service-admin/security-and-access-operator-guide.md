@@ -3,7 +3,9 @@
 The Security page is the operator readback for groups, permissions, provider
 mappings, actor assignments, service-manifest secret access, and supported
 secret rotation plans. It shows enforced runtime state; it does not invent or
-simulate policy.
+simulate policy. For publisher certificate approval, key rotation, revocation,
+and per-service insecure execution/update overrides, see the
+[Publisher trust and insecure policy guide](publisher-trust-and-insecure-policy-guide.md).
 
 ## Review access
 
