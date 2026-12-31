@@ -234,6 +234,23 @@ postcommit control. Use only fresh owned disposable fixtures and positively obse
 custody and complete descendant exit; unknown disposition is refusal, never a reason
 to retry until success. Preserve original failed evidence independently.
 
+A separately built, generated-only Linux gateway control may use the existing
+synchronous runtime observation after `ownership_persisted` returns from the complete
+state commit. A private, explicitly owned control channel signals that fixed point and
+blocks its actor until the fixture kills it, so no subsequent actor write can intervene.
+Observe the corresponding head/accepted bytes and generation while that actor retains
+its lease; do not acquire a competing lease. Check bounded exact contents, physical
+identity and absence of publication artifacts. The control channel must not be inherited
+by the API, custodian or service, must use bounded failure/cleanup, and must never enter
+a normal shipping build. Test-owned containment must begin before launching the gateway,
+prove no unrelated child was adopted, retain exact root custody, and observe every
+fixture descendant exit before one authenticated continuation; running services, unknown
+children, missing acknowledgements or uncertain disposition refuse. Retain the existing
+unmodified direct queue trial and its exact replay/no-extra-effect assertions. Separately
+exercise genuine in-flight publication interruption with guarded refusal and unchanged
+bytes. The controlled postcommit result is not a product continuation witness and does
+not replace the in-flight trial or authorize recovery from its evidence.
+
 Any future continuation repair requires an independently reviewed read-only validation
 under the original native lease: authenticate the supplied prior-owner continuation and
 exact locator, validate the complete bounded journal and snapshot/reader transitions,
