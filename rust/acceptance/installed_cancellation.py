@@ -1,6 +1,8 @@
 """Installed Linux cancellation through the actual Rust launcher and keyboard."""
 import json
 import os
+import pwd
+from contextlib import contextmanager
 import stat
 from pathlib import Path
 import secrets
@@ -147,14 +149,46 @@ def trial(root, home, tui, hashes, fixture, expected, custody, *, interrupt=Fals
     return actual
 
 
+@contextmanager
+def private_scratch(value):
+    scratch = Path(value)
+    base = Path(pwd.getpwuid(os.getuid()).pw_dir) / "scratch"
+    require(scratch.is_absolute() and scratch != base and ".." not in scratch.parts,
+            "scratch root required")
+    try:
+        scratch.relative_to(base)
+    except ValueError:
+        raise ValueError("scratch boundary required") from None
+    held = []
+    current = Path(scratch.anchor)
+    try:
+        fd = os.open(current, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        held.append((current, fd, os.fstat(fd)))
+        for part in scratch.parts[1:]:
+            fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=fd)
+            current /= part
+            held.append((current, fd, os.fstat(fd)))
+        info = held[-1][2]
+        require(info.st_uid == os.geteuid() and stat.S_IMODE(info.st_mode) & 0o077 == 0,
+                "private scratch root required")
+        yield scratch
+        for path, handle, original in held:
+            named = path.lstat(); current_info = os.fstat(handle)
+            require(not stat.S_ISLNK(named.st_mode) and
+                    (named.st_dev, named.st_ino) == (original.st_dev, original.st_ino) ==
+                    (current_info.st_dev, current_info.st_ino), "scratch identity changed")
+    finally:
+        for _, handle, _ in reversed(held):
+            os.close(handle)
+
+
 def run(pins, repo):
     require(sys.flags.optimize == 0, "assertions required")
-    scratch = Path(os.environ.get("SERVICE_LASSO_TEST_SCRATCH", ""))
-    require(scratch.is_absolute(), "scratch root required")
-    info = scratch.lstat()
-    require(stat.S_ISDIR(info.st_mode) and not stat.S_ISLNK(info.st_mode)
-            and info.st_uid == os.geteuid() and stat.S_IMODE(info.st_mode) & 0o077 == 0,
-            "private scratch root required")
+    with private_scratch(os.environ.get("SERVICE_LASSO_TEST_SCRATCH", "")) as scratch:
+        return run_in_scratch(pins, repo, scratch)
+
+
+def run_in_scratch(pins, repo, scratch):
     root = Path(tempfile.mkdtemp(prefix="installed-cancel-", dir=scratch))
     try:
         tui = stage(pins["tui"], root)
