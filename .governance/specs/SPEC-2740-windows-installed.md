@@ -131,3 +131,8 @@ only a separately reviewed, observed concrete layout may be admitted. The
 postmerge TUI candidate is bound independently to merged revision
 `6a68b2d512d099fc06edae0d635b94f7dcd30854` and its exact tree; prior d0
 receipts remain historical evidence for identical bytes, not a postmerge run.
+If an observed Cargo parent is physically under the target but does not match
+the admitted layout, diagnostics may project at most eight relative component
+classes from a fixed vocabulary (known structural names, native triple, hash,
+other or overflow), never the component text. This observation does not admit
+an unknown layout or replace held image/component provenance.
