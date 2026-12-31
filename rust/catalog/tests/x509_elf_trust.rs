@@ -287,10 +287,17 @@ fn scope(repo: &str, service: &str) -> PublisherScope {
     }
 }
 
-fn linux_x64_host() -> Host {
-    Host {
-        platform: "linux".into(),
-        arch: "x64".into(),
+fn foreign_host() -> Host {
+    if Host::current().platform == "linux" {
+        Host {
+            platform: "win32".into(),
+            arch: "x64".into(),
+        }
+    } else {
+        Host {
+            platform: "linux".into(),
+            arch: "x64".into(),
+        }
     }
 }
 
@@ -322,17 +329,43 @@ fn selection_for_host(
     }
 }
 
+const ELF_PATH: &str = "lib/native.elf";
+
+fn current_elf_machine() -> u16 {
+    match Host::current().arch.as_str() {
+        "arm64" => 183,
+        "ia32" | "x86" => 3,
+        _ => 62,
+    }
+}
+
 fn elf_bytes(marker: &[u8]) -> Vec<u8> {
     let mut bytes = vec![0u8; 64];
     bytes[..4].copy_from_slice(b"\x7fELF");
     bytes[4] = 2;
     bytes[5] = 1;
     bytes[6] = 1;
-    bytes[18..20].copy_from_slice(&62u16.to_le_bytes());
+    bytes[18..20].copy_from_slice(&current_elf_machine().to_le_bytes());
     for (index, byte) in marker.iter().enumerate() {
         bytes.push(*byte ^ (index as u8));
     }
     bytes
+}
+
+fn elf_command_path() -> &'static str {
+    if Host::current().platform == "linux" {
+        "bin/tool"
+    } else {
+        ELF_PATH
+    }
+}
+
+fn elf_payload(elf: Vec<u8>) -> Vec<(&'static str, Vec<u8>)> {
+    if Host::current().platform == "linux" {
+        vec![("bin/tool", elf)]
+    } else {
+        vec![("bin/tool", b"#!/bin/sh\n".to_vec()), (ELF_PATH, elf)]
+    }
 }
 
 fn prefill_with(
@@ -829,20 +862,14 @@ fn elf_binaries_verify_for_ed25519_and_x509_signed_manifests() {
     let elf = elf_bytes(b"valid binary");
     let elf_digest = sha(&elf);
     let digest = sha(b"ed elf archive");
-    let sel = selection_for_host(
-        "ed-widget",
-        "acme/ed-widget",
-        "v1",
-        &digest,
-        linux_x64_host(),
-    );
-    let elf_map = BTreeMap::from([("bin/tool".to_owned(), elf_digest.clone())]);
+    let sel = selection("ed-widget", "acme/ed-widget", "v1", &digest);
+    let elf_map = BTreeMap::from([(elf_command_path().to_owned(), elf_digest.clone())]);
     let m = manifest(&sel, 1, elf_map.clone());
     let payload = m.payload_bytes().unwrap();
     let signed = SignedReleaseManifest::sign(m, "ed", "ed-1", &ed_key).unwrap();
     assert_eq!(signed.manifest.payload_bytes().unwrap(), payload);
     let cache = tempfile::tempdir().unwrap();
-    let (installer, active) = prefill_with(cache.path(), &sel, &[("bin/tool", elf.clone())]);
+    let (installer, active) = prefill_with(cache.path(), &sel, &elf_payload(elf.clone()));
     let receipt = installer
         .acquire_trusted(&sel, Some(&signed), &mut store, NOW, true, true)
         .unwrap();
@@ -874,23 +901,17 @@ fn elf_binaries_verify_for_ed25519_and_x509_signed_manifests() {
             NOW,
         )
         .unwrap();
-    let xsel = selection_for_host(
-        "x-widget",
-        "acme/x-widget",
-        "v1",
-        &sha(b"x elf archive"),
-        linux_x64_host(),
-    );
+    let xsel = selection("x-widget", "acme/x-widget", "v1", &sha(b"x elf archive"));
     let xsigned = signed_with_leaf(
         &xsel,
         1,
-        BTreeMap::from([("bin/tool".to_owned(), sha(&elf))]),
+        BTreeMap::from([(elf_command_path().to_owned(), sha(&elf))]),
         "xacme",
         "x1",
         &chain,
     );
     let xcache = tempfile::tempdir().unwrap();
-    let (xinstaller, xactive) = prefill_with(xcache.path(), &xsel, &[("bin/tool", elf.clone())]);
+    let (xinstaller, xactive) = prefill_with(xcache.path(), &xsel, &elf_payload(elf.clone()));
     let xreceipt = xinstaller
         .acquire_trusted(&xsel, Some(&xsigned), &mut xstore, NOW, true, true)
         .unwrap();
@@ -917,16 +938,16 @@ fn elf_tamper_unlisted_unsigned_and_insecure_override_with_audit() {
         )
         .unwrap();
     let elf = elf_bytes(b"original");
-    let expected = BTreeMap::from([("bin/tool".to_owned(), sha(&elf))]);
+    let expected = BTreeMap::from([(elf_command_path().to_owned(), sha(&elf))]);
 
     // Tampered ELF (manifest expects original bytes, payload has modified bytes).
     let digest = sha(b"tampered archive");
-    let sel = selection_for_host("widget", "acme/widget", "v1", &digest, linux_x64_host());
+    let sel = selection("widget", "acme/widget", "v1", &digest);
     let signed =
         SignedReleaseManifest::sign(manifest(&sel, 1, expected.clone()), "ed", "ed-1", &ed_key)
             .unwrap();
     let cache = tempfile::tempdir().unwrap();
-    let (installer, _) = prefill_with(cache.path(), &sel, &[("bin/tool", elf_bytes(b"tampered"))]);
+    let (installer, _) = prefill_with(cache.path(), &sel, &elf_payload(elf_bytes(b"tampered")));
     assert!(
         installer
             .acquire_trusted(&sel, Some(&signed), &mut store, NOW, true, true)
@@ -934,13 +955,7 @@ fn elf_tamper_unlisted_unsigned_and_insecure_override_with_audit() {
     );
 
     // Unlisted ELF in payload.
-    let sel_unlisted = selection_for_host(
-        "widget",
-        "acme/widget",
-        "v2",
-        &sha(b"unlisted archive"),
-        linux_x64_host(),
-    );
+    let sel_unlisted = selection("widget", "acme/widget", "v2", &sha(b"unlisted archive"));
     let signed_unlisted = SignedReleaseManifest::sign(
         manifest(&sel_unlisted, 2, BTreeMap::new()),
         "ed",
@@ -952,7 +967,7 @@ fn elf_tamper_unlisted_unsigned_and_insecure_override_with_audit() {
     let (installer_unlisted, _) = prefill_with(
         cache_unlisted.path(),
         &sel_unlisted,
-        &[("bin/tool", elf.clone())],
+        &elf_payload(elf.clone()),
     );
     assert!(
         installer_unlisted
@@ -968,13 +983,7 @@ fn elf_tamper_unlisted_unsigned_and_insecure_override_with_audit() {
     );
 
     // Unsigned / missing signature manifest.
-    let sel_unsigned = selection_for_host(
-        "widget",
-        "acme/widget",
-        "v3",
-        &sha(b"unsigned archive"),
-        linux_x64_host(),
-    );
+    let sel_unsigned = selection("widget", "acme/widget", "v3", &sha(b"unsigned archive"));
     let mut unsigned = manifest(&sel_unsigned, 3, expected.clone());
     unsigned.sequence = 3;
     let unsigned_signed = SignedReleaseManifest::with_signature(unsigned, "ed", "ed-1", Vec::new());
@@ -982,7 +991,7 @@ fn elf_tamper_unlisted_unsigned_and_insecure_override_with_audit() {
     let (installer_unsigned, _) = prefill_with(
         cache_unsigned.path(),
         &sel_unsigned,
-        &[("bin/tool", elf.clone())],
+        &elf_payload(elf.clone()),
     );
     assert!(
         installer_unsigned
@@ -1001,13 +1010,7 @@ fn elf_tamper_unlisted_unsigned_and_insecure_override_with_audit() {
     store
         .set_insecure_policy("widget", true, true, "operator", "fixture bypass", NOW)
         .unwrap();
-    let sel_bypass = selection_for_host(
-        "widget",
-        "acme/widget",
-        "v4",
-        &sha(b"bypass archive"),
-        linux_x64_host(),
-    );
+    let sel_bypass = selection("widget", "acme/widget", "v4", &sha(b"bypass archive"));
     let signed_bypass = SignedReleaseManifest::sign(
         manifest(&sel_bypass, 4, expected.clone()),
         "ed",
@@ -1019,7 +1022,7 @@ fn elf_tamper_unlisted_unsigned_and_insecure_override_with_audit() {
     let (installer_bypass, _) = prefill_with(
         cache_bypass.path(),
         &sel_bypass,
-        &[("bin/tool", elf_bytes(b"tampered"))],
+        &elf_payload(elf_bytes(b"tampered")),
     );
     let receipt = installer_bypass
         .acquire_trusted(
@@ -1053,5 +1056,53 @@ fn elf_tamper_unlisted_unsigned_and_insecure_override_with_audit() {
             .filter(|event| event.action == "trust.elf.insecure")
             .count()
             >= 2
+    );
+}
+
+#[test]
+fn foreign_host_selection_is_rejected() {
+    let (ed_key, ed_public) = ed_keypair();
+    let mut store = PublisherTrustStore::in_memory(MASTER);
+    store
+        .approve_by_fingerprint(
+            "ed",
+            "ED",
+            "ed-1",
+            &ed_public,
+            &sha(&ed_public),
+            scope("acme", "widget"),
+            0,
+            EXPIRES,
+            "operator",
+            NOW,
+        )
+        .unwrap();
+    let host = foreign_host();
+    assert_ne!(host, Host::current());
+    let sel = selection_for_host(
+        "widget",
+        "acme/widget",
+        "v1",
+        &sha(b"foreign host archive"),
+        host,
+    );
+    let signed =
+        SignedReleaseManifest::sign(manifest(&sel, 1, BTreeMap::new()), "ed", "ed-1", &ed_key)
+            .unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let (installer, _) = prefill_with(cache.path(), &sel, &[("bin/tool", b"#!/bin/sh\n".to_vec())]);
+    let cached = Installer::verify_cached(cache.path(), &sel).unwrap_err();
+    assert!(
+        cached.to_string().contains("artifact host differs"),
+        "{cached}"
+    );
+    let acquired = installer
+        .acquire_trusted(&sel, Some(&signed), &mut store, NOW, true, true)
+        .unwrap_err();
+    assert!(
+        acquired
+            .to_string()
+            .contains("artifact host differs from current process"),
+        "{acquired}"
     );
 }
