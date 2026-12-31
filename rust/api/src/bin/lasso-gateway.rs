@@ -1941,40 +1941,55 @@ async fn main() -> Result<()> {
     let linked_inspection = args
         .first()
         .is_some_and(|p| p == "--inspect-workflow-commands");
-    if linked_inspection || args.first().is_some_and(|p| p == "--inspect-journals") {
+    let doctors = args
+        .first()
+        .is_some_and(|p| p == "--inspect-settled-doctors");
+    if doctors || linked_inspection || args.first().is_some_and(|p| p == "--inspect-journals") {
         ensure!(
             args.len() == 2 && args[1].is_absolute(),
             "expected inspection profile ABSOLUTE_WORKSPACE"
         );
-        let generation =
-            lasso_state::Workspace::inspect_committed(&args[1], |snapshot| -> Result<u64> {
-                ensure!(
-                    !snapshot.documents.contains_key("restart-doctor-v1")
-                        && snapshot
-                            .documents
-                            .get("lifecycle-v1")
-                            .is_none_or(|v| v.get("restart_doctor_epoch").is_none()),
-                    "restart Doctor inspection profile unavailable"
-                );
+        let (generation, minimum) =
+            lasso_state::Workspace::inspect_committed(&args[1], |snapshot| -> Result<(u64, u32)> {
+                if !doctors {
+                    ensure!(
+                        !snapshot.documents.contains_key("restart-doctor-v1")
+                            && snapshot
+                                .documents
+                                .get("lifecycle-v1")
+                                .is_none_or(|v| v.get("restart_doctor_epoch").is_none()),
+                        "restart Doctor inspection profile unavailable"
+                    );
+                }
                 operations::Operations::inspect_settled(
                     snapshot.documents.get("operator-operations-v1").cloned(),
                 )?;
                 let directory = args[1].join(".service-lasso/native-state/workflows");
-                if linked_inspection {
+                if linked_inspection || doctors {
                     lasso_api::scheduled::Scheduled::inspect_settled(&directory, snapshot)
                         .map_err(|_| anyhow::anyhow!("workflow journal refused"))?;
                 } else {
                     lasso_workflows::automation::Engine::inspect_settled(&directory)
                         .map_err(|_| anyhow::anyhow!("workflow journal refused"))?;
                 }
-                Ok(snapshot.generation)
+                if doctors {
+                    lasso_native::runtime::inspect_settled_doctors(snapshot)?;
+                }
+                Ok((snapshot.generation, snapshot.minimum_reader_version()))
             })
             .map_err(|_| anyhow::anyhow!("workspace journal refused"))?
             .map_err(|_| anyhow::anyhow!("workspace journal refused"))?;
-        println!(
-            "{}",
-            json!({"scope":if linked_inspection { "operator-workflow-command-v2" } else { "operator-workflow-v1" },"generation":generation,"selectionAuthorized":false})
-        );
+        if doctors {
+            println!(
+                "{}",
+                json!({"scope":"operator-workflow-command-doctor-v3","generation":generation,"minimumReaderVersion":minimum,"selectionAuthorized":false})
+            );
+        } else {
+            println!(
+                "{}",
+                json!({"scope":if linked_inspection { "operator-workflow-command-v2" } else { "operator-workflow-v1" },"generation":generation,"selectionAuthorized":false})
+            );
+        }
         return Ok(());
     }
     if setup_http::command(&args).await? {

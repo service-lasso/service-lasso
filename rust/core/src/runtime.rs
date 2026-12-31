@@ -5,7 +5,9 @@ pub use control::{
 };
 mod accounting;
 mod restart_doctor;
-pub use restart_doctor::{RestartDoctorClaim, RestartDoctorResult, RestartDoctorRun};
+pub use restart_doctor::{
+    RestartDoctorClaim, RestartDoctorResult, RestartDoctorRun, inspect_settled_doctors,
+};
 mod actions;
 mod control;
 mod service_reload;

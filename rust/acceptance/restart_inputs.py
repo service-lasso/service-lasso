@@ -13,7 +13,9 @@ import tarfile
 TUI = "01723902247e449561c7e488fa9243c240c1b5b1"
 CLI = "d0837fbeb16937f30cf5c91d7b7fbc34755a592a"
 READER = "556058342d112866a3d0154f00b8bfd3f6a742e5"
-OFFLINE_READER = "e976fb325e58e77bbe50b969f376844481c6817e"
+OFFLINE_READER = "a3123ae698be3ea855ee0c16528e7aa604ffbaa7"
+HISTORICAL_V2_READER = "e5b692cd59678a7b8df83ddbbfc018942aa12f1f"
+EARLIER_V2_READER = "b7711a36cc3722fd56f4abb5d8201bf3f96bdac4"
 STAGE = "candidate"
 PHASES = {"restart_doctor_prepared", "doctor_prepared", "doctor_live_child",
           "restart_doctor_child_admitted", "restart_doctor_stopped", "restart_doctor_launch_intent"}
@@ -22,6 +24,8 @@ SOURCES = [
     ("service-lasso-cli", CLI, "rust/Cargo.toml", ["--bin", "service-lassoctl"], "service-lassoctl"),
     ("service-lasso", READER, "rust/core/Cargo.toml", ["--bins"], "lasso-native"),
     ("service-lasso", OFFLINE_READER, "rust/api/Cargo.toml", ["--bin", "lasso-gateway"], "lasso-gateway"),
+    ("service-lasso", HISTORICAL_V2_READER, "rust/api/Cargo.toml", ["--bin", "lasso-gateway"], "lasso-gateway"),
+    ("service-lasso", EARLIER_V2_READER, "rust/api/Cargo.toml", ["--bin", "lasso-gateway"], "lasso-gateway"),
 ]
 
 
@@ -45,7 +49,9 @@ def extract(archive, directory):
     with tarfile.open(archive) as source:
         for member in source:
             parts = Path(member.name).parts
-            if not (member.isfile() or member.isdir()) or parts[:1] != ("rust",) or ".." in parts:
+            core_manifest = ((member.isdir() and parts in (("services",), ("services", "@localcert")))
+                             or (member.isfile() and parts == ("services", "@localcert", "service.json")))
+            if not (member.isfile() or member.isdir()) or (parts[:1] != ("rust",) and not core_manifest) or ".." in parts:
                 raise ValueError("unexpected pinned source entry")
             source.extract(member, directory, filter="data")
 
@@ -167,7 +173,10 @@ def build(root, base, descriptor):
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     archive = work / "source.tar"
     with archive.open("xb") as output:
-        subprocess.run(["git", "archive", "--format=tar", revision, "rust"],
+        paths = ["rust"]
+        if repository == "service-lasso":
+            paths.append("services/@localcert/service.json")
+        subprocess.run(["git", "archive", "--format=tar", revision, *paths],
                        cwd=local, env=env, stdout=output, check=True, timeout=90)
     extract(archive, work)
     example_hash = None
@@ -286,6 +295,23 @@ def receipt(text, required):
     return value
 
 
+def offline_reader_inputs(built):
+    if len(built) != len(SOURCES):
+        raise ValueError("pinned reader inputs incomplete")
+    values = {}
+    for index, prefix, revision in [
+        (3, "RESTART_PREVIOUS_OFFLINE_READER", OFFLINE_READER),
+        (4, "RESTART_HISTORICAL_V2_READER", HISTORICAL_V2_READER),
+        (5, "RESTART_EARLIER_V2_READER", EARLIER_V2_READER),
+    ]:
+        path, identity = built[index]
+        if identity.get("revision") != revision:
+            raise ValueError("pinned reader identity mismatch")
+        values[prefix] = str(path)
+        values[prefix + "_SHA256"] = identity["sha256"]
+    return values
+
+
 def execute(root, binary):
     global STAGE
     if sys.platform != "linux" or platform.machine().lower() not in ("x86_64", "amd64"):
@@ -301,9 +327,8 @@ def execute(root, binary):
                    RESTART_RUST_PREVIEW_SHA256=identities[0]["sha256"], RESTART_RUST_CLIENT_SOURCE=TUI,
                    RESTART_CLI_PREVIEW_PROBE=str(built[1][0]),
                    RESTART_CLI_PREVIEW_SHA256=identities[1]["sha256"], RESTART_CLI_CLIENT_SOURCE=CLI,
-                   RESTART_PREVIOUS_READER=str(built[2][0]), RESTART_PREVIOUS_READER_SHA256=identities[2]["sha256"],
-                   RESTART_PREVIOUS_OFFLINE_READER=str(built[3][0]),
-                   RESTART_PREVIOUS_OFFLINE_READER_SHA256=identities[3]["sha256"])
+                   RESTART_PREVIOUS_READER=str(built[2][0]), RESTART_PREVIOUS_READER_SHA256=identities[2]["sha256"])
+        env.update(offline_reader_inputs(built))
         command = ["cargo", "test", "--locked", "--manifest-path", root / "rust/core/Cargo.toml",
                    "--test", "restart_doctor"]
         STAGE = "native"

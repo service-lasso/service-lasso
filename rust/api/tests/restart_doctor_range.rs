@@ -80,14 +80,7 @@ fn inspect(root: &Path, old: bool, allowed: bool) {
     if allowed {
         let row: Value = serde_json::from_slice(&result.stdout).unwrap();
         assert_eq!(row["selectionAuthorized"], false);
-        assert_eq!(
-            row["scope"],
-            if old {
-                "operator-workflow-command-v2"
-            } else {
-                "operator-workflow-v1"
-            }
-        );
+        assert_eq!(row["scope"], "operator-workflow-v1");
         assert!(result.stderr.is_empty());
     } else {
         assert!(result.stdout.is_empty());
@@ -173,6 +166,8 @@ fn range_case(endpoint_dependent: bool, offline: Option<bool>, render_edit: bool
         );
         inspect(&root, true, true);
         inspect(&root, false, true);
+        inspect_v2(&root);
+        inspect_earlier_v2(&root, true);
     }
     let mut rt = Runtime::open(&root, &catalog, &tool("custodian")).unwrap();
     call(&mut rt, "configure");
@@ -220,6 +215,9 @@ fn range_case(endpoint_dependent: bool, offline: Option<bool>, render_edit: bool
             drop(rt);
             inspect(&root, true, false);
             inspect(&root, false, false);
+            inspect_v2(&root);
+            inspect_earlier_v2(&root, false);
+            doctors(&root, false);
             println!(
                 "restart_offline_case={}",
                 json!({"completed":false,"previousControl":true,"minimumReaderFenced":true,"currentInspectorFenced":true,"custodyPreserved":true,"selectionAuthorized":false})
@@ -365,6 +363,10 @@ fn range_case(endpoint_dependent: bool, offline: Option<bool>, render_edit: bool
             drop(rt);
             inspect(&root, true, false);
             inspect(&root, false, false);
+            inspect_v2(&root);
+            inspect_earlier_v2(&root, false);
+            doctors(&root, true);
+            tamper_doctor(&root);
             println!(
                 "restart_offline_case={}",
                 json!({"completed":true,"previousControl":true,"minimumReaderFenced":true,"currentInspectorFenced":true,"custodyPreserved":true,"selectionAuthorized":false})
@@ -373,4 +375,141 @@ fn range_case(endpoint_dependent: bool, offline: Option<bool>, render_edit: bool
         }
     }
     rt.shutdown().unwrap();
+}
+
+fn doctors(root: &Path, allowed: bool) {
+    probe_doctors(
+        root,
+        allowed,
+        Path::new(env!("CARGO_BIN_EXE_lasso-gateway")),
+    );
+    if let Some(file) = std::env::var_os("LASSO_TEST_PACKAGED_DOCTOR_READER") {
+        let path = Path::new(&file);
+        let pin = std::env::var("LASSO_TEST_PACKAGED_DOCTOR_SHA256").unwrap();
+        let digest = || format!("{:x}", Sha256::digest(fs::read(path).unwrap()));
+        assert!(path.is_absolute() && !path.is_symlink());
+        assert_eq!(digest(), pin);
+        probe_doctors(root, allowed, path);
+        assert_eq!(digest(), pin);
+    }
+}
+fn probe_doctors(root: &Path, allowed: bool, binary: &Path) {
+    let before = tree(root);
+    let output = Command::new(binary)
+        .env_clear()
+        .env("PATH", "")
+        .arg("--inspect-settled-doctors")
+        .arg(root)
+        .output()
+        .unwrap();
+    assert_eq!(tree(root), before);
+    assert_eq!(output.status.success(), allowed, "{output:?}");
+    if allowed {
+        let state: Value =
+            serde_json::from_slice(&before[&root.join(".service-lasso/native-state/state.json")])
+                .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+            json!({"scope":"operator-workflow-command-doctor-v3","generation":state["generation"],
+              "minimumReaderVersion":2,"selectionAuthorized":false})
+        );
+        assert!(output.stderr.is_empty());
+    } else {
+        assert!(output.stdout.is_empty());
+        let err = String::from_utf8_lossy(&output.stderr);
+        assert!(err.contains("journal refused") && !err.contains(root.to_str().unwrap()));
+    }
+}
+
+fn tamper_doctor(root: &Path) {
+    let state = root.join(".service-lasso/native-state");
+    let files = [state.join("state.json"), state.join("accepted.json")];
+    let original = files.each_ref().map(|path| fs::read(path).unwrap());
+    for case in 0..7 {
+        let mut v: Value = serde_json::from_slice(&original[0]).unwrap();
+        let docs = &mut v["documents"];
+        match case {
+            0 => docs["doctor-runs-v1"] = json!({}),
+            1 => docs["restart-doctor-v1"] = json!({}),
+            2 => docs["lifecycle-v1"]["restart_doctor_epoch"] = json!(2),
+            3 => v["minimumReaderVersion"] = json!(1),
+            4 => v["generation"] = json!(1),
+            5 | 6 => {
+                let child = docs["doctor-runs-v1"]
+                    .as_object_mut()
+                    .unwrap()
+                    .values_mut()
+                    .next()
+                    .unwrap();
+                if case == 5 {
+                    child["scope"] = json!("a".repeat(64));
+                } else {
+                    child["status"] = json!("unknown_after_crash");
+                }
+            }
+            _ => unreachable!(),
+        }
+        for path in &files {
+            fs::write(path, serde_json::to_vec(&v).unwrap()).unwrap();
+        }
+        doctors(root, false);
+    }
+    for (path, bytes) in files.iter().zip(original) {
+        fs::write(path, bytes).unwrap();
+    }
+    doctors(root, true);
+}
+
+// The historical v2 inspector reports command/workflow settlement, not Doctor
+// settlement. Pin its executable to keep that distinction visible.
+fn inspect_v2(root: &Path) {
+    let path = std::path::PathBuf::from(std::env::var_os("RESTART_HISTORICAL_V2_READER").unwrap());
+    let expected = std::env::var("RESTART_HISTORICAL_V2_READER_SHA256").unwrap();
+    let digest = || format!("{:x}", Sha256::digest(fs::read(&path).unwrap()));
+    assert!(path.is_absolute() && !path.is_symlink());
+    assert_eq!(digest(), expected);
+    let before = tree(root);
+    let output = Command::new(&path)
+        .env_clear()
+        .env("PATH", "")
+        .arg("--inspect-journals")
+        .arg(root)
+        .output()
+        .unwrap();
+    assert_eq!(tree(root), before);
+    assert!(output.status.success(), "{output:?}");
+    let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(value["scope"], "operator-workflow-command-v2");
+    assert_eq!(value["selectionAuthorized"], false);
+    assert!(output.stderr.is_empty());
+    assert_eq!(digest(), expected);
+}
+
+// The separately built earlier v2 decoder predates the minimum-reader field.
+// Its refusal is distinct from the later retained v2 reader's Doctor omission.
+fn inspect_earlier_v2(root: &Path, allowed: bool) {
+    let path = std::path::PathBuf::from(std::env::var_os("RESTART_EARLIER_V2_READER").unwrap());
+    let expected = std::env::var("RESTART_EARLIER_V2_READER_SHA256").unwrap();
+    let digest = || format!("{:x}", Sha256::digest(fs::read(&path).unwrap()));
+    assert!(path.is_absolute() && !path.is_symlink());
+    assert_eq!(digest(), expected);
+    let before = tree(root);
+    let output = Command::new(&path)
+        .env_clear()
+        .env("PATH", "")
+        .arg("--inspect-journals")
+        .arg(root)
+        .output()
+        .unwrap();
+    assert_eq!(tree(root), before);
+    assert_eq!(output.status.success(), allowed);
+    if allowed {
+        let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(value["scope"], "operator-workflow-command-v2");
+        assert_eq!(value["selectionAuthorized"], false);
+        assert!(output.stderr.is_empty());
+    } else {
+        assert!(output.stdout.is_empty());
+    }
+    assert_eq!(digest(), expected);
 }

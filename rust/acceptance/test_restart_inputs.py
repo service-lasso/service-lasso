@@ -12,6 +12,50 @@ def row(phase, live):
 
 
 class Admission(unittest.TestCase):
+    def test_pinned_core_manifest_extraction_is_narrow(self):
+        import io
+        import tarfile
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            def archive(name, entries):
+                target = base / name
+                with tarfile.open(target, "w") as out:
+                    for path, data in entries:
+                        item = tarfile.TarInfo(path)
+                        item.size = len(data)
+                        out.addfile(item, io.BytesIO(data))
+                return target
+            valid = archive("valid.tar", [("rust/Cargo.toml", b"rust"),
+                ("services/@localcert/service.json", b"manifest")])
+            destination = base / "accepted"
+            destination.mkdir()
+            proof.extract(valid, destination)
+            self.assertEqual((destination / "services/@localcert/service.json").read_bytes(), b"manifest")
+            for number, name in enumerate(["services/@localcert/other", "services/../outside"]):
+                bad = archive(f"bad-{number}.tar", [(name, b"private")])
+                destination = base / f"refused-{number}"
+                destination.mkdir()
+                with self.assertRaises(ValueError):
+                    proof.extract(bad, destination)
+                self.assertFalse((base / "outside").exists())
+
+    def test_offline_readers_bind_distinct_pinned_revisions(self):
+        built = [(f"/generated/{i}", {"revision": row[1], "sha256": str(i) * 64})
+                 for i, row in enumerate(proof.SOURCES)]
+        env = proof.offline_reader_inputs(built)
+        for index, prefix in [(3, "RESTART_PREVIOUS_OFFLINE_READER"),
+                              (4, "RESTART_HISTORICAL_V2_READER"),
+                              (5, "RESTART_EARLIER_V2_READER")]:
+            self.assertEqual(env[prefix], f"/generated/{index}")
+            self.assertEqual(env[prefix + "_SHA256"], str(index) * 64)
+        with self.assertRaises(ValueError):
+            proof.offline_reader_inputs(built[:-1])
+        built[4][1]["revision"] = proof.EARLIER_V2_READER
+        with self.assertRaises(ValueError):
+            proof.offline_reader_inputs(built)
+
     def test_requires_every_distinct_physical_case_and_positive_control(self):
         rows = [row(p, live) for p in proof.PHASES for live in (False, True)]
         text = lambda items: "\n".join("restart_reader_case=" + json.dumps(x) for x in items)
