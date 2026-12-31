@@ -310,3 +310,7 @@ continue to admit the existing v1-absent and v2 formats while separately admitti
 v3 and preserving monotonic reader transitions; exercise real existing v1/v2
 and prior readers. This is a requirement for design review, not approval to change
 that validator.
+The new floor must never be raised for ordinary or existing workspaces. The
+separate generated-only reader-fence proof and reviewed rollback design precede
+any v3 adoption. Reconcile later develop changes including #2768 (`dec205874`)
+before any production scope selection.
