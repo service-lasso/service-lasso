@@ -12,9 +12,10 @@ import tempfile
 
 RECIPE = Path(__file__).resolve().parents[1]
 recipe = runpy.run_path(str(RECIPE / "scripts/installed-hosts.py"))
-# #2563's integrated develop candidate; the independent routing matrix retains
-# its own historical pin and is not altered by this Windows-specific driver.
-recipe["REVISIONS"]["core"] = "fe28a9213e00c75c9e323b9426e0a6c1e84f7e3c"
+# Bind this isolated native candidate to integrated Core and the reviewed TUI.
+# The historical routing matrix retains its own independent revisions.
+recipe["REVISIONS"]["core"] = "0b8449f58bdf9dee7f0f33dd418b26f32de15083"
+recipe["REVISIONS"]["tui"] = "ff760e77d644e23588613a66f2d2ccf707b10d3b"
 sys.path.insert(0, str(RECIPE / "rust/acceptance"))
 import installed_windows_inputs as inputs
 import windows_reload_controller
