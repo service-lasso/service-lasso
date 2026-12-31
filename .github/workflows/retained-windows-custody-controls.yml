@@ -1,6 +1,9 @@
 name: Generated Windows reader fixture custody controls
 on:
   workflow_dispatch:
+  push:
+    branches: [feature/2769-retained-launcher]
+    paths: [.github/workflows/retained-windows-custody-controls.yml]
 permissions:
   contents: read
 jobs:
