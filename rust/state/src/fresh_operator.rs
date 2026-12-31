@@ -43,17 +43,13 @@ fn supported_name(workspace: &Path) -> bool {
         })
 }
 
-fn names(workspace: &Path, parent: &Dir) -> Result<Names> {
+fn names(workspace: &Path, parent: &Dir, selected: &str) -> Result<Names> {
     if !workspace.is_absolute() {
         return Err(Error::UnsafePath);
     }
     let parent_path = workspace.parent().ok_or(Error::UnsafePath)?;
-    let name = workspace
-        .file_name()
-        .and_then(|n| n.to_str())
-        .ok_or(Error::UnsafePath)?;
-    // Restrict ambiguous names until platform-specific alias proof exists.
-    if !supported_name(workspace) {
+    let name = selected;
+    if !supported_name(Path::new(name)) {
         return Err(Error::UnsafePath);
     }
     let mut hash = Sha256::new();
@@ -87,7 +83,11 @@ fn initialize_using(
     after_root: impl FnOnce(&Dir),
     mut phase: impl FnMut(&str) -> Result<()>,
 ) -> Result<()> {
-    let n = names(workspace, &parent)?;
+    let selected = workspace
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or(Error::UnsafePath)?;
+    let n = names(workspace, &parent, selected)?;
     after_hold();
     let workspace_name = workspace.file_name().ok_or(Error::UnsafePath)?;
     for name in [
@@ -193,13 +193,41 @@ fn resolve_fresh_operator_layout(workspace: &Path) -> Result<Option<PathBuf>> {
     // Legacy discovery does not require a user-owned parent. Traversal errors
     // are not absence; any sidecar requires strict parent/object authority.
     let parent = io::traverse(workspace.parent().ok_or(Error::UnsafePath)?)?;
-    // Version 1 never initializes these Unix names; they retain legacy
-    // behavior. Windows aliases need physical-name resolution first.
-    #[cfg(unix)]
-    if !supported_name(workspace) {
+    // Windows can expose a second (8.3) spelling for an existing directory.
+    // Bind the normalized name to the same held physical workspace before use.
+    #[cfg(windows)]
+    let selected = match parent.symlink_metadata(workspace.file_name().ok_or(Error::UnsafePath)?) {
+        Ok(_) => {
+            let held = io::traverse(workspace)?;
+            let canonical = std::fs::canonicalize(workspace)?;
+            let canonical_held = io::catalog_root(&canonical)?;
+            if !io::same(&held.dir_metadata()?, &canonical_held.dir_metadata()?) {
+                return Err(Error::UnsafePath);
+            }
+            canonical
+                .file_name()
+                .and_then(|n| n.to_str())
+                .ok_or(Error::UnsafePath)?
+                .to_owned()
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => workspace
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or(Error::UnsafePath)?
+            .to_owned(),
+        Err(e) => return Err(e.into()),
+    };
+    #[cfg(not(windows))]
+    let selected = workspace
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_owned();
+    // Fresh v1 never initializes unsupported canonical names.
+    if !supported_name(Path::new(&selected)) {
         return Ok(None);
     }
-    let n = names(workspace, &parent)?;
+    let n = names(workspace, &parent, &selected)?;
     let mut present = [false; 3];
     for (index, name) in [&n.intent, &n.sentinel, &n.cache].iter().enumerate() {
         present[index] = match parent.symlink_metadata(name) {
@@ -278,7 +306,7 @@ mod tests {
         assert!(resolve_fresh_operator_layout(&workspace).is_err());
         std::fs::remove_dir(workspace.join(".service-lasso-operators")).unwrap();
         let parent_dir = io::root(parent.as_path()).unwrap();
-        let n = names(&workspace, &parent_dir).unwrap();
+        let n = names(&workspace, &parent_dir, "workspace").unwrap();
         let extra = parent.as_path().join(&n.intent).join("unexpected");
         std::fs::write(&extra, b"retained").unwrap();
         assert!(resolve_fresh_operator_layout(&workspace).is_err());
@@ -524,6 +552,43 @@ mod tests {
         assert_eq!(std::fs::read(cache.join("keep")).unwrap(), b"historical");
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn windows_aliases_resolve_one_physical_cache() {
+        use std::os::windows::ffi::{OsStrExt, OsStringExt};
+        use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
+        let temp = tempfile::tempdir().unwrap();
+        let parent = temp.path().join("private");
+        io::create_private(&parent).unwrap();
+        let workspace = parent.join("longworkspacenameforcache");
+        initialize_fresh_operator_layout(&workspace).unwrap();
+        let expected = resolve_fresh_operator_layout(&workspace).unwrap().unwrap();
+        let expected = io::root(&expected).unwrap();
+        let uppercase = PathBuf::from(workspace.to_str().unwrap().to_ascii_uppercase());
+        let result = resolve_fresh_operator_layout(&uppercase).unwrap().unwrap();
+        assert!(io::same(
+            &expected.dir_metadata().unwrap(),
+            &io::root(&result).unwrap().dir_metadata().unwrap()
+        ));
+        let wide: Vec<u16> = workspace.as_os_str().encode_wide().chain(Some(0)).collect();
+        let mut output = vec![0u16; 32768];
+        let len =
+            unsafe { GetShortPathNameW(wide.as_ptr(), output.as_mut_ptr(), output.len() as u32) }
+                as usize;
+        assert!(len > 0 && len < output.len());
+        let short = PathBuf::from(std::ffi::OsString::from_wide(&output[..len]));
+        let result = resolve_fresh_operator_layout(&short).unwrap().unwrap();
+        assert!(io::same(
+            &expected.dir_metadata().unwrap(),
+            &io::root(&result).unwrap().dir_metadata().unwrap()
+        ));
+        if short.to_string_lossy().contains('~') {
+            println!("short-name alias exercised");
+        } else {
+            println!("short-name unavailable on this volume");
+        }
+    }
+
     #[test]
     fn discovery_errors_and_orphan_cache_refuse() {
         let temp = tempfile::tempdir().unwrap();
@@ -535,7 +600,7 @@ mod tests {
         assert!(resolve_fresh_operator_layout(&invalid_parent.join("workspace")).is_err());
         initialize_fresh_operator_layout(&workspace).unwrap();
         let held = io::root(&parent).unwrap();
-        let n = names(&workspace, &held).unwrap();
+        let n = names(&workspace, &held, "workspace").unwrap();
         let cache = parent.join(&n.cache);
         std::fs::write(cache.join("keep"), b"retained").unwrap();
         std::fs::remove_dir_all(parent.join(&n.intent)).unwrap();
