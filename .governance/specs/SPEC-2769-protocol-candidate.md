@@ -195,3 +195,14 @@ claim loss and recovery sentinel interactions must fail closed; no unreviewed
 marker parsing or optimistic absence check is acceptable. This paragraph is a
 proposal for review, not a completed universal-entry audit or authorization to
 change state APIs.
+
+Independent source review identified a compatibility counterexample to the
+marker-only fence: already-released binaries using direct `Workspace` acquisition
+cannot be retrofitted to inspect a v2 marker. Once the old gateway releases the
+native lease, such an opener may acquire it and recover or mutate without the
+new check. The retained command lock has not been shown to fence every such
+entry. Therefore the marker-only candidate does not prove universal exclusion;
+require an independently enforced storage/OS or reader-version compatibility
+fence with actual pinned historical direct-writer controls, or refuse this
+coexistence and continuation. Do not claim that updating current state APIs
+solves historical binaries. This counterexample blocks product implementation.
