@@ -152,19 +152,21 @@ def shape(root, phase):
         (state / "accepted.json").write_bytes(json.dumps(after, separators=(",", ":")).encode())
 
 
-def run(reader, scratch):
+def run(reader, scratch, *, snapshotter=None, invoker=None):
+    snapshotter = snapshot if snapshotter is None else snapshotter
+    invoker = invoke if invoker is None else invoker
     owned = Path(tempfile.mkdtemp(prefix="reader-floor-study-", dir=scratch))
     try:
         results = []
         for phase in PHASES:
             root = owned / phase
-            if invoke(reader, root, "create").returncode:
+            if invoker(reader, root, "create").returncode:
                 raise RuntimeError("fixture creation failed")
             seed(root)
             shape(root, phase)
-            before = snapshot(root)
-            result = invoke(reader, root, "inspect")
-            after = snapshot(root)
+            before = snapshotter(root)
+            result = invoker(reader, root, "inspect")
+            after = snapshotter(root)
             if phase == "ordinary":
                 if result.returncode != 0 or before != after:
                     raise RuntimeError("ordinary control failed")

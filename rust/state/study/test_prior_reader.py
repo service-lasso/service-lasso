@@ -24,6 +24,18 @@ class Study(unittest.TestCase):
                 self.assertEqual((state / "journal.json").exists(), phase in ("journal", "restaged", "published", "accepted"))
                 self.assertEqual(json.loads((state / "accepted.json").read_text()).get("minimumReaderVersion"), 3 if phase in ("accepted", "committed") else None)
 
+    @unittest.skipUnless(os.name == "posix", "Linux fixture guards")
+    def test_linux_requires_fresh_private_generated_root(self):
+        import linux_study
+        with tempfile.TemporaryDirectory() as temp:
+            parent = Path(temp); invalid = parent / "existing"; invalid.mkdir()
+            with self.assertRaises(ValueError): linux_study.validate_generated(invalid)
+            root = Path(tempfile.mkdtemp(prefix="reader-mount-", dir=parent))
+            linux_study.validate_generated(root)
+            (root / "existing").write_bytes(b"retained")
+            with self.assertRaises(ValueError): linux_study.validate_generated(root)
+            self.assertEqual((root / "existing").read_bytes(), b"retained")
+
     @unittest.skipUnless(os.name == "posix", "POSIX held namespace")
     def test_held_snapshot_detects_change_links_and_hardlinks(self):
         with tempfile.TemporaryDirectory() as temp:
