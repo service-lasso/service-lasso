@@ -383,7 +383,7 @@ struct ObjectBasic {
     pointer_count: u32,
     reserved: [u32; 10],
 }
-fn parent_delete_child(file: &File) -> io::Result<()> {
+fn parent_rights(file: &File) -> io::Result<(bool, bool)> {
     let mut value = std::mem::MaybeUninit::<ObjectBasic>::zeroed();
     let mut returned = 0;
     let status = unsafe {
@@ -404,10 +404,10 @@ fn parent_delete_child(file: &File) -> io::Result<()> {
         return Err(io::Error::other("object-information-size"));
     }
     let value = unsafe { value.assume_init() };
-    if value.granted_access & DELETE_CHILD == 0 {
-        return Err(io::Error::other("parent-delete-child-not-granted"));
-    }
-    Ok(())
+    Ok((
+        value.granted_access & 0x2 != 0,
+        value.granted_access & DELETE_CHILD != 0,
+    ))
 }
 fn file_info(file: &File) -> io::Result<(u32, u32, u32)> {
     let mut data = std::mem::MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::uninit();
@@ -531,7 +531,15 @@ fn protected_inert_file_disposal() {
             println!("WP3_PHASE=child-identified");
             restrictive_child(owned.child.as_ref().unwrap())?;
             println!("WP3_PHASE=child-descriptor-verified");
-            parent_delete_child(owned.child.as_ref().unwrap())?;
+            let (add_file, delete_child) = parent_rights(owned.child.as_ref().unwrap())?;
+            println!(
+                "WP3_PARENT=add-{};delete-child-{}",
+                if add_file { "granted" } else { "absent" },
+                if delete_child { "granted" } else { "absent" }
+            );
+            if !delete_child {
+                return Err(io::Error::other("parent-delete-child-not-granted"));
+            }
             println!("WP3_PHASE=parent-grant-verified");
             empty(&owned.path.join("sealed"))?;
             println!("WP3_PHASE=parent-held");
@@ -638,6 +646,87 @@ fn protected_inert_file_disposal() {
         Err(_) => {
             println!("WP3_FAILURE=panic");
             panic!("WP3_OBSERVATION_PANIC");
+        }
+    }
+}
+
+#[test]
+fn normal_root_inert_file_creation_control() {
+    assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
+    assert_eq!(
+        std::env::var("RUNNER_ENVIRONMENT").as_deref(),
+        Ok("github-hosted")
+    );
+    let temp = tempfile::tempdir().expect("WP3_NORMAL_TEMP_FAILED");
+    let mut owned = Owned {
+        path: temp.keep(),
+        root: None,
+        root_id: None,
+        child: None,
+        child_id: None,
+    };
+    let file_path = owned.path.join("item");
+    let mut file: Option<File> = None;
+    let observation = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+        || -> io::Result<&'static str> {
+            owned.root = Some(open_dir(
+                &owned.path,
+                FILE_GENERIC_READ | FILE_GENERIC_WRITE | DELETE | WRITE_DAC | DELETE_CHILD,
+            )?);
+            owned.root_id = Some(info(owned.root.as_ref().unwrap())?);
+            same(&owned.path, owned.root_id)?;
+            empty(&owned.path)?;
+            let (add, delete_child) = parent_rights(owned.root.as_ref().unwrap())?;
+            println!(
+                "WP3_NORMAL_PARENT=add-{};delete-child-{}",
+                if add { "granted" } else { "absent" },
+                if delete_child { "granted" } else { "absent" }
+            );
+            let descriptor = Descriptor::new("D:P(A;;GRGX;;;OW)")?;
+            same(&owned.path, owned.root_id)?;
+            match relative_file(
+                owned.root.as_ref().unwrap(),
+                "item",
+                Some(&descriptor),
+                FILE_CREATE,
+                FILE_GENERIC_READ | FILE_GENERIC_WRITE | DELETE,
+            ) {
+                Ok(created) => {
+                    file = Some(created);
+                    file_info(file.as_ref().unwrap())?;
+                    restrictive_child(file.as_ref().unwrap())?;
+                    file_same(&file_path, file.as_ref().unwrap())?;
+                    Ok("allowed")
+                }
+                Err(e) if e.raw_os_error() == Some(ACCESS_DENIED) => Ok("access-denied"),
+                Err(e) => Err(e),
+            }
+        },
+    ));
+    let cleanup = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> io::Result<()> {
+        if let Some(held) = file.as_ref() {
+            same(&owned.path, owned.root_id)?;
+            file_same(&file_path, held)?;
+            dispose(held)?;
+            drop(file.take());
+        }
+        absent(&file_path)?;
+        owned.cleanup()
+    }));
+    if !matches!(cleanup, Ok(Ok(()))) {
+        println!("WP3_NORMAL_CLEANUP=uncertain");
+        panic!("WP3_NORMAL_CLEANUP_FAILED");
+    }
+    println!("WP3_NORMAL_CLEANUP=verified");
+    match observation {
+        Ok(Ok(value)) => println!("WP3_NORMAL_CREATE={value}"),
+        Ok(Err(e)) => {
+            println!("WP3_NORMAL_FAILURE={}", category(&e));
+            panic!("WP3_NORMAL_OBSERVATION_FAILED");
+        }
+        Err(_) => {
+            println!("WP3_NORMAL_FAILURE=panic");
+            panic!("WP3_NORMAL_OBSERVATION_PANIC");
         }
     }
 }

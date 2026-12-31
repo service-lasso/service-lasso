@@ -58,10 +58,30 @@ jobs:
           $deleteMatches = [regex]::Matches($text, 'WP3_DELETE_OPEN=(allowed|access-denied|sharing-violation)')
           $passed = $code -eq 0 -and $ordered -and $cleanupVerified -and $deleteMatches.Count -eq 1 -and ([regex]::Matches($text, 'WP3_RESULT=passed').Count -eq 1)
           $failure = [regex]::Match($text, 'WP3_FAILURE=(access-denied|sharing-violation|other|access-allowed|panic)')
-          $receipt = [ordered]@{schema='service-lasso.wp3.v1'; source=$(if ($sourceOk) { $source } else { 'invalid' }); run=$(if ($runOk) { $env:GITHUB_RUN_ID } else { 'invalid' }); attempt=$(if ($runOk) { $env:GITHUB_RUN_ATTEMPT } else { 'invalid' }); host='${{ matrix.os }}'; outcome=$(if ($passed) { 'passed' } else { 'failed' }); observationPhase=$observationPhase; cleanupPhase=$cleanupPhase; deleteOpen=$(if ($deleteMatches.Count -eq 1) { $deleteMatches[0].Groups[1].Value } else { 'not-established' }); failure=$(if ($passed) { 'none' } elseif ($failure.Success) { $failure.Groups[1].Value } else { 'unclassified' }); cleanup=$(if ($text -match 'WP3_CLEANUP=uncertain') { 'uncertain' } elseif ($cleanupVerified) { 'verified' } else { 'not-established' }); imageLaunch=$false; productAuthority=$false}
+          $parentMatch = [regex]::Match($text, 'WP3_PARENT=add-(granted|absent);delete-child-(granted|absent)')
+          $parentAdd = if ($parentMatch.Success) { $parentMatch.Groups[1].Value } else { 'not-established' }
+          $parentDelete = if ($parentMatch.Success) { $parentMatch.Groups[2].Value } else { 'not-established' }
+          $normalOutcome = 'not-run'
+          $normalCleanup = 'not-established'
+          $normalAdd = 'not-established'
+          $normalDelete = 'not-established'
+          if ($sourceOk -and $runOk -and $cleanupVerified) {
+            $normalLog = Join-Path $env:RUNNER_TEMP 'wp3-normal-private.log'
+            cargo test --locked --manifest-path rust/state/Cargo.toml --test windows_inert_file -- --exact normal_root_inert_file_creation_control --nocapture *> $normalLog
+            $normalCode = $LASTEXITCODE
+            $normalText = if (Test-Path $normalLog) { Get-Content -Raw $normalLog } else { '' }
+            if ($null -eq $normalText) { $normalText = '' }
+            $normalCreation = [regex]::Matches($normalText, 'WP3_NORMAL_CREATE=(allowed|access-denied)')
+            $normalParent = [regex]::Matches($normalText, 'WP3_NORMAL_PARENT=add-(granted|absent);delete-child-(granted|absent)')
+            if ($normalParent.Count -eq 1) { $normalAdd = $normalParent[0].Groups[1].Value; $normalDelete = $normalParent[0].Groups[2].Value }
+            $normalCleanup = if ($normalText -match 'WP3_NORMAL_CLEANUP=uncertain') { 'uncertain' } elseif ([regex]::Matches($normalText, 'WP3_NORMAL_CLEANUP=verified').Count -eq 1) { 'verified' } else { 'not-established' }
+            $normalOutcome = if ($normalCode -eq 0 -and $normalCleanup -eq 'verified' -and $normalCreation.Count -eq 1 -and $normalParent.Count -eq 1) { $normalCreation[0].Groups[1].Value } else { 'failed' }
+          }
+          $passed = $passed -and ($normalOutcome -in @('allowed','access-denied'))
+          $receipt = [ordered]@{schema='service-lasso.wp3.v1'; source=$(if ($sourceOk) { $source } else { 'invalid' }); run=$(if ($runOk) { $env:GITHUB_RUN_ID } else { 'invalid' }); attempt=$(if ($runOk) { $env:GITHUB_RUN_ATTEMPT } else { 'invalid' }); host='${{ matrix.os }}'; outcome=$(if ($passed) { 'passed' } else { 'failed' }); observationPhase=$observationPhase; cleanupPhase=$cleanupPhase; deleteOpen=$(if ($deleteMatches.Count -eq 1) { $deleteMatches[0].Groups[1].Value } else { 'not-established' }); failure=$(if ($passed) { 'none' } elseif ($failure.Success) { $failure.Groups[1].Value } else { 'unclassified' }); parentAdd=$parentAdd; parentDeleteChild=$parentDelete; normalCreate=$normalOutcome; normalParentAdd=$normalAdd; normalParentDeleteChild=$normalDelete; normalCleanup=$normalCleanup; cleanup=$(if ($text -match 'WP3_CLEANUP=uncertain') { 'uncertain' } elseif ($cleanupVerified) { 'verified' } else { 'not-established' }); imageLaunch=$false; productAuthority=$false}
           $receipt | ConvertTo-Json -Compress | Set-Content -Encoding utf8 (Join-Path $env:RUNNER_TEMP 'wp3-receipt.json')
           $receipt | ConvertTo-Json -Compress
-          if (-not $passed) { exit 1 }
+          if (-not $passed -or $normalOutcome -notin @('allowed','access-denied')) { exit 1 }
       - name: Preserve closed receipt
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
