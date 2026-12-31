@@ -3,13 +3,14 @@ from copy import deepcopy
 import unittest
 
 from windows_journey_receipt import REMAINING, validate
+import installed_windows_candidate as candidate
 
 
 class Receipt(unittest.TestCase):
     def setUp(self):
         self.target, self.source, self.run, self.attempt = "win32-x64", "a" * 40, "123", "1"
         self.revisions = dict(core="b" * 40, cli="c" * 40, tui="d" * 40,
-                              **{"before-core": "e" * 40, "before-cli": "f" * 40})
+                              **{"before-core": "e" * 40, "before-cli": "f" * 40, "tui-builder": candidate.BUILDER})
         self.pins = dict(current=dict(core=dict(sha256="1" * 64, revision="b" * 40), cli=dict(sha256="2" * 64, binarySha256="3" * 64),
                                       tui=dict(sha256="4" * 64)),
                          prior=dict(core=dict(sha256="5" * 64), cli=dict(sha256="6" * 64)))
@@ -23,7 +24,7 @@ class Receipt(unittest.TestCase):
         self.row = dict(qualified=False, scope="windows-development-package-preflight",
                         host=dict(target=self.target, processMachine=0, nativeMachine=0x8664,
                                   rustHost="x86_64-pc-windows-msvc"), sources=self.revisions,
-                        testSourceRevision=self.source, runId=self.run, runAttempt=self.attempt,
+                        testSourceRevision=self.source, runId=self.run, runAttempt=self.attempt, producer=candidate.PRODUCER.copy(),
                         hashes=self.hashes, coldInstalls=2, keyboardReload=dict(qualified=False,
                         scope="win32-x64-installed-keyboard-reload", baseline=runs[0].copy(), runs=runs, coreArchive="1" * 64,
                         tuiArchive="4" * 64, fixture="7" * 64, cli=cli,
@@ -49,7 +50,8 @@ class Receipt(unittest.TestCase):
     def test_producer_and_verifier_share_explicit_missing_cases(self):
         self.assertEqual(REMAINING, ["remaining-cli-rest-mcp-tui-cases", "prior-current-prior-installed",
                                     "tui-disconnect-reconnect", "signed-channel-operator-continuity",
-                                    "remaining-interruption-rollback-matrix", "four-host-single-candidate"])
+                                    "remaining-interruption-rollback-matrix", "four-host-single-candidate",
+                                    "current-source-tui-packaging-384-387", "terminal-parity-388"])
         self.assertEqual(self.row["remaining"], REMAINING)
 
     def test_closed_result(self):
@@ -57,6 +59,9 @@ class Receipt(unittest.TestCase):
 
     def test_missing_mixed_and_spoofed_results_refused(self):
         changes = [lambda r: r.pop("keyboardReload"), lambda r: r.update(qualified=0),
+                   lambda r: r["producer"].update(revision="0" * 40),
+                   lambda r: r["producer"].update(scriptSha256="0" * 64),
+                   lambda r: r["producer"].update(tuiTree="0" * 40),
                    lambda r: r["host"].update(nativeMachine=0xAA64),
                    lambda r: r["hashes"]["current"].update(core="5" * 64),
                    lambda r: r["keyboardReload"]["runs"][0].update(nativeKeyboard=1),

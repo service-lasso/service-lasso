@@ -5,9 +5,11 @@ import json
 from pathlib import Path
 
 import installed_windows_inputs as inputs
+import installed_windows_candidate as candidate
 
 REMAINING = ["remaining-cli-rest-mcp-tui-cases", "prior-current-prior-installed", "tui-disconnect-reconnect",
-             "signed-channel-operator-continuity", "remaining-interruption-rollback-matrix", "four-host-single-candidate"]
+             "signed-channel-operator-continuity", "remaining-interruption-rollback-matrix", "four-host-single-candidate",
+             "current-source-tui-packaging-384-387", "terminal-parity-388"]
 
 
 def require(value, reason):
@@ -69,10 +71,10 @@ def identity(pins, output, target, revisions):
 
 def validate(row, pins, target, source, run_id, attempt, revisions, identity):
     require(type(row) is dict and set(row) == {"qualified", "scope", "host", "sources", "testSourceRevision",
-            "runId", "runAttempt", "hashes", "coldInstalls", "keyboardReload", "signedUpdate", "interruptedUpdate", "remaining"}, "receipt fields")
+            "runId", "runAttempt", "hashes", "coldInstalls", "keyboardReload", "signedUpdate", "interruptedUpdate", "remaining", "producer"}, "receipt fields")
     require(row["qualified"] is False and row["scope"] == "windows-development-package-preflight"
             and row["testSourceRevision"] == source and row["runId"] == run_id and row["runAttempt"] == attempt
-            and row["sources"] == revisions, "receipt identity")
+            and row["sources"] == revisions and same(row["producer"], candidate.PRODUCER), "receipt identity")
     machine, triple = {"win32-x64": (0x8664, "x86_64-pc-windows-msvc"),
                        "win32-arm64": (0xAA64, "aarch64-pc-windows-msvc")}[target]
     require(same(row["host"], dict(target=target, processMachine=0, nativeMachine=machine, rustHost=triple)), "native host")
@@ -176,7 +178,8 @@ def controls(row, pins, output, target, source, run_id, attempt, revisions):
                lambda x: x["interruptedUpdate"].update(priorJobEmpty=False),
                lambda x: x["interruptedUpdate"].update(candidate="0" * 64),
                lambda x: x["interruptedUpdate"].update(testSource="0" * 40),
-               lambda x: x.update(coldInstalls=True), lambda x: x["remaining"].clear()]
+               lambda x: x.update(coldInstalls=True), lambda x: x["producer"].update(scriptSha256="0" * 64),
+               lambda x: x["producer"].update(tuiTree="0" * 40), lambda x: x["remaining"].clear()]
     for change in changes:
         altered = deepcopy(row)
         change(altered)

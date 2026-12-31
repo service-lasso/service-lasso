@@ -12,15 +12,14 @@ import tempfile
 
 RECIPE = Path(__file__).resolve().parents[1]
 recipe = runpy.run_path(str(RECIPE / "scripts/installed-hosts.py"))
-# Bind this isolated native candidate to integrated Core and the reviewed TUI.
-# The historical routing matrix retains its own independent revisions.
-recipe["REVISIONS"]["core"] = "0b8449f58bdf9dee7f0f33dd418b26f32de15083"
-recipe["REVISIONS"]["tui"] = "ff760e77d644e23588613a66f2d2ccf707b10d3b"
 sys.path.insert(0, str(RECIPE / "rust/acceptance"))
+import installed_windows_candidate as candidate
+candidate.apply(recipe)
 import installed_windows_inputs as inputs
 import windows_reload_controller
 import windows_signed_update
 import windows_interrupted_update
+import windows_tui_builder
 from windows_journey_receipt import REMAINING
 
 
@@ -38,7 +37,7 @@ def run(sources, output, host):
     recipe_unchanged()
     native = json.loads(subprocess.check_output([sys.executable, "-B", RECIPE / "scripts/installed-windows-host.py", host], text=True))
     require(native["target"] == host, "host identity")
-    expected = {**recipe["REVISIONS"], **recipe["PREVIOUS"]}
+    expected = {**recipe["REVISIONS"], **recipe["PREVIOUS"], "tui-builder": candidate.BUILDER}
     def sources_unchanged():
         for name, revision in expected.items():
             path = sources / name
@@ -61,7 +60,13 @@ def run(sources, output, host):
                 diagnostic["capturedOutputSha256"] = hashlib.sha256(raw).hexdigest()
             (output / "package-diagnostic.json").write_text(json.dumps(diagnostic), encoding="utf-8")
             raise
-    current = phase("build-current", lambda: recipe["packages"](sources, output, host))
+    def packages():
+        core = recipe["build"](sources, output, "core", host)
+        cli = recipe["build"](sources, output, "cli", host)
+        tui = windows_tui_builder.build(sources / "tui-builder", sources / "tui", output / "tui",
+                                        output / "tui-build", host)
+        return dict(core=core, cli=cli, tui=tui)
+    current = phase("build-current", packages)
     previous = phase("build-prior", lambda: {role: recipe["build"](sources, output, "before-" + role, host)
                                                for role in ("core", "cli")})
     pins_raw = json.dumps(dict(current=current, prior=previous), sort_keys=True).encode()
@@ -94,6 +99,7 @@ def run(sources, output, host):
         raise
     shutil.rmtree(home)
     return dict(qualified=False, scope="windows-development-package-preflight", host=native, sources=expected,
+                producer=candidate.PRODUCER.copy(),
                 testSourceRevision=source_revision, runId=run_id, runAttempt=attempt,
                 keyboardReload=keyboard, signedUpdate=signed, interruptedUpdate=interrupted,
                 hashes={"current": {k: v["sha256"] for k, v in current.items()},

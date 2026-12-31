@@ -7,10 +7,9 @@ import sys
 
 RECIPE = Path(__file__).resolve().parents[1]
 recipe = runpy.run_path(str(RECIPE / "scripts/installed-hosts.py"))
-# #2563's integrated develop candidate; the independent routing matrix retains
-# its own historical pin and is not altered by this Windows-specific driver.
-recipe["REVISIONS"]["core"] = "fe28a9213e00c75c9e323b9426e0a6c1e84f7e3c"
 sys.path.insert(0, str(RECIPE / "rust/acceptance"))
+import installed_windows_candidate as candidate
+candidate.apply(recipe)
 from windows_journey_receipt import controls
 
 
@@ -33,7 +32,7 @@ if __name__ == "__main__":
     receipt, output, target = Path(sys.argv[1]), Path(sys.argv[2]).resolve(strict=True), sys.argv[3]
     raw = receipt.read_bytes()
     row, pins = decode(receipt, 131072), decode(output / "pins.json", 65536)
-    revisions = {**recipe["REVISIONS"], **recipe["PREVIOUS"]}
+    revisions = {**recipe["REVISIONS"], **recipe["PREVIOUS"], "tui-builder": candidate.BUILDER}
     count = controls(row, pins, output, target, os.environ["TEST_SOURCE_SHA"], os.environ["GITHUB_RUN_ID"],
                      os.environ["GITHUB_RUN_ATTEMPT"], revisions)
     if receipt.read_bytes() != raw:
