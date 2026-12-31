@@ -35,3 +35,8 @@ owns that gateway route and must land before a complete proof. A provisional
 private integration of #2539 and #2480 reached the final row read after the
 restart unread count passed, then received 404 for the absent route. This is
 partial evidence, not a passing bundle qualification.
+A subsequent private, unmerged combination of #2539 at 30f4438c, #2480 at
+7a496556 and #2430 at d7905b79 with provisional bundle wiring passed the
+canonical generated fixture (two observations, reopen, nine refusals). This
+is integration evidence only: each dependency must still land, the formal
+candidate must be reviewed and checked, and #2675 requires its verified archive.
