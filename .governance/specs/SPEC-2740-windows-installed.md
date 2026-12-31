@@ -279,3 +279,19 @@ hypotheses, not verified product identities. Record the pre-cleanup observation
 separately from verified post-cleanup Job and held-member exits. Missing or
 uncertain observation must never grant success, exempt a helper, extend the
 original deadline, or authorize product work after uncertain cleanup.
+
+The ARM64 `dd03a1cbd8ce58b64670c9b498299ea4732da746` observation found one
+live Job member in a complete pre-cleanup snapshot whose process-image basename
+classified as `vctip`; its held process exited during verified Job cleanup. The
+basename does not establish binary identity or function. A separate, bounded
+native generated-compile experiment may observe the same toolchain's natural
+child lifetime, source-bound tool and image hashes, and held same-directory
+relationships where actually verifiable. It must use a fresh private generated
+fixture and its own owned Job, record root exit and complete natural Job/member
+exit or an explicit timeout and verified cleanup, and never count an abort as a
+natural exit. Match to the earlier build is unproved unless actual held images
+and directories are compared. The experiment does not extend the original
+30-second builder acceptance, exempt a helper, change global configuration or
+qualify the product. No process-local opt-out is assumed without a supported
+contract and separate evidence. All emitted fields are closed; no host paths,
+raw process names or command output are uploaded.
