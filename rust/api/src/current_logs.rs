@@ -13,6 +13,17 @@ pub fn endpoint(target: &str) -> Option<&str> {
     matches!(path, INFO | READ | SEARCH).then_some(path)
 }
 
+pub fn policy(q: &super::Query) -> super::Decision {
+    if q.method != "GET" || !matches!(q.target.as_str(), INFO | READ | SEARCH) {
+        q.reject(400, "invalid_request")
+    } else if q.role == super::Role::Admin || (q.role == super::Role::Observer && q.target == INFO)
+    {
+        q.response(200, json!({"currentLog":true}))
+    } else {
+        q.reject(403, "permission_denied")
+    }
+}
+
 pub struct Selection {
     pub service: String,
     pub path: &'static str,
@@ -227,6 +238,32 @@ mod tests {
             Some("/private"),
             json!({"enabled":false}),
         )
+    }
+    #[test]
+    fn policy_allows_only_admin_reads_and_observer_info() {
+        let mut q = crate::Query {
+            epoch: 1,
+            revision: 1,
+            request_id: "test".into(),
+            role: crate::Role::Admin,
+            method: "GET".into(),
+            target: READ.into(),
+            body: V::Null,
+            services: vec![],
+            audit: vec![],
+            digest: "test".into(),
+            binding: "test".into(),
+        };
+        assert_eq!(q.decide().unwrap().status, 200);
+        q.role = crate::Role::Observer;
+        assert_eq!(q.decide().unwrap().status, 403);
+        q.target = INFO.into();
+        assert_eq!(q.decide().unwrap().status, 200);
+        q.role = crate::Role::LogReader;
+        assert_eq!(q.decide().unwrap().status, 403);
+        q.role = crate::Role::Admin;
+        q.method = "POST".into();
+        assert_eq!(q.decide().unwrap().status, 400);
     }
     #[test]
     fn stream_cursor_and_private_source() {

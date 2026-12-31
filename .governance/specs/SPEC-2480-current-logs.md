@@ -21,7 +21,8 @@ continuity, unsupported hosts and full HTTP qualification separate.
 ### L2 gateway owner integration (#2480)
 Handle these exact GET endpoints inside the native owner, before any private
 capture is sent to the API worker. Require current admin or live admin-session
-authority before accessing a capture; anonymous and observer requests refuse.
+authority for reads/search; current observer authority may access info only.
+Anonymous requests refuse.
 Reject malformed selections and unsupported sources, return 404 for unknown
 services, and project the existing L1 bounded/redacted window. Do not infer
 archive continuity or return raw owner snapshots. Preserve truthful stdin

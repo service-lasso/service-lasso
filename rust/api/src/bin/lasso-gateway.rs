@@ -246,6 +246,7 @@ struct OwnerIdentity<'a> {
     operations: operations::Operations,
     scheduled: lasso_api::scheduled::Scheduled,
     doctor_auth: doctor_operations::Authorization,
+    observer: [u8; 32],
     binding: String,
     session: observability_source::Session,
     trust: lasso_api::trust::TrustState,
@@ -654,12 +655,48 @@ fn display(value: &V, fallback: &str) -> String {
     }
     text.to_owned()
 }
+fn current_log_http(rt: &mut Runtime, q: &Query, target: &str) -> (u16, V) {
+    let Some(mut selection) = lasso_api::current_logs::parse(target).filter(|s| s.path == q.target)
+    else {
+        return (400, json!({"error":"invalid_request"}));
+    };
+    if !rt.inventory.services.contains_key(&selection.service)
+        && !selection.service.starts_with('@')
+    {
+        let alias = format!("@{}", selection.service);
+        if rt.inventory.services.contains_key(&alias) {
+            selection.service = alias;
+        }
+    }
+    if !rt.inventory.services.contains_key(&selection.service) {
+        return (404, json!({"error":"unknown_service"}));
+    }
+    let window = if rt.running(&selection.service) {
+        match rt.private_output(&selection.service) {
+            Ok(snapshot) => snapshot.output,
+            Err(_) => return (503, json!({"error":"logs_unavailable"})),
+        }
+    } else {
+        None
+    };
+    let service_root = rt.inventory.root.join(&selection.service);
+    let stdin = json!({"available":false,"reason":"The runtime has not advertised a safe stdin channel for this service.","policy":"unavailable"});
+    selection.project(
+        window.as_ref(),
+        &service_root.to_string_lossy(),
+        rt.workspace_root().to_str(),
+        stdin,
+    )
+}
+
 fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Query> {
     let mut bytes = [0; 16];
     getrandom::fill(&mut bytes).map_err(|_| anyhow::anyhow!("entropy"))?;
     let request_id = format!("{:032x}", u128::from_be_bytes(bytes));
     let mut services = Vec::new();
-    if (call.method == "GET"
+    if lasso_api::current_logs::endpoint(&call.target).is_some() {
+        // Keep the private selector out of worker frames.
+    } else if (call.method == "GET"
         && matches!(
             call.target.split('?').next(),
             Some("/api/health" | "/api/operator/v2/health-check-samples")
@@ -1060,6 +1097,7 @@ fn actor(
         binding,
         session,
         doctor_auth,
+        observer,
         custody,
         guarded,
         native_published,
@@ -1507,6 +1545,12 @@ fn actor(
             let _ = call.reply.send((503, json!({"error":code})));
             continue;
         }
+        if let Some(path) = lasso_api::current_logs::endpoint(&call.target) {
+            q.target = path.to_owned();
+            q.services.clear();
+            q.audit.clear();
+            q.body = V::Null;
+        }
         let limit = engine.limit();
         let frame = serde_json::to_vec(&q)?;
         if frame.len() >= limit {
@@ -1552,6 +1596,35 @@ fn actor(
                         } else {
                             let _ = call.reply.send((403, json!({"error":"permission_denied"})));
                         }
+                        continue;
+                    }
+                    if lasso_api::current_logs::endpoint(&q.target).is_some() {
+                        let expected = lasso_api::current_logs::policy(&q);
+                        let reply = if call.stdio {
+                            (403, json!({"error":"permission_denied"}))
+                        } else if d.effect.is_some()
+                            || d.status != expected.status
+                            || d.result != expected.result
+                        {
+                            (503, json!({"error":"policy_unavailable"}))
+                        } else if expected.status != 200 {
+                            (expected.status, expected.result)
+                        } else {
+                            let mut project = || current_log_http(&mut rt, &q, &call.target);
+                            let projected = if q.role == Role::Admin {
+                                doctor_auth.with_admin(&call.actor, project)
+                            } else if bool::from(observer.ct_eq(&call.actor)) {
+                                Some(project())
+                            } else {
+                                doctor_auth
+                                    .sessions
+                                    .with_role(&call.actor, Role::Observer, project)
+                            };
+                            projected.unwrap_or_else(|| {
+                                (401, json!({"error":"authentication_required"}))
+                            })
+                        };
+                        let _ = call.reply.send(reply);
                         continue;
                     }
                     let mut shutdown_requested = false;
@@ -2315,6 +2388,7 @@ async fn main() -> Result<()> {
                 operations,
                 scheduled,
                 doctor_auth,
+                observer,
                 trust,
             },
         )

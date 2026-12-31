@@ -40,9 +40,12 @@ impl Sessions {
         entries.get(digest).map(|(role, _)| *role)
     }
     pub fn with_admin<T>(&self, digest: &[u8; 32], f: impl FnOnce() -> T) -> Option<T> {
+        self.with_role(digest, Role::Admin, f)
+    }
+    pub fn with_role<T>(&self, digest: &[u8; 32], role: Role, f: impl FnOnce() -> T) -> Option<T> {
         let mut entries = self.entries.lock().ok()?;
         entries.retain(|_, (_, until)| *until > Instant::now());
-        if entries.get(digest).map(|(role, _)| *role) != Some(Role::Admin) {
+        if entries.get(digest).map(|(role, _)| *role) != Some(role) {
             return None;
         }
         Some(f())

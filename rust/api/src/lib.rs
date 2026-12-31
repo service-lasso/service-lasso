@@ -154,6 +154,9 @@ impl Query {
         if self.role == Role::Anonymous {
             return Ok(self.reject(401, "authentication_required"));
         }
+        if current_logs::endpoint(&self.target).is_some() {
+            return Ok(current_logs::policy(self));
+        }
         if let Some(decision) = trust::decide(self) {
             return Ok(decision);
         }
