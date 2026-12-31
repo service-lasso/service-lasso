@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 
 import installed_windows_candidate as candidate
+import windows_signed_cargo_identity
 
 REMAINING = ["installed-launcher-recovery-2769", "tui-disconnect-reconnect", "current-source-tui-packaging-384-387",
              "terminal-parity-388", "ordinary-clean-restart", "supervised-gateway-positive", "remaining-installed-matrix"]
@@ -150,15 +151,17 @@ def allow_after_signed_failure(diagnostic):
         return False
     primary, layout = diagnostic["primary"], diagnostic["layout"]
     relation = {"unset", "matches", "different", "relative", "unavailable"}
-    valid_layout = (type(layout) is dict and set(layout) == {"inheritedTarget", "inheritedBuild", "targetEnv", "buildEnv", "reportedParent", "physicalParent", "physicalShape", "cargoParent"}
+    valid_layout = (type(layout) is dict and set(layout) == {"inheritedTarget", "inheritedBuild", "targetEnv", "buildEnv", "reportedParent", "physicalParent", "physicalShape", "testName", "cargoParent"}
                     and all(type(layout[key]) is str for key in layout if key != "physicalShape")
                     and type(layout["physicalShape"]) is list and len(layout["physicalShape"]) <= 8
-                    and all(value in {"debug", "release", "deps", "build", "target", "incremental", ".fingerprint", "native-triple", "hex", "named-hex", "other", "overflow"} for value in layout["physicalShape"] if type(value) is str)
+                    and all(value in {"debug", "release", "deps", "build", "target", "incremental", ".fingerprint", "lasso-api", "test", "tests", "bin", "artifacts", "out", "windows_update", "lasso_api",
+                        "native-triple", "hex", "named-hex", "other", "overflow"} for value in layout["physicalShape"] if type(value) is str)
                     and all(type(value) is str for value in layout["physicalShape"])
                     and all(layout[key] in relation for key in ("inheritedTarget", "inheritedBuild", "targetEnv", "buildEnv"))
                     and layout["targetEnv"] == "matches" and layout["buildEnv"] == "matches"
                     and layout["reportedParent"] in {"expected-deps", "separate-build-layout", "other"}
-                    and layout["physicalParent"] in {"target-debug-deps", "target-debug", "target-native-debug-deps", "target-native-debug", "target-other", "outside-target", "unavailable"}
+                    and layout["testName"] in {"exact-test-name", "hashed-test-name", "other"}
+                    and layout["physicalParent"] in {"target-debug-deps", "target-debug", "target-native-debug-deps", "target-native-debug", "target-native-release-deps", "target-other", "outside-target", "unavailable"}
                     and layout["cargoParent"] in {"same", "different", "unavailable"})
     observation = diagnostic["observation"]
     valid_observation = (type(observation) is dict and set(observation) == {"exit", "events", "panic", "result"}
@@ -177,15 +180,28 @@ def allow_after_signed_failure(diagnostic):
         expected_parent = {"signed cargo parent unavailable": "unavailable", "signed expected directory unavailable": "unavailable",
                            "signed cargo directory divergence": "different", "signed cargo image unavailable": "same",
                            "signed target directory unavailable": "unavailable", "signed cargo parent outside target": "unavailable"}
-        return (type(primary["reason"]) is str and primary["reason"] in expected_parent
-                and layout["cargoParent"] == expected_parent[primary["reason"]]
-                and diagnostic["cleanup"] == ["no-job-created"]
+        if type(primary["reason"]) is not str:
+            return False
+        if primary["reason"] in {"signed initial-custody refused", "signed cargo-location refused",
+                                 "signed metadata refused", "signed target-identity refused",
+                                 "signed fixture-build refused", "signed test-build refused",
+                                 "signed artifact-selection refused"}:
+            return (layout["cargoParent"] == "unavailable" and len(diagnostic["cleanup"]) == 2
+                    and diagnostic["cleanup"][0] in {"no-prior-build-jobs", "prior-build-jobs-empty"}
+                    and diagnostic["cleanup"][1] in {"no-job-created", "verified-job-empty", "forced-job-cleanup"}
+                    and observation == dict(exit="unavailable", events=[], panic="other-or-none", result="other"))
+        if primary["reason"] in {"signed preparation refused", "signed layout observation only"}:
+            expected = layout["cargoParent"] in {"same", "different", "unavailable"}
+        else:
+            expected = primary["reason"] in expected_parent and layout["cargoParent"] == expected_parent[primary["reason"]]
+        return (type(primary["reason"]) is str and expected
+                and diagnostic["cleanup"] in (["no-job-created"], ["verified-build-jobs-empty-no-test"])
                 and observation == dict(exit="unavailable", events=[], panic="other-or-none", result="other"))
     return (primary["stage"] == "test-execution" and primary["reason"] in {
                 "signed native test", "signed update stage order", "changed signed image", "changed signed fixture",
-                "signed cargo identity unavailable post", "signed cargo identity changed", "test-timeout", "other"}
-            and layout["cargoParent"] == "same" and layout["physicalParent"] == "target-debug-deps"
-            and layout["physicalShape"] == ["debug", "deps"]
+                "signed cargo identity unavailable post", "signed cargo identity changed", "signed compile witness unavailable",
+                "job images not observed", "job images still live", "test-timeout", "other"}
+            and layout["cargoParent"] == "same" and windows_signed_cargo_identity.admitted_shape(layout) and layout["testName"] == "hashed-test-name"
             and diagnostic["cleanup"] in (["forced-job-cleanup"], ["verified-job-empty"]))
 
 

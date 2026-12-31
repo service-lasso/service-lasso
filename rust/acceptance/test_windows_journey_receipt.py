@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from windows_journey_receipt import REMAINING, validate, signed_identity
 import installed_windows_candidate as candidate
+import windows_signed_result
 
 
 class Receipt(unittest.TestCase):
@@ -39,7 +40,7 @@ class Receipt(unittest.TestCase):
                         signedUpdate=dict(qualified=False, scope="win32-x64-packaged-gateway-signed-update",
                         source="b" * 40, coreArchive="1" * 64, **self.signed_files, fixture="7" * 64,
                         cargoLayout=dict(inheritedTarget="different", inheritedBuild="unset", targetEnv="matches", buildEnv="matches",
-                                         reportedParent="expected-deps", physicalParent="target-debug-deps", physicalShape=["debug", "deps"], cargoParent="same"), stages=["ready", "available", "activated", "available", "rolled_back", "available",
+                                         reportedParent="expected-deps", physicalParent="target-debug-deps", physicalShape=["debug", "deps"], testName="hashed-test-name", cargoParent="same"), stages=["ready", "available", "activated", "available", "rolled_back", "available",
                                 "activated", "recovered", "recovered", "rolled_back"],
                         remaining=["signed-channel-operator-continuity", "interrupted-upgrade", "worker-handle-custody"]),
                         interruptedUpdate=dict(qualified=False, scope="win32-x64-packaged-gateway-interrupted-trial",
@@ -94,6 +95,49 @@ class Receipt(unittest.TestCase):
                 test.write_bytes(b"generated test fixture")
                 recovery.unlink()
                 with self.assertRaisesRegex(ValueError, "^signed recovery image unavailable$"):
+                    signed_identity(signed, root, self.target)
+
+    def test_release_result_requires_observed_images_and_compile_witness(self):
+        row = deepcopy(self.row)
+        layout = row["signedUpdate"]["cargoLayout"]
+        layout.update(physicalParent="target-native-release-deps", physicalShape=["native-triple", "release", "deps"])
+        staged = dict(test=Path("windows_update-abcdef0123456789.exe"), testSha256="9" * 64,
+                      fixtureSha256="1" * 64, recoverySha256="a" * 64)
+        result = windows_signed_result.completed(self.target, self.pins["current"]["core"], staged,
+                                                  "7" * 64, layout, windows_signed_result.STAGES)
+        row["signedUpdate"] = result
+        self.signed_files["testPath"] = result["testPath"]
+        files = {**self.signed_files, "signedFixture": "1" * 64}
+        bound = (*self.bound[:4], files, self.bound[5])
+        validate(row, self.pins, self.target, self.source, self.run, self.attempt, self.revisions, bound)
+        for field in result["releaseProof"]:
+            broken = deepcopy(row)
+            broken["signedUpdate"]["releaseProof"][field] = not result["releaseProof"][field]
+            with self.assertRaises(ValueError):
+                validate(broken, self.pins, self.target, self.source, self.run, self.attempt, self.revisions, bound)
+        broken = deepcopy(row); broken["signedUpdate"].pop("signedFixture")
+        with self.assertRaises(ValueError):
+            validate(broken, self.pins, self.target, self.source, self.run, self.attempt, self.revisions, bound)
+
+    def test_release_fixture_is_distinct_and_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); directory = root / "signed-fixture"; directory.mkdir()
+            test = directory / "windows_update-abcdef0123456789.exe"
+            recovery = directory / "update-recovery-worker.exe"
+            fixture = directory / "lasso-process-fixture.exe"
+            for path, data in ((test, b"test"), (recovery, b"recovery"), (fixture, b"release-fixture")):
+                path.write_bytes(data)
+            signed = dict(testPath="signed-fixture/" + test.name,
+                          testSha256=hashlib.sha256(test.read_bytes()).hexdigest(),
+                          recoveryFixture=hashlib.sha256(recovery.read_bytes()).hexdigest(),
+                          signedFixture=hashlib.sha256(fixture.read_bytes()).hexdigest())
+            with patch("windows_journey_receipt.inputs.native"):
+                self.assertEqual(signed_identity(signed, root, self.target), signed)
+                fixture.write_bytes(b"changed")
+                with self.assertRaises(ValueError):
+                    signed_identity(signed, root, self.target)
+                signed["testPath"] = "signed-fixture/../" + test.name
+                with self.assertRaises(ValueError):
                     signed_identity(signed, root, self.target)
 
     def test_missing_mixed_and_spoofed_results_refused(self):

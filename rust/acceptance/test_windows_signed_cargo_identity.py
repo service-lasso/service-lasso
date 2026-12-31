@@ -52,7 +52,7 @@ class CargoIdentity(unittest.TestCase):
 
     def test_layout_receipt_is_closed_and_path_free(self):
         layout = dict(inheritedTarget="different", inheritedBuild="unset", targetEnv="matches", buildEnv="matches",
-                                         reportedParent="expected-deps", physicalParent="target-debug-deps", physicalShape=["debug", "deps"], cargoParent="same")
+                                         reportedParent="expected-deps", physicalParent="target-debug-deps", physicalShape=["debug", "deps"], testName="hashed-test-name", cargoParent="same")
         row = receipt(layout, "win32-x64", "a" * 40, "123", "1", "b" * 64, "verified")
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "receipt.json"
@@ -76,6 +76,8 @@ class CargoIdentity(unittest.TestCase):
                                                   {"CARGO_TARGET_DIR": str(outside)}), "separate-build-layout")
             self.assertEqual(reported_parent_class(outside, expected, {}), "other")
             self.assertEqual(component_shape(("private-client-name", "debug", "deps")), ["other", "debug", "deps"])
+            self.assertEqual(component_shape(("debug", "build", "lasso-api", "abcd1234abcd1234", "out")),
+                             ["debug", "build", "lasso-api", "hex", "out"])
             self.assertEqual(component_shape(("private",) * 9), ["overflow"])
 
 

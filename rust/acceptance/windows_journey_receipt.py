@@ -7,6 +7,7 @@ from pathlib import Path
 
 import installed_windows_inputs as inputs
 import installed_windows_candidate as candidate
+import windows_signed_cargo_identity
 
 REMAINING = ["remaining-cli-rest-mcp-tui-cases", "prior-current-prior-installed", "tui-disconnect-reconnect",
              "signed-channel-operator-continuity", "remaining-interruption-rollback-matrix", "four-host-single-candidate",
@@ -109,25 +110,33 @@ def validate(row, pins, target, source, run_id, attempt, revisions, identity):
 
 
 def signed_result(signed, current, target, fixture_hash, signed_files):
-    require(type(signed) is dict and set(signed) == {"qualified", "scope", "source", "coreArchive", "testPath",
-            "testSha256", "fixture", "cargoLayout", "recoveryFixture", "stages", "remaining"}, "signed evidence fields")
+    fields = {"qualified", "scope", "source", "coreArchive", "testPath", "testSha256", "fixture",
+              "cargoLayout", "recoveryFixture", "stages", "remaining"}
+    require(type(signed) is dict and set(signed) in (fields, fields | {"signedFixture", "releaseProof"}), "signed evidence fields")
     require(signed["qualified"] is False and signed["scope"] == target + "-packaged-gateway-signed-update"
             and signed["source"] == current["core"]["revision"] and signed["coreArchive"] == current["core"]["sha256"]
             and signed["fixture"] == fixture_hash and signed["remaining"] == ["signed-channel-operator-continuity",
                 "interrupted-upgrade", "worker-handle-custody"], "signed evidence identity")
+    if "releaseProof" in signed:
+        require(same(signed["releaseProof"], dict(builderJobEmpty=True, buildJobsEmpty=True, compilerInvocation=True,
+                gatewayObserved=True, apiObserved=True, archiveBytesEqual=True, loadedImageSectionIdentity=False)),
+                "signed release proof")
     layout = signed["cargoLayout"]
-    require(type(layout) is dict and set(layout) == {"inheritedTarget", "inheritedBuild", "targetEnv", "buildEnv", "reportedParent", "physicalParent", "physicalShape", "cargoParent"}
+    require(type(layout) is dict and ("signedFixture" in signed) == (layout.get("physicalParent") == "target-native-release-deps"),
+            "signed fixture profile")
+    require(type(layout) is dict and set(layout) == {"inheritedTarget", "inheritedBuild", "targetEnv", "buildEnv", "reportedParent", "physicalParent", "physicalShape", "testName", "cargoParent"}
             and all(type(layout[key]) is str for key in layout if key != "physicalShape")
-            and layout["physicalShape"] == ["debug", "deps"]
+            and windows_signed_cargo_identity.admitted_shape(layout)
             and all(layout[key] in {"unset", "matches", "different", "relative", "unavailable"}
                     for key in ("inheritedTarget", "inheritedBuild", "targetEnv", "buildEnv"))
             and layout["targetEnv"] == "matches" and layout["buildEnv"] == "matches"
             and layout["reportedParent"] in {"expected-deps", "separate-build-layout", "other"}
-            and layout["physicalParent"] == "target-debug-deps" and layout["cargoParent"] == "same", "signed cargo layout")
+            and layout["testName"] == "hashed-test-name"
+            and layout["cargoParent"] == "same", "signed cargo layout")
     require(signed["stages"] == ["ready", "available", "activated", "available", "rolled_back", "available",
                                   "activated", "recovered", "recovered", "rolled_back"], "signed stages")
-    require(same({k: signed[k] for k in ("testPath", "testSha256", "recoveryFixture")}, signed_files),
-            "signed fixture identity")
+    file_fields = ("testPath", "testSha256", "recoveryFixture") + (("signedFixture",) if "signedFixture" in signed else ())
+    require(same({k: signed[k] for k in file_fields}, signed_files), "signed fixture identity")
 
 
 def interrupted_result(interrupted, current, target, source, worker, interrupted_files):
@@ -148,20 +157,26 @@ def interrupted_result(interrupted, current, target, source, worker, interrupted
 
 def signed_identity(signed, output, target):
     relative = signed["testPath"]
-    require(type(relative) is str and re.fullmatch(r"drivers/debug/deps/windows_update-[0-9a-f]{8,64}\.exe", relative),
+    release = "signedFixture" in signed
+    prefix = "signed-fixture" if release else "drivers/debug/deps"
+    require(type(relative) is str and re.fullmatch(re.escape(prefix) + r"/windows_update-[0-9a-f]{8,64}\.exe", relative),
             "signed test path")
     test = output.joinpath(*relative.split("/"))
     try:
-        same_directory = test.parent.samefile(output / "drivers/debug/deps")
+        same_directory = test.parent.samefile(output / prefix)
     except OSError as error:
         code = getattr(error, "winerror", None)
         category = ({2: "not-found", 3: "not-found", 5: "denied", 32: "sharing", 123: "invalid", 267: "not-directory"}
                     .get(code, "other"))
         raise ValueError("signed test directory " + category) from None
     require(same_directory and not test.is_symlink(), "signed test path")
-    for path, expected, unavailable in ((test, signed["testSha256"], "signed test image unavailable"),
-                           (output / "drivers/debug/update-recovery-worker.exe", signed["recoveryFixture"],
-                            "signed recovery image unavailable")):
+    recovery = output / ("signed-fixture/update-recovery-worker.exe" if release else "drivers/debug/update-recovery-worker.exe")
+    paths = [(test, signed["testSha256"], "signed test image unavailable"),
+             (recovery, signed["recoveryFixture"], "signed recovery image unavailable")]
+    if release:
+        paths.append((output / "signed-fixture/lasso-process-fixture.exe", signed["signedFixture"],
+                      "signed process fixture unavailable"))
+    for path, expected, unavailable in paths:
         try:
             with path.open("rb") as stream:
                 binary = stream.read(inputs.LIMIT + 1)
@@ -170,7 +185,8 @@ def signed_identity(signed, output, target):
         require(0 < len(binary) <= inputs.LIMIT and hashlib.sha256(binary).hexdigest() == expected,
                 "signed fixture identity")
         inputs.native(binary, target)
-    return {k: signed[k] for k in ("testPath", "testSha256", "recoveryFixture")}
+    fields = ("testPath", "testSha256", "recoveryFixture") + (("signedFixture",) if release else ())
+    return {k: signed[k] for k in fields}
 
 
 def interrupted_identity(interrupted, output, target):

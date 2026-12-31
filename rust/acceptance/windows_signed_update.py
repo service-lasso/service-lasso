@@ -1,7 +1,7 @@
-"""Run the pinned native Windows signed-update test using packaged Core images.
+"""Run the unmodified signed-update test against the verified packaged Core images.
 
-This is supplemental direct-gateway evidence, not the installed channel,
-operator-continuity or interrupted-upgrade qualification.
+This is supplemental direct-gateway evidence, not installed-channel or
+interrupted-upgrade qualification.
 """
 import hashlib
 import json
@@ -10,7 +10,10 @@ from pathlib import Path
 import subprocess
 
 import windows_signed_diagnostic
-from windows_signed_cargo_identity import BindingError, bind, receipt, write_receipt
+import windows_signed_release
+import windows_signed_result
+import windows_job_images
+from windows_signed_cargo_identity import BindingError, receipt, write_receipt
 from windows_owned_job import OwnedJob
 from windows_process_handles import Held
 
@@ -29,79 +32,49 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def bind_cargo_test(test, target, output, build_env):
+def run(home, output, sources, pin, host, inputs, core_handles):
     try:
-        return bind(test, target, build_env)
+        stack, prepared = windows_signed_release.prepare(output, sources, pin["core"], host, inputs, core_handles)
     except BindingError as error:
         (output / "signed-diagnostic.json").write_text(json.dumps(dict(
-            primary=dict(stage="build-binding", reason=str(error)), cleanup=["no-job-created"],
+            primary=dict(stage="build-binding", reason=str(error)), cleanup=error.cleanup,
             observation=windows_signed_diagnostic.project(b"", b"", None), layout=error.layout,
             fixtureDisposition="ephemeral-not-exported")), encoding="utf-8")
         raise ValueError(str(error)) from None
-
-
-def run(home, output, sources, pin, host, inputs):
-    core = sources / "core"
-    target = output / "drivers"
-    build_env = dict(os.environ, CARGO_TARGET_DIR=str(target), CARGO_BUILD_BUILD_DIR=str(target))
-    subprocess.run(["cargo", "build", "--locked", "--manifest-path",
-                    str(core / "rust/api/tests/windows_update/Cargo.toml"), "--target-dir", str(target)],
-                   cwd=core, env=build_env, check=True, timeout=1200)
-    built = subprocess.run(["cargo", "test", "--locked", "--manifest-path", str(core / "rust/api/Cargo.toml"),
-                            "--test", "windows_update", "--no-run", "--message-format=json", "--target-dir", str(target)],
-                           cwd=core, env=build_env, check=True, capture_output=True, timeout=1200)
-    candidates = []
-    for line in built.stdout.splitlines():
-        try:
-            message = json.loads(line)
-        except ValueError:
-            continue
-        target_info = message.get("target", {})
-        if (message.get("reason") == "compiler-artifact" and target_info.get("name") == "windows_update"
-                and "test" in target_info.get("kind", []) and message.get("executable")):
-            candidates.append(Path(message["executable"]))
-    require(len(candidates) == 1 and candidates[0].is_file(), "signed test binary")
-    test = candidates[0]
-    inputs.native(test.read_bytes(), host)
-    hashes = inputs.core(pin["core"], host)
-    archive = Path(pin["core"]["path"]).read_bytes()
-    require(hashlib.sha256(archive).hexdigest() == pin["core"]["sha256"], "signed Core archive")
-    held = inputs.files(archive)
-    names = ("lasso-api.exe", "lasso-gateway.exe", "lasso-process-custodian.exe")
-    for name in names:
-        destination = target / "debug" / name
-        destination.write_bytes(held[name][0])
-        require(digest(destination) == hashes[name], "signed staged image")
-    fixture = target / "debug/lasso-process-fixture.exe"
-    recovery = target / "debug/update-recovery-worker.exe"
-    for path in (fixture, recovery):
-        require(path.is_file(), "signed fixture missing")
-        inputs.native(path.read_bytes(), host)
-    cargo_stack, cargo_held, layout = bind_cargo_test(test, target, output, build_env)
     try:
-        inputs.native(test.read_bytes(), host)
-        fixture_sha, recovery_sha, test_sha = digest(fixture), digest(recovery), digest(test)
+        staged = windows_signed_release.stage(output, prepared, stack, host, inputs)
+        keyboard_fixture = output / "drivers/debug/lasso-process-fixture.exe"
+        keyboard_sha = digest(keyboard_fixture)
+        layout = prepared["layout"]
         cargo_receipt = receipt(layout, host, os.environ["TEST_SOURCE_SHA"], os.environ["GITHUB_RUN_ID"],
-                                os.environ["GITHUB_RUN_ATTEMPT"], test_sha, "not-observed")
+                                os.environ["GITHUB_RUN_ATTEMPT"], staged["testSha256"], "not-observed")
         write_receipt(output / "signed-build-layout.json", cargo_receipt)
     except BaseException:
-        cargo_stack.close()
+        stack.close()
+        (output / "signed-diagnostic.json").write_text(json.dumps(dict(
+            primary=dict(stage="build-binding", reason="signed preparation refused"),
+            cleanup=["verified-build-jobs-empty-no-test"],
+            observation=windows_signed_diagnostic.project(b"", b"", None), layout=prepared["layout"],
+            fixtureDisposition="ephemeral-not-exported")), encoding="utf-8")
         raise
     env = {k: os.environ[k] for k in ("SystemRoot", "WINDIR", "ComSpec", "PATHEXT") if k in os.environ}
     env.update(PATH="", HOME=str(home), USERPROFILE=str(home), TEMP=str(home), TMP=str(home))
     try:
-        job = OwnedJob([str(test), "--exact", TEST, "--nocapture"], cwd=home, env=env,
+        job = OwnedJob([str(staged["test"]), "--exact", TEST, "--nocapture"], cwd=home, env=env,
                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except BaseException:
-        cargo_stack.close()
+        stack.close()
         raise
     proc = job.process
     owner = None
+    observed = None
     primary = None
     job_empty = False
     observation = windows_signed_diagnostic.project(b"", b"", None)
     try:
-        owner = Held(proc.pid, test, test_sha)
+        owner = Held(proc.pid, staged["test"], staged["testSha256"])
+        observed = windows_job_images.Images(job, {name: (path, prepared["hashes"][name + ".exe"])
+                                                   for name, path in prepared["componentPaths"].items()})
         stdout, stderr = proc.communicate(timeout=240)
         observation = windows_signed_diagnostic.project(stdout, stderr, proc.returncode)
         require(windows_signed_diagnostic.succeeded(stdout, stderr, proc.returncode), "signed native test")
@@ -109,37 +82,46 @@ def run(home, output, sources, pin, host, inputs):
         for line in stderr.splitlines():
             marker = b"Windows signed update: "
             if line.startswith(marker):
-                value = json.loads(line[len(marker):])
-                stages.append(value["event"])
+                stages.append(json.loads(line[len(marker):])["event"])
         require(stages == STAGES, "signed update stage order")
         job.wait_empty([owner], 15)
+        observed.finish()
+        require(prepared["compilerWitness"], "signed compile witness unavailable")
+        observed.close(); observed = None
         job.close(); job = None; job_empty = True
-        for name in names:
-            require(digest(target / "debug" / name) == hashes[name], "changed signed image")
-        try:
-            for held_path in cargo_held:
-                held_path.verify()
-        except OSError:
-            raise ValueError("signed cargo identity unavailable post") from None
-        require(digest(fixture) == fixture_sha and digest(recovery) == recovery_sha and digest(test) == test_sha,
-                "changed signed fixture")
+        for held in prepared["handles"]:
+            held.verify()
+        hashes = inputs.core(pin["core"], host)
+        require(hashes == prepared["hashes"], "changed signed image")
+        for name, path in prepared["componentPaths"].items():
+            require(path.read_bytes() == prepared["archiveFiles"][name + ".exe"][0]
+                    and digest(path) == hashes[name + ".exe"], "changed signed image")
+        custodian = output / "core-build-current" / prepared["triple"] / "release/lasso-process-custodian.exe"
+        require(custodian.read_bytes() == prepared["archiveFiles"]["lasso-process-custodian.exe"][0]
+                and digest(custodian) == hashes["lasso-process-custodian.exe"], "changed signed image")
+        for name in ("test", "fixture", "recovery"):
+            expected = staged[{"test": "testSha256", "fixture": "fixtureSha256", "recovery": "recoverySha256"}[name]]
+            require(digest(staged[name]) == expected and digest(prepared[name]) == expected, "changed signed fixture")
+        require(digest(keyboard_fixture) == keyboard_sha, "changed signed fixture")
         cargo_receipt = receipt(layout, host, os.environ["TEST_SOURCE_SHA"], os.environ["GITHUB_RUN_ID"],
-                                os.environ["GITHUB_RUN_ATTEMPT"], test_sha, "verified")
+                                os.environ["GITHUB_RUN_ATTEMPT"], staged["testSha256"], "verified")
         write_receipt(output / "signed-build-layout.json", cargo_receipt)
-        return dict(qualified=False, scope=host + "-packaged-gateway-signed-update", source=pin["core"]["revision"],
-                    coreArchive=pin["core"]["sha256"],
-                    testPath="drivers/debug/deps/" + test.name, testSha256=test_sha, fixture=fixture_sha,
-                    cargoLayout=layout, recoveryFixture=recovery_sha, stages=stages,
-                    remaining=["signed-channel-operator-continuity", "interrupted-upgrade", "worker-handle-custody"])
+        return windows_signed_result.completed(host, pin["core"], staged, keyboard_sha, layout, stages)
     except BaseException as error:
         allowed = {"signed native test", "signed update stage order", "changed signed image", "changed signed fixture",
-                   "signed cargo identity unavailable post", "signed cargo identity changed"}
+                   "signed cargo identity changed", "signed compile witness unavailable", "job images not observed",
+                   "job images still live"}
         reason = (str(error) if isinstance(error, ValueError) and str(error) in allowed
                   else "test-timeout" if isinstance(error, subprocess.TimeoutExpired) else "other")
         primary = dict(stage="test-execution", reason=reason)
         raise
     finally:
         cleanup = ["verified-job-empty"] if primary is not None and job_empty else []
+        if observed is not None:
+            try:
+                observed.close()
+            except BaseException:
+                cleanup.append("image-observer-cleanup-failed")
         if job is not None:
             try:
                 job.abort([owner] if owner else [])
@@ -152,12 +134,12 @@ def run(home, output, sources, pin, host, inputs):
             except OSError:
                 cleanup.append("handle-close-failed")
         try:
-            cargo_stack.close()
+            stack.close()
         except OSError:
             cleanup.append("cargo-handle-close-failed")
         if primary is not None or cleanup:
-            diagnostic = dict(primary=primary, cleanup=cleanup, observation=observation, layout=layout,
-                              fixtureDisposition="ephemeral-not-exported")
-            (output / "signed-diagnostic.json").write_text(json.dumps(diagnostic), encoding="utf-8")
+            (output / "signed-diagnostic.json").write_text(json.dumps(dict(
+                primary=primary, cleanup=cleanup, observation=observation, layout=layout,
+                fixtureDisposition="ephemeral-not-exported")), encoding="utf-8")
         if primary is None and cleanup:
             raise ValueError("owned signed test cleanup failed")

@@ -74,7 +74,7 @@ class Partial(unittest.TestCase):
         signed = dict(primary=dict(stage="test-execution", reason="other"), cleanup=["forced-job-cleanup"],
                       observation=dict(exit="nonzero", events=[], panic="other-or-none", result="one-failure"),
                       layout=dict(inheritedTarget="different", inheritedBuild="unset", targetEnv="matches", buildEnv="matches",
-                                         reportedParent="expected-deps", physicalParent="target-debug-deps", physicalShape=["debug", "deps"], cargoParent="same"), fixtureDisposition="ephemeral-not-exported")
+                                         reportedParent="expected-deps", physicalParent="target-debug-deps", physicalShape=["debug", "deps"], testName="hashed-test-name", cargoParent="same"), fixtureDisposition="ephemeral-not-exported")
         self.assertTrue(progress.allow_after_signed_failure(signed))
         clean_failure = deepcopy(signed); clean_failure["cleanup"] = ["verified-job-empty"]
         self.assertTrue(progress.allow_after_signed_failure(clean_failure))
@@ -83,11 +83,18 @@ class Partial(unittest.TestCase):
         preflight = dict(primary=dict(stage="build-binding", reason="signed cargo directory divergence"),
                          cleanup=["no-job-created"], observation=dict(exit="unavailable", events=[],
                          panic="other-or-none", result="other"), layout=dict(inheritedTarget="different", inheritedBuild="unset", targetEnv="matches", buildEnv="matches",
-                                                             reportedParent="other", physicalParent="target-other", physicalShape=["other"], cargoParent="different"),
+                                                             reportedParent="other", physicalParent="target-other", physicalShape=["other"], testName="hashed-test-name", cargoParent="different"),
                          fixtureDisposition="ephemeral-not-exported")
         self.assertTrue(progress.allow_after_signed_failure(preflight))
         preflight["cleanup"] = []
         self.assertFalse(progress.allow_after_signed_failure(preflight))
+        build = deepcopy(preflight)
+        build["primary"]["reason"] = "signed test-build refused"
+        build["layout"]["cargoParent"] = "unavailable"
+        build["cleanup"] = ["prior-build-jobs-empty", "forced-job-cleanup"]
+        self.assertTrue(progress.allow_after_signed_failure(build))
+        build["cleanup"][1] = "unknown"
+        self.assertFalse(progress.allow_after_signed_failure(build))
         interrupted = dict(primary=dict(stage="reopen", reason="other"), cleanup=["owner-exit-nonzero"],
                            ownerExitCode=1, stderrClass="not-captured", fixtureDisposition="ephemeral-not-exported")
         self.assertTrue(progress.allow_after_interrupted_failure(interrupted))

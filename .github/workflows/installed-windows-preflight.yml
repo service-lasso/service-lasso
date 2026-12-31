@@ -48,6 +48,22 @@ on:
       - rust/acceptance/test_windows_reload_capture.py
       - rust/acceptance/test_windows_preview_summary.py
       - rust/acceptance/windows_signed_update.py
+      - rust/acceptance/windows_signed_release.py
+      - rust/acceptance/windows_signed_result.py
+      - rust/acceptance/windows_signed_observation.py
+      - rust/acceptance/windows_owned_build.py
+      - rust/acceptance/windows_core_builder.py
+      - rust/acceptance/windows_build_environment.py
+      - rust/acceptance/windows_cargo_messages.py
+      - rust/acceptance/windows_compiler_witness.py
+      - rust/acceptance/windows_job_images.py
+      - rust/acceptance/test_windows_signed_release.py
+      - rust/acceptance/test_windows_signed_observation.py
+      - rust/acceptance/test_windows_owned_build.py
+      - rust/acceptance/test_windows_core_builder.py
+      - rust/acceptance/test_windows_cargo_messages.py
+      - rust/acceptance/test_windows_compiler_witness.py
+      - rust/acceptance/test_windows_job_images.py
       - rust/acceptance/windows_signed_cargo_identity.py
       - rust/acceptance/test_windows_signed_cargo_identity.py
       - rust/acceptance/windows_interrupted_update.py
@@ -105,6 +121,22 @@ on:
       - rust/acceptance/test_windows_reload_capture.py
       - rust/acceptance/test_windows_preview_summary.py
       - rust/acceptance/windows_signed_update.py
+      - rust/acceptance/windows_signed_release.py
+      - rust/acceptance/windows_signed_result.py
+      - rust/acceptance/windows_signed_observation.py
+      - rust/acceptance/windows_owned_build.py
+      - rust/acceptance/windows_core_builder.py
+      - rust/acceptance/windows_build_environment.py
+      - rust/acceptance/windows_cargo_messages.py
+      - rust/acceptance/windows_compiler_witness.py
+      - rust/acceptance/windows_job_images.py
+      - rust/acceptance/test_windows_signed_release.py
+      - rust/acceptance/test_windows_signed_observation.py
+      - rust/acceptance/test_windows_owned_build.py
+      - rust/acceptance/test_windows_core_builder.py
+      - rust/acceptance/test_windows_cargo_messages.py
+      - rust/acceptance/test_windows_compiler_witness.py
+      - rust/acceptance/test_windows_job_images.py
       - rust/acceptance/windows_signed_cargo_identity.py
       - rust/acceptance/test_windows_signed_cargo_identity.py
       - rust/acceptance/windows_interrupted_update.py
@@ -156,6 +188,20 @@ jobs:
         run: python -B rust/acceptance/test_windows_reconnected.py
       - name: Exercise held Cargo test identities
         run: python -B rust/acceptance/test_windows_signed_cargo_identity.py
+      - name: Exercise owned Job image observation
+        run: python -B rust/acceptance/test_windows_job_images.py
+      - name: Exercise held Core producer outputs
+        run: python -B rust/acceptance/test_windows_core_builder.py
+      - name: Exercise owned Cargo build sequencing
+        run: python -B rust/acceptance/test_windows_owned_build.py
+      - name: Exercise Cargo artifact selection
+        run: python -B rust/acceptance/test_windows_cargo_messages.py
+      - name: Exercise signed observation privacy
+        run: python -B rust/acceptance/test_windows_signed_observation.py
+      - name: Exercise signed fixture staging
+        run: python -B rust/acceptance/test_windows_signed_release.py
+      - name: Exercise Cargo compiler witness
+        run: python -B rust/acceptance/test_windows_compiler_witness.py
       - name: Exercise closed signed-test diagnostics
         run: python -B rust/acceptance/test_windows_signed_diagnostic.py
       - name: Exercise closed package diagnostics
@@ -274,6 +320,7 @@ jobs:
             ${{ runner.temp }}/packages/keyboard-progress.json
             ${{ runner.temp }}/packages/signed-partial.json
             ${{ runner.temp }}/packages/signed-build-layout.json
+            ${{ runner.temp }}/packages/signed-release-observation.json
             ${{ runner.temp }}/packages/interrupted-partial.json
             ${{ runner.temp }}/packages/supervised-partial.json
           if-no-files-found: ignore
@@ -286,6 +333,7 @@ jobs:
             ${{ runner.temp }}/packages/keyboard-progress.json
             ${{ runner.temp }}/packages/signed-partial.json
             ${{ runner.temp }}/packages/signed-build-layout.json
+            ${{ runner.temp }}/packages/signed-release-observation.json
             ${{ runner.temp }}/packages/interrupted-partial.json
             ${{ runner.temp }}/packages/supervised-partial.json
           if-no-files-found: error

@@ -79,6 +79,22 @@ class HeldPath:
         self.close()
 
 
+def writer_identity(stream):
+    """Read the native identity of a newly created file without closing its writer."""
+    if os.name == "nt":
+        import ctypes
+        import msvcrt
+        borrowed = HeldPath.__new__(HeldPath)
+        borrowed.handle = msvcrt.get_osfhandle(stream.fileno())
+        borrowed.directory = False
+        borrowed.kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        return borrowed._identity()
+    info = os.fstat(stream.fileno())
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError("signed cargo path type")
+    return (info.st_dev, info.st_ino)
+
+
 def relationship(value, expected):
     if not value:
         return "unset"
@@ -129,7 +145,8 @@ def reported_parent_class(parent, target, inherited):
 
 def component_shape(parts):
     import re
-    known = {"debug", "release", "deps", "build", "target", "incremental", ".fingerprint"}
+    known = {"debug", "release", "deps", "build", "target", "incremental", ".fingerprint", "lasso-api",
+             "test", "tests", "bin", "artifacts", "out", "windows_update", "lasso_api"}
     hosts = {"x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"}
     if len(parts) > 8:
         return ["overflow"]
@@ -155,6 +172,8 @@ def physical_parent_class(parent, chain, target_identity):
         return "outside-target", []
     parts = tuple(part.lower() for part in Path(parent).parts[matches[0] + 1:])
     hosts = {"x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"}
+    if len(parts) == 3 and parts[0] in hosts and parts[1:] == ("release", "deps"):
+        return "target-native-release-deps", component_shape(parts)
     if parts == ("debug", "deps"):
         return "target-debug-deps", component_shape(parts)
     if parts == ("debug",):
@@ -166,10 +185,21 @@ def physical_parent_class(parent, chain, target_identity):
     return "target-other", component_shape(parts)
 
 
+def test_image_name_class(path):
+    import re
+    name = Path(path).name.lower()
+    if name == "windows_update.exe":
+        return "exact-test-name"
+    if re.fullmatch(r"windows_update-[0-9a-f]{8,64}\.exe", name):
+        return "hashed-test-name"
+    return "other"
+
+
 class BindingError(ValueError):
-    def __init__(self, reason, layout):
+    def __init__(self, reason, layout, cleanup=None):
         super().__init__(reason)
         self.layout = layout
+        self.cleanup = cleanup or ["no-job-created"]
 
 
 def bind(test, target, effective_env=None):
@@ -180,7 +210,7 @@ def bind(test, target, effective_env=None):
                   targetEnv=relationship(effective_env.get("CARGO_TARGET_DIR"), target),
                   buildEnv=relationship(effective_env.get("CARGO_BUILD_BUILD_DIR"), target),
                   reportedParent=reported_parent_class(test.parent, target, os.environ),
-                  physicalParent="unavailable", physicalShape=[], cargoParent="unavailable")
+                  physicalParent="unavailable", physicalShape=[], testName=test_image_name_class(test), cargoParent="unavailable")
     stack = ExitStack()
     reason = "signed cargo parent unavailable"
     try:
@@ -207,16 +237,23 @@ def bind(test, target, effective_env=None):
         raise BindingError(reason, layout) from None
 
 
+def admitted_shape(layout):
+    return (layout.get("physicalParent"), layout.get("physicalShape")) in (
+        ("target-debug-deps", ["debug", "deps"]),
+        ("target-native-release-deps", ["native-triple", "release", "deps"]),
+    )
+
+
 def receipt(layout, host, source, run_id, attempt, image_sha, post):
     import re
     relations = {"unset", "matches", "different", "relative", "unavailable"}
-    if (type(layout) is not dict or set(layout) != {"inheritedTarget", "inheritedBuild", "targetEnv", "buildEnv", "reportedParent", "physicalParent", "physicalShape", "cargoParent"}
+    if (type(layout) is not dict or set(layout) != {"inheritedTarget", "inheritedBuild", "targetEnv", "buildEnv", "reportedParent", "physicalParent", "physicalShape", "testName", "cargoParent"}
             or any(type(layout[key]) is not str for key in layout if key != "physicalShape")
-            or layout["physicalShape"] != ["debug", "deps"]
+            or not admitted_shape(layout)
             or any(layout[key] not in relations for key in ("inheritedTarget", "inheritedBuild", "targetEnv", "buildEnv"))
             or layout["targetEnv"] != "matches" or layout["buildEnv"] != "matches"
             or layout["reportedParent"] not in {"expected-deps", "separate-build-layout", "other"}
-            or layout["physicalParent"] != "target-debug-deps"
+            or layout["testName"] != "hashed-test-name"
             or layout["cargoParent"] != "same" or type(host) is not str or host not in {"win32-x64", "win32-arm64"}
             or type(source) is not str or not re.fullmatch(r"[0-9a-f]{40}", source)
             or any(type(value) is not str or not re.fullmatch(r"[1-9][0-9]*", value) for value in (run_id, attempt))

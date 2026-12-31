@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from contextlib import ExitStack
 
 RECIPE = Path(__file__).resolve().parents[1]
 recipe = runpy.run_path(str(RECIPE / "scripts/installed-hosts.py"))
@@ -22,11 +23,17 @@ import windows_interrupted_update
 import windows_supervised_recovery
 import windows_tui_builder
 import windows_package_diagnostics
+import windows_core_builder
 import windows_partial_progress
 from windows_journey_receipt import REMAINING
 
 
 def run(sources, output, host):
+    with ExitStack() as core_custody:
+        return run_with_custody(sources, output, host, core_custody)
+
+
+def run_with_custody(sources, output, host, core_custody):
     require = recipe["require"]
     require(host in ("win32-x64", "win32-arm64"), "host")
     source_revision = os.environ.get("TEST_SOURCE_SHA", "")
@@ -58,13 +65,13 @@ def run(sources, output, host):
             (output / "package-diagnostic.json").write_text(json.dumps(dict(causes=causes)), encoding="utf-8")
             raise
     def packages():
-        core = phase("build-core", lambda: recipe["build"](sources, output, "core", host))
+        core, core_handles = phase("build-core", lambda: windows_core_builder.build(recipe, sources, output, host, core_custody))
         cli = phase("build-cli", lambda: candidate.bind_cli_manifest(
             output, recipe["build"](sources, output, "cli", host), host))
         tui, materialization = phase("build-tui-producer", lambda: windows_tui_builder.build(
             sources / "tui-builder", sources / "tui", output / "tui", output / "tui-build", host))
-        return dict(core=core, cli=cli, tui=tui), materialization
-    current, materialization = packages()
+        return dict(core=core, cli=cli, tui=tui), materialization, core_handles
+    current, materialization, core_handles = packages()
     previous = phase("build-prior", lambda: {role: recipe["build"](sources, output, "before-" + role, host)
                                                for role in ("core", "cli")})
     pins_raw = json.dumps(dict(current=current, prior=previous), sort_keys=True).encode()
@@ -111,7 +118,7 @@ def run(sources, output, host):
                     "independent continuation custody")
             keyboard_error = error
         try:
-            signed = phase("signed-update", lambda: windows_signed_update.run(home, output, sources, current, host, inputs))
+            signed = phase("signed-update", lambda: windows_signed_update.run(home, output, sources, current, host, inputs, core_handles))
             def verify_signed():
                 try:
                     verify_sources()
