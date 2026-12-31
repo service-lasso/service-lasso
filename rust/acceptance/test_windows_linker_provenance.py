@@ -17,11 +17,14 @@ class Provenance(unittest.TestCase):
 class LinkerAdmission(unittest.TestCase):
     def test_closed_attribution_at_each_boundary(self):
         from contextlib import nullcontext
+        from pathlib import Path
+        import tempfile
         from unittest.mock import patch
         import windows_linker_provenance as p
         class Held:
             def verify(self): pass
         held = Held()
+        fixture_root = Path(tempfile.gettempdir()).resolve()
         version = ("release: 1.0.0\ncommit-hash: " + "a"*40 + "\nhost: x86_64-pc-windows-msvc\n").encode()
         for detail in ("path", "directory", "file", "image-read", "empty-image", "over-limit", "native-image"):
             with self.subTest(detail=detail):
@@ -43,7 +46,7 @@ class LinkerAdmission(unittest.TestCase):
                         if detail == "image-read": raise OSError("private file")
                         raise p.ImageAdmissionFailure(detail)
                     return b"compiler"
-                with patch.object(p, "local_drive", side_effect=local), patch.object(p, "hold_directory_chain", side_effect=chain), patch.object(p, "HeldPath", side_effect=file_handle), patch.object(p, "file_bytes", side_effect=image), patch.object(p.windows_owned_build, "run", side_effect=[version, b"/fixture"]):
+                with patch.object(p, "local_drive", side_effect=local), patch.object(p, "hold_directory_chain", side_effect=chain), patch.object(p, "HeldPath", side_effect=file_handle), patch.object(p, "file_bytes", side_effect=image), patch.object(p.windows_owned_build, "run", side_effect=[version, str(fixture_root).encode("utf-8")]):
                     with self.assertRaises(p.ProvenanceFailure) as cm:
                         p.acquire('/compiler', 'win32-x64', '/fixture', {})
                 self.assertEqual((cm.exception.stage, cm.exception.detail), ("linker-chain", detail))
