@@ -1022,10 +1022,7 @@ fn approval_method(body: &V) -> Option<String> {
         (None, None) => (),
         (Some(publisher), Some(fingerprint))
             if publisher.as_str().is_some_and(|s| !s.trim().is_empty())
-                && fingerprint.as_str().is_some_and(|s| !s.trim().is_empty()) =>
-        {
-            ()
-        }
+                && fingerprint.as_str().is_some_and(|s| !s.trim().is_empty()) => {}
         _ => return None,
     }
     let method = match object.get("approvalMethod") {
