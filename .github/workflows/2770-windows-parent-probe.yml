@@ -36,16 +36,29 @@ jobs:
             $text = if (Test-Path $log) { Get-Content -Raw $log } else { '' }
           } else { $code = 1; $text = '' }
           if ($null -eq $text) { $text = '' }
-          $expected = @('root-created','parent-held','file-held','access-observed','file-disposition-set','file-absence-verified','child-disposition-set','child-absence-verified','root-disposition-set','root-absence-verified')
-          $phases = @([regex]::Matches($text, 'WP3_PHASE=(root-created|parent-held|file-held|access-observed|file-disposition-set|file-absence-verified|child-disposition-set|child-absence-verified|root-disposition-set|root-absence-verified)') | ForEach-Object { $_.Groups[1].Value })
-          $ordered = $phases.Count -eq $expected.Count
+          $observations = @('root-created','root-held','descriptor-created','child-created','child-identified','child-descriptor-verified','parent-grant-verified','parent-held','file-created','file-written','file-descriptor-verified','file-held','write-observed','delete-open-observed','access-observed')
+          $cleanups = @('file-disposition-set','file-absence-verified','child-disposition-set','child-absence-verified','root-disposition-set','root-absence-verified')
+          $expected = @($observations) + @($cleanups)
+          $phases = @([regex]::Matches($text, 'WP3_PHASE=([a-z-]+)(?=\r?\n|$)') | ForEach-Object { $_.Groups[1].Value })
+          $ordered = $phases.Count -eq $expected.Count -and [regex]::Matches($text, 'WP3_PHASE=').Count -eq $phases.Count
           if ($ordered) { for ($i = 0; $i -lt $expected.Count; $i++) { if ($phases[$i] -ne $expected[$i]) { $ordered = $false } } }
+          $seenObservation = @($phases | Where-Object { $_ -in $observations })
+          $seenCleanup = @($phases | Where-Object { $_ -in $cleanups })
+          $validPartial = [regex]::Matches($text, 'WP3_PHASE=').Count -eq $phases.Count
+          $previous = -1
+          foreach ($item in $phases) {
+            $index = [array]::IndexOf($expected, $item)
+            if ($index -lt 0 -or $index -le $previous) { $validPartial = $false }
+            $previous = $index
+          }
+          for ($i = 0; $i -lt $seenObservation.Count; $i++) { if ($seenObservation[$i] -ne $observations[$i]) { $validPartial = $false } }
+          $observationPhase = if (-not $validPartial) { 'invalid' } elseif ($seenObservation.Count -gt 0) { $seenObservation[-1] } else { 'not-started' }
+          $cleanupPhase = if (-not $validPartial) { 'invalid' } elseif ($seenCleanup.Count -gt 0) { $seenCleanup[-1] } else { 'not-started' }
           $cleanupVerified = [regex]::Matches($text, 'WP3_CLEANUP=verified').Count -eq 1 -and -not ($text -match 'WP3_CLEANUP=uncertain')
           $deleteMatches = [regex]::Matches($text, 'WP3_DELETE_OPEN=(allowed|access-denied|sharing-violation)')
           $passed = $code -eq 0 -and $ordered -and $cleanupVerified -and $deleteMatches.Count -eq 1 -and ([regex]::Matches($text, 'WP3_RESULT=passed').Count -eq 1)
           $failure = [regex]::Match($text, 'WP3_FAILURE=(access-denied|sharing-violation|other|access-allowed|panic)')
-          $phase = if ($phases.Count -gt 0) { $phases[-1] } else { 'not-started' }
-          $receipt = [ordered]@{schema='service-lasso.wp3.v1'; source=$(if ($sourceOk) { $source } else { 'invalid' }); run=$(if ($runOk) { $env:GITHUB_RUN_ID } else { 'invalid' }); attempt=$(if ($runOk) { $env:GITHUB_RUN_ATTEMPT } else { 'invalid' }); host='${{ matrix.os }}'; outcome=$(if ($passed) { 'passed' } else { 'failed' }); phase=$phase; deleteOpen=$(if ($deleteMatches.Count -eq 1) { $deleteMatches[0].Groups[1].Value } else { 'not-established' }); failure=$(if ($passed) { 'none' } elseif ($failure.Success) { $failure.Groups[1].Value } else { 'unclassified' }); cleanup=$(if ($text -match 'WP3_CLEANUP=uncertain') { 'uncertain' } elseif ($cleanupVerified) { 'verified' } else { 'not-established' }); imageLaunch=$false; productAuthority=$false}
+          $receipt = [ordered]@{schema='service-lasso.wp3.v1'; source=$(if ($sourceOk) { $source } else { 'invalid' }); run=$(if ($runOk) { $env:GITHUB_RUN_ID } else { 'invalid' }); attempt=$(if ($runOk) { $env:GITHUB_RUN_ATTEMPT } else { 'invalid' }); host='${{ matrix.os }}'; outcome=$(if ($passed) { 'passed' } else { 'failed' }); observationPhase=$observationPhase; cleanupPhase=$cleanupPhase; deleteOpen=$(if ($deleteMatches.Count -eq 1) { $deleteMatches[0].Groups[1].Value } else { 'not-established' }); failure=$(if ($passed) { 'none' } elseif ($failure.Success) { $failure.Groups[1].Value } else { 'unclassified' }); cleanup=$(if ($text -match 'WP3_CLEANUP=uncertain') { 'uncertain' } elseif ($cleanupVerified) { 'verified' } else { 'not-established' }); imageLaunch=$false; productAuthority=$false}
           $receipt | ConvertTo-Json -Compress | Set-Content -Encoding utf8 (Join-Path $env:RUNNER_TEMP 'wp3-receipt.json')
           $receipt | ConvertTo-Json -Compress
           if (-not $passed) { exit 1 }

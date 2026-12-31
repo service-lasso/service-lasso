@@ -520,13 +520,19 @@ fn protected_inert_file_disposal() {
             owned.root_id = Some(info(owned.root.as_ref().unwrap())?);
             same(&owned.path, owned.root_id)?;
             empty(&owned.path)?;
+            println!("WP3_PHASE=root-held");
             let descriptor = Descriptor::new("D:P(A;;GRGX;;;OW)")?;
+            println!("WP3_PHASE=descriptor-created");
             owned.child = Some(create(owned.root.as_ref().unwrap(), "sealed", &descriptor)?);
+            println!("WP3_PHASE=child-created");
             owned.child_id = Some(info(owned.child.as_ref().unwrap())?);
             same(&owned.path, owned.root_id)?;
             same(&owned.path.join("sealed"), owned.child_id)?;
+            println!("WP3_PHASE=child-identified");
             restrictive_child(owned.child.as_ref().unwrap())?;
+            println!("WP3_PHASE=child-descriptor-verified");
             parent_delete_child(owned.child.as_ref().unwrap())?;
+            println!("WP3_PHASE=parent-grant-verified");
             empty(&owned.path.join("sealed"))?;
             println!("WP3_PHASE=parent-held");
             original = Some(relative_file(
@@ -536,10 +542,13 @@ fn protected_inert_file_disposal() {
                 FILE_CREATE,
                 FILE_GENERIC_READ | FILE_GENERIC_WRITE | DELETE,
             )?);
+            println!("WP3_PHASE=file-created");
             original.as_mut().unwrap().write_all(b"inert-control-v1")?;
             original.as_ref().unwrap().sync_all()?;
             file_info(original.as_ref().unwrap())?;
+            println!("WP3_PHASE=file-written");
             restrictive_child(original.as_ref().unwrap())?;
+            println!("WP3_PHASE=file-descriptor-verified");
             file_same(&file_path, original.as_ref().unwrap())?;
             if std::fs::read(&file_path)? != b"inert-control-v1" {
                 return Err(io::Error::other("content"));
@@ -551,6 +560,7 @@ fn protected_inert_file_disposal() {
                 Err(e) if e.raw_os_error() == Some(ACCESS_DENIED) => true,
                 Err(e) => return Err(e),
             };
+            println!("WP3_PHASE=write-observed");
             file_same(&file_path, original.as_ref().unwrap())?;
             let delete_outcome = match relative_file(
                 owned.child.as_ref().unwrap(),
@@ -571,6 +581,7 @@ fn protected_inert_file_disposal() {
                 Err(e) => return Err(e),
             };
             println!("WP3_DELETE_OPEN={delete_outcome}");
+            println!("WP3_PHASE=delete-open-observed");
             same(&owned.path.join("sealed"), owned.child_id)?;
             file_same(&file_path, original.as_ref().unwrap())?;
             let from: Vec<u16> = file_path.as_os_str().encode_wide().chain(Some(0)).collect();
