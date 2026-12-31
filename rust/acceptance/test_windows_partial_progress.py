@@ -78,6 +78,8 @@ class Partial(unittest.TestCase):
         self.assertTrue(progress.allow_after_signed_failure(signed))
         clean_failure = deepcopy(signed); clean_failure["cleanup"] = ["verified-job-empty"]
         self.assertTrue(progress.allow_after_signed_failure(clean_failure))
+        clean_failure["cleanup"] = ["abort-verified"]
+        self.assertTrue(progress.allow_after_signed_failure(clean_failure))
         signed["cleanup"].append("forced-cleanup-unconfirmed")
         self.assertFalse(progress.allow_after_signed_failure(signed))
         preflight = dict(primary=dict(stage="build-binding", reason="signed cargo directory divergence"),
@@ -91,7 +93,7 @@ class Partial(unittest.TestCase):
         build = deepcopy(preflight)
         build["primary"]["reason"] = "signed test-build refused"
         build["layout"]["cargoParent"] = "unavailable"
-        build["cleanup"] = ["prior-build-jobs-empty", "forced-job-cleanup"]
+        build["cleanup"] = ["prior-build-jobs-empty", "abort-verified"]
         self.assertTrue(progress.allow_after_signed_failure(build))
         build["cleanup"][1] = "unknown"
         self.assertFalse(progress.allow_after_signed_failure(build))

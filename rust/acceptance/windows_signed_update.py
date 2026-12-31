@@ -125,7 +125,7 @@ def run(home, output, sources, pin, host, inputs, core_handles):
         if job is not None:
             try:
                 job.abort([owner] if owner else [])
-                cleanup.append("forced-job-cleanup")
+                cleanup.append("abort-verified")
             except BaseException:
                 cleanup.append("forced-cleanup-unconfirmed")
         if owner:

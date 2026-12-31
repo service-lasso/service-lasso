@@ -31,16 +31,28 @@ class PackageDiagnostics(unittest.TestCase):
         self.assertEqual((stage, kind), ("api", "cargo-link"))
         self.assertEqual(stderr_projection(b"CalledProcessError: rust\\\\launcher\\\\Cargo.toml"),
                          ("launcher", "unclassified"))
-        error = BuildFailure("forced-job-cleanup", "job-empty", "zero", "nonzero", stage, kind)
+        error = BuildFailure("abort-verified", "job-empty", "zero", "nonzero", stage, kind)
         value = project("build-core", error)
         self.assertEqual(value["ownedStage"], "job-empty")
-        self.assertEqual(value["remainingMembers"], "nonzero")
+        self.assertEqual(value["remainingMembersBeforeCleanup"], "nonzero")
+        observed = dict(state="complete", count="one", basenameClasses=["cargo"])
+        observed_error = BuildFailure("abort-verified", "job-empty", "zero", "nonzero", stage, kind,
+                                      observed, "observed-exited")
+        self.assertEqual(project("build-core", observed_error)["membersBeforeCleanup"], observed)
+        with self.assertRaises(ValueError):
+            BuildFailure("abort-verified", "job-empty", "zero", "nonzero", stage, kind, observed, "unknown")
+        observed["basenameClasses"].append("private-name")
+        with self.assertRaises(ValueError): project("build-core", observed_error)
         self.assertNotIn("private", json.dumps(value))
         error.stage = "private path"
         with self.assertRaises(ValueError):
             project("build-core", error)
         with self.assertRaises(ValueError):
             BuildFailure("unknown", "private path")
+        with self.assertRaises(ValueError):
+            BuildFailure("unknown", stderr_class="cargo-link")
+        with self.assertRaises(ValueError):
+            BuildFailure("verified-job-empty", remaining="nonzero")
         self.assertEqual(stderr_projection(b"random private output"), ("unavailable", "unclassified"))
         self.assertEqual(stderr_projection(b"FileNotFoundError: C:\\private\\release\\lasso-api.exe"),
                          ("api-output", "builder-file-missing"))

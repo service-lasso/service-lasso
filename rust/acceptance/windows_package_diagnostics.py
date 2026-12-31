@@ -39,9 +39,12 @@ def project(phase, error):
                   (error.stderr_class, windows_owned_build.STDERR_CLASSES))
         if any(type(value) is not str or value not in allowed for value, allowed in fields):
             raise ValueError("owned build diagnostic")
+        windows_owned_build.BuildFailure(error.disposition, error.stage, error.root_exit, error.remaining,
+                                        error.builder_stage, error.stderr_class, error.member_observation, error.member_exit)
         return dict(phase=phase, reason="BuildFailure", fixtureDisposition="ephemeral-not-exported",
-                    ownedStage=error.stage, disposition=error.disposition, rootExit=error.root_exit,
-                    remainingMembers=error.remaining, builderStageHint=error.builder_stage, stderrClass=error.stderr_class)
+                    ownedStage=error.stage, disposition=error.disposition, rootExitBeforeCleanup=error.root_exit,
+                    remainingMembersBeforeCleanup=error.remaining, builderStageHint=error.builder_stage, stderrClass=error.stderr_class,
+                    membersBeforeCleanup=error.member_observation, observedMembersAfterCleanup=error.member_exit)
     kinds = {"CalledProcessError", "TimeoutExpired", "ValueError", "OSError", "Empty"}
     kind = type(error).__name__ if type(error).__name__ in kinds else "other"
     if isinstance(error, OSError) and kind == "other":

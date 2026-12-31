@@ -188,7 +188,7 @@ def allow_after_signed_failure(diagnostic):
                                  "signed artifact-selection refused"}:
             return (layout["cargoParent"] == "unavailable" and len(diagnostic["cleanup"]) == 2
                     and diagnostic["cleanup"][0] in {"no-prior-build-jobs", "prior-build-jobs-empty"}
-                    and diagnostic["cleanup"][1] in {"no-job-created", "verified-job-empty", "forced-job-cleanup"}
+                    and diagnostic["cleanup"][1] in {"no-job-created", "verified-job-empty", "abort-verified"}
                     and observation == dict(exit="unavailable", events=[], panic="other-or-none", result="other"))
         if primary["reason"] in {"signed preparation refused", "signed layout observation only"}:
             expected = layout["cargoParent"] in {"same", "different", "unavailable"}
@@ -202,7 +202,7 @@ def allow_after_signed_failure(diagnostic):
                 "signed cargo identity unavailable post", "signed cargo identity changed", "signed compile witness unavailable",
                 "job images not observed", "job images still live", "test-timeout", "other"}
             and layout["cargoParent"] == "same" and windows_signed_cargo_identity.admitted_shape(layout) and layout["testName"] == "hashed-test-name"
-            and diagnostic["cleanup"] in (["forced-job-cleanup"], ["verified-job-empty"]))
+            and diagnostic["cleanup"] in (["forced-job-cleanup"], ["abort-verified"], ["verified-job-empty"]))
 
 
 def supervised(result, expected, keyboard):

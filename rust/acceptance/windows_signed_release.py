@@ -86,7 +86,7 @@ def prepare(output, sources, pin, host, inputs, core_handles):
         layout["testName"] = test_image_name_class(source_test)
     except windows_owned_build.BuildFailure as error:
         stack.close()
-        if error.disposition not in {"no-job-created", "verified-job-empty", "forced-job-cleanup"}:
+        if error.disposition not in {"no-job-created", "verified-job-empty", "abort-verified"}:
             raise
         prior = "prior-build-jobs-empty" if completed_builds else "no-prior-build-jobs"
         raise BindingError("signed " + phase + " refused", layout, [prior, error.disposition]) from None
