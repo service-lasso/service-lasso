@@ -136,3 +136,30 @@ the admitted layout, diagnostics may project at most eight relative component
 classes from a fixed vocabulary (known structural names, native triple, hash,
 other or overflow), never the component text. This observation does not admit
 an unknown layout or replace held image/component provenance.
+
+The observed native Cargo parent is held beneath the actual target with shape
+`debug/build/<package>/<unit-id>/<leaf>`; the old `debug/deps` assumption is
+not portable. The [Cargo layout design](https://github.com/rust-lang/cargo/issues/15010)
+places unit artifacts beneath `build/<package>/<unit-id>` and the
+[Cargo build-cache documentation](https://doc.rust-lang.org/cargo/reference/build-cache.html)
+identifies the 1.100 layout transition. A separately reviewed candidate may
+admit only a concrete Cargo 1.100 native test profile matching the exact
+`lasso-api` package, 16-hex unit identifier and `out` leaf, with a unique
+Cargo-reported `windows_update` test artifact from the exact pinned manifest
+and test source. Require native PE and held source/ancestor identity and SHA;
+copy those bytes exclusively into the existing private verifier path, recheck
+source and destination bytes/identities and do not overwrite anything. A profile
+that does not match, an unsupported Cargo version or ambiguous artifact remains
+refused. No arbitrary `other` layout is admitted.
+
+The selected test uses Cargo's `CARGO_BIN_EXE_lasso-api` and
+`CARGO_BIN_EXE_lasso-gateway` and derives custodian/fixture siblings from the
+API binary directory. Before execution, independently bind the unique reported
+API and gateway artifacts from the same pinned manifest and Cargo invocation to
+the held staging directory, replace only the exclusively generated selected
+component files with exact pinned archive bytes, and verify API, gateway,
+custodian and fixture identities before and after the owned test Job. The
+compiler-reported paths and private staging remain local; closed receipts record
+only the reviewed profile, hashes and verification outcomes. Any unresolved
+component mapping blocks the signed proof. This proposal changes neither Cargo
+nor product code and still requires distinct review and native execution.
