@@ -18,7 +18,8 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
-observed = len(sys.argv) == 3 and sys.argv[2] == "--observe-linux-custody"
+controlled = len(sys.argv) == 3 and sys.argv[2] == "--observe-linux-control"
+observed = controlled or (len(sys.argv) == 3 and sys.argv[2] == "--observe-linux-custody")
 if not __debug__ or len(sys.argv) not in (2, 3):
     raise SystemExit("assertions and a trusted binary directory required")
 if observed:
@@ -321,19 +322,34 @@ try:
     assert submit("serial", "chain", status=202)["runId"] == first
     lost = submit("abort", "lost", status=202)["runId"]
     until(listening)
+    control_child = None
+    marker = work / "controlled-cleanup-marker"
+    if controlled:
+        control_child = subprocess.Popen(
+            [sys.executable, "-B", "-c", "import pathlib,sys; sys.stdin.buffer.read(1); pathlib.Path(sys.argv[1]).write_bytes(b'controlled')", str(marker)],
+            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
     stop(crash=True)
     until(lambda: not listening())
+    if controlled:
+        assert control_child.poll() is None and not marker.exists()
+        control_child.stdin.write(b"x")
+        control_child.stdin.close()
     if observed:
         # This isolated process became a subreaper before creating any child.
         deadline = time.monotonic() + 20
         reaped = 0
+        control_reaped = False
         while True:
             try:
                 pid, _ = os.waitpid(-1, os.WNOHANG)
             except ChildProcessError:
                 break
             if pid:
-                reaped += 1
+                if control_child is not None and pid == control_child.pid:
+                    control_reaped = True
+                else:
+                    reaped += 1
                 continue
             children = set()
             for task in Path(f"/proc/{os.getpid()}/task").iterdir():
@@ -361,6 +377,10 @@ try:
                     os.close(fd)
         if not reaped:
             raise RuntimeError("descendant-observation-empty")
+        if controlled:
+            assert control_reaped and marker.read_bytes() == b"controlled"
+            marker.unlink()
+            print(json.dumps({"controlledWriteAfterListenerClosed": True}), flush=True)
         print(json.dumps({"fixtureDescendantsReaped": reaped}), flush=True)
     # A direct crash leaves the native-instance locator. The current owner
     # requires supervised continuation and refuses direct reopen unchanged.
