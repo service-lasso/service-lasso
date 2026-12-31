@@ -428,7 +428,9 @@ try:
     # A direct crash leaves the native-instance locator. The current owner
     # requires supervised continuation and refuses direct reopen unchanged.
     if direct_marker is not None:
+        from cooperative_direct_checkpoint import full_tree
         direct_marker.verify(b"")
+        full_before = full_tree(work)
     before = {str(p.relative_to(work)): p.read_bytes() for p in work.rglob("*") if p.is_file()}
     if direct_marker is not None:
         direct_marker.verify(b"")
@@ -450,6 +452,7 @@ try:
     if direct_marker is not None:
         from cooperative_direct_checkpoint import same_tree
         same_tree(before, after)
+        same_tree(full_before, full_tree(work))
         direct_marker.verify(b"")
         direct_checkpoint_verified = True
         direct_marker.close()

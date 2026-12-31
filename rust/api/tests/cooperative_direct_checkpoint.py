@@ -27,7 +27,10 @@ class Marker:
             raise RuntimeError("direct-checkpoint-platform")
         try:
             self.identity = self._identity(self.handle)
-            self.verify(ACTIVE)
+            if os.name == "nt":
+                self.verify_windows_active()
+            else:
+                self.verify(ACTIVE)
         except BaseException:
             self.close()
             raise
@@ -44,6 +47,9 @@ class Marker:
         k.GetFileInformationByHandle.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
         k.SetFilePointerEx.argtypes = [wintypes.HANDLE, ctypes.c_longlong, ctypes.c_void_p, wintypes.DWORD]
         k.ReadFile.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
+        k.GetFileSizeEx.argtypes = [wintypes.HANDLE, ctypes.POINTER(ctypes.c_longlong)]
+        k.LockFileEx.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p]
+        k.UnlockFileEx.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p]
         self.handle = self._windows_open()
 
     def _windows_open(self):
@@ -64,8 +70,37 @@ class Marker:
         require(not info.attributes & (0x400 | 0x10) and info.links == 1 and (info.indexHigh or info.indexLow))
         return (info.volume, info.indexHigh, info.indexLow)
 
+    def verify_windows_active(self):
+        # The owner verifies ACTIVE under its exclusive lock before spawning the
+        # observed fixture. Do not attempt an observer read through that lock.
+        from ctypes import wintypes
+        class Overlapped(self.ctypes.Structure):
+            _fields_ = [("internal", self.ctypes.c_size_t), ("internalHigh", self.ctypes.c_size_t), ("offset", wintypes.DWORD), ("offsetHigh", wintypes.DWORD), ("event", wintypes.HANDLE)]
+        require(self._identity(self.handle) == self.identity)
+        other = self._windows_open()
+        try:
+            require(self._identity(other) == self.identity)
+        finally:
+            self.kernel.CloseHandle(other)
+        size = self.ctypes.c_longlong()
+        require(bool(self.kernel.GetFileSizeEx(self.handle, self.ctypes.byref(size))) and size.value == len(ACTIVE))
+        overlap = Overlapped()
+        if self.kernel.LockFileEx(self.handle, 3, 0, 0xffffffff, 0xffffffff, self.ctypes.byref(overlap)):
+            require(bool(self.kernel.UnlockFileEx(self.handle, 0, 0xffffffff, 0xffffffff, self.ctypes.byref(overlap))))
+            raise RuntimeError("direct-checkpoint-unavailable")
+        require(self.ctypes.get_last_error() == 33)
+        require(self._identity(self.handle) == self.identity)
+        require(bool(self.kernel.GetFileSizeEx(self.handle, self.ctypes.byref(size))) and size.value == len(ACTIVE))
+        other = self._windows_open()
+        try:
+            require(self._identity(other) == self.identity)
+        finally:
+            self.kernel.CloseHandle(other)
+
     def verify(self, expected):
         require(self.handle is not None and expected in (ACTIVE, b""))
+        if os.name == "nt":
+            require(expected == b"")
         require(self._identity(self.handle) == self.identity)
         if os.name == "nt":
             other = self._windows_open()
@@ -239,3 +274,17 @@ class Processes:
 
 def same_tree(before, after):
     require(before == after)
+
+
+def full_tree(root):
+    result = {}
+    for path in Path(root).rglob("*"):
+        info = path.lstat()
+        require(not stat.S_ISLNK(info.st_mode) and not getattr(info, "st_file_attributes", 0) & 0x400)
+        key = str(path.relative_to(root))
+        if stat.S_ISDIR(info.st_mode):
+            result[key] = ("directory", None)
+        else:
+            require(stat.S_ISREG(info.st_mode))
+            result[key] = ("file", path.read_bytes())
+    return result

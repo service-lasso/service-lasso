@@ -37,3 +37,12 @@ repaired or retried into success. Use platform-native held process/file handles
 without denying marker retirement and keep the original time bounds. Preserve
 separate Linux subreaper and Windows Job observations. Generated tests exercise
 negative states; native Windows evidence remains required.
+
+On Linux the held active marker is read exactly. On Windows the established
+custodian writes and verifies the exact active bytes before spawning the held
+fixture; while it is live, require the same held regular-file identity, exact
+active length, and a nonblocking exclusive-lock contention result. Do not read
+through or bypass the custodian's exclusive byte-range lock. After all held
+processes exit, require an exact empty read of the same marker. Preserve the
+original file-byte comparison and additionally compare directories and files,
+refusing redirected or special entries. Windows behavior requires native proof.
