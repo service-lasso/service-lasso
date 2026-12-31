@@ -18,6 +18,9 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
+windows_observed = len(sys.argv) == 3 and sys.argv[2] == "--observe-windows-custody"
+if windows_observed and os.name != "nt":
+    raise RuntimeError("windows-observer-unavailable")
 controlled = len(sys.argv) == 3 and sys.argv[2] == "--observe-linux-control"
 observed = controlled or (len(sys.argv) == 3 and sys.argv[2] == "--observe-linux-custody")
 if not __debug__ or len(sys.argv) not in (2, 3):
@@ -43,6 +46,7 @@ if observed:
 admin, observer = (secrets.token_hex(32) for _ in range(2))
 private = secrets.token_hex(24)
 owner = None
+job = None
 
 
 def tool(name):
@@ -99,11 +103,12 @@ file.write_text(json.dumps(manifest))
 body = {"confirm": True}
 
 
-def launch():
+def launch(job=None):
     global owner, api
     env = {k: os.environ[k] for k in ("SystemRoot", "TEMP", "TMP") if k in os.environ}
     env.update(PATH="", SERVICE_LASSO_API_TOKEN=admin, LASSO_OBSERVER_TOKEN=observer)
-    owner = subprocess.Popen(
+    spawn = job.spawn if job is not None else subprocess.Popen
+    owner = spawn(
         [tool("gateway"), work, catalog, tool("process-custodian"), tool("api")],
         env=env,
         stdin=subprocess.PIPE,
@@ -185,7 +190,7 @@ def view(run):
 
 
 try:
-    previous = Path(sys.argv[2]).resolve(strict=True) if len(sys.argv) == 3 and not observed else None
+    previous = Path(sys.argv[2]).resolve(strict=True) if len(sys.argv) == 3 and not observed and not windows_observed else None
     saved = root / "previous-workspace"
     if previous:
         current_bin = bin_dir
@@ -334,10 +339,16 @@ try:
             pass
         else:
             raise RuntimeError("prior-descendant-still-present")
-    launch()
+    job = None
+    if windows_observed:
+        from cooperative_windows_observer import OwnedJob
+        job = OwnedJob()
+    launch(job)
     assert submit("serial", "chain", status=202)["runId"] == first
     lost = submit("abort", "lost", status=202)["runId"]
     until(listening)
+    if windows_observed and job.active() < 2:
+        raise RuntimeError("fixture-descendant-not-observed")
     control_child = None
     marker = work / "controlled-cleanup-marker"
     if controlled:
@@ -347,6 +358,9 @@ try:
         )
     stop(crash=True)
     until(lambda: not listening())
+    if windows_observed:
+        job.wait_empty()
+        print(json.dumps({"fixtureJobEmpty": True}), flush=True)
     if controlled:
         assert control_child.poll() is None and not marker.exists()
         control_child.stdin.write(b"x")
@@ -443,6 +457,16 @@ try:
         )
     )
 except BaseException:
+    if windows_observed:
+        if job is not None and job.job is not None:
+            try:
+                settled = job.abort()
+            except BaseException:
+                settled = False
+            print("fixture-job-cleanup-confirmed" if settled else "fixture-job-cleanup-uncertain", file=sys.stderr)
+        else:
+            print("fixture-job-observation-unavailable", file=sys.stderr)
+        raise SystemExit(1) from None
     if owner is not None and owner.poll() is None:
         owner.stdin.close()
         owner.wait(timeout=25)
