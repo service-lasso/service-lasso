@@ -266,3 +266,16 @@ bounded class of captured builder diagnostics. Read captured streams only after
 verified Job disposal; never upload their raw bytes, command text, paths or
 private values. An unknown cleanup outcome cannot authorize any later case.
 This diagnostic is not evidence of a successful build or installed journey.
+
+At test revision `1428a253fbfe9b2f599054c4a93acd6a95075b91`, both native
+producer roots exited zero while their unnamed owned Jobs still reported members
+after the unchanged empty-Job wait. The conditional abort path then verified
+Job cleanup; the prior label does not prove termination was necessarily invoked.
+No cold installation occurred. The next diagnostic may enumerate only members
+of that same created Job, retain observed process handles, recheck membership
+and process-image lifetime, and emit fixed basename classes, bounded count and
+completeness categories without PIDs, paths or raw names. Member classes are
+hypotheses, not verified product identities. Record the pre-cleanup observation
+separately from verified post-cleanup Job and held-member exits. Missing or
+uncertain observation must never grant success, exempt a helper, extend the
+original deadline, or authorize product work after uncertain cleanup.
