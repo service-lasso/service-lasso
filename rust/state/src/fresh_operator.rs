@@ -1,6 +1,8 @@
 //! Experimental fresh-cache layout primitives; not used by the launcher.
 //! Partial initialization is deliberately retained and must fail closed.
 use crate::{Error, Result, io};
+#[cfg(windows)]
+use cap_fs_ext::DirExt;
 use cap_std::fs::Dir;
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
@@ -193,17 +195,35 @@ fn resolve_fresh_operator_layout(workspace: &Path) -> Result<Option<PathBuf>> {
     // Legacy discovery does not require a user-owned parent. Traversal errors
     // are not absence; any sidecar requires strict parent/object authority.
     let parent = io::traverse(workspace.parent().ok_or(Error::UnsafePath)?)?;
+    resolve_using(workspace, parent, || {})
+}
+
+fn resolve_using(
+    workspace: &Path,
+    parent: Dir,
+    after_hold: impl FnOnce(),
+) -> Result<Option<PathBuf>> {
+    after_hold();
+    let check_parent = || -> Result<()> {
+        let named = io::traverse(workspace.parent().ok_or(Error::UnsafePath)?)?;
+        if !io::same(&parent.dir_metadata()?, &named.dir_metadata()?) {
+            return Err(Error::UnsafePath);
+        }
+        Ok(())
+    };
+    check_parent()?;
     // Windows can expose a second (8.3) spelling for an existing directory.
     // Bind the normalized name to the same held physical workspace before use.
     #[cfg(windows)]
     let selected = match parent.symlink_metadata(workspace.file_name().ok_or(Error::UnsafePath)?) {
         Ok(_) => {
-            let held = io::traverse(workspace)?;
+            let held = parent.open_dir_nofollow(workspace.file_name().ok_or(Error::UnsafePath)?)?;
             let canonical = std::fs::canonicalize(workspace)?;
             let canonical_held = io::catalog_root(&canonical)?;
             if !io::same(&held.dir_metadata()?, &canonical_held.dir_metadata()?) {
                 return Err(Error::UnsafePath);
             }
+            check_parent()?;
             canonical
                 .file_name()
                 .and_then(|n| n.to_str())
@@ -225,6 +245,7 @@ fn resolve_fresh_operator_layout(workspace: &Path) -> Result<Option<PathBuf>> {
         .to_owned();
     // Fresh v1 never initializes unsupported canonical names.
     if !supported_name(Path::new(&selected)) {
+        check_parent()?;
         return Ok(None);
     }
     let n = names(workspace, &parent, &selected)?;
@@ -237,6 +258,7 @@ fn resolve_fresh_operator_layout(workspace: &Path) -> Result<Option<PathBuf>> {
         };
     }
     if present == [false; 3] {
+        check_parent()?;
         return Ok(None);
     }
     if present != [true; 3] {
@@ -340,6 +362,26 @@ mod tests {
             |_| {},
             |_| Ok(()),
         );
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(original.join("foreign")).unwrap(), b"keep");
+        assert_eq!(std::fs::read_dir(&original).unwrap().count(), 1);
+        assert_eq!(std::fs::read_dir(&moved).unwrap().count(), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replaced_parent_never_selects_legacy_fallback() {
+        let outer = tempfile::tempdir().unwrap();
+        let original = outer.path().join("parent");
+        let moved = outer.path().join("moved");
+        std::fs::create_dir(&original).unwrap();
+        let held = io::traverse(&original).unwrap();
+        let workspace = original.join("workspace");
+        let result = resolve_using(&workspace, held, || {
+            std::fs::rename(&original, &moved).unwrap();
+            std::fs::create_dir(&original).unwrap();
+            std::fs::write(original.join("foreign"), b"keep").unwrap();
+        });
         assert!(result.is_err());
         assert_eq!(std::fs::read(original.join("foreign")).unwrap(), b"keep");
         assert_eq!(std::fs::read_dir(&original).unwrap().count(), 1);
