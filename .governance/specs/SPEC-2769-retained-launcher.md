@@ -7,7 +7,7 @@ retained supervisor. Preserve the existing `LASSO_SUPERVISED_HTTP` v1 parser,
 its four-argument limit and all native-command, binding-pipe and Broker profile
 exclusions exactly. Ordinary unwrapped and fresh launcher crash refusal remains
 unchanged. Do not add an unattended restart loop, default rollout, publication,
-release or live-workspace trial. A separately tracked enrolled signed-update
+release or live-workspace trial. A separately tracked #2771 enrolled signed-update
 continuation must not be inferred from this four-argument scope.
 
 ## RL2 · Separately versioned command-bound profile
@@ -34,7 +34,7 @@ rotation; failure retains evidence and does not clean up or simulate a handover.
 Clean final shutdown closes the channel, retires the exact owned binding and
 verifies all owned descendants exited.
 
-## RL3 · Separate enrolled update requirement
+## RL3 · Separate enrolled update requirement (#2771)
 Current v1 supervision accepts four arguments while a signed-update enrollment
 adds a fifth. Define any future enrolled profile separately, authenticating the
 exact physical installation, signed-trial identity and update journal in addition

@@ -2100,4 +2100,4 @@ SPEC-2745 D1–D2. Preserve all lifecycle assertions and deadlines; the historic
 
 Development #2750 · SPEC-2750: preserve the native restart failure while exposing only bounded closed known-case categories; no historical root cause inferred.
 
-#2769 / SPEC-2769 RL1–RL4: establish a separately versioned, explicitly requested installed launcher retained-owner continuation under verified full process and service-tree exit. Preserve ordinary refusal and v1 exclusions; enrolled signed-update continuation is a separate requirement.
+#2769 / SPEC-2769 RL1–RL4: establish a separately versioned, explicitly requested installed launcher retained-owner continuation under verified full process and service-tree exit. Preserve ordinary refusal and v1 exclusions; enrolled signed-update continuation is separate under #2771.
