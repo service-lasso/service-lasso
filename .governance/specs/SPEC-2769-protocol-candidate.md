@@ -248,3 +248,19 @@ complete fencing of direct mutations, parent-loss revocation and preservation of
 all existing guard and journal semantics. Compare this larger design against a
 fully committed new minimum-reader fence and the actual effect/containment model
 before selecting either. Neither alternative has been proved or authorized.
+
+Generated native Linux experiment using the actual `state-fixture inspect`
+compiled from pinned Core `0b8449f58bdf9dee7f0f33dd418b26f32de15083`
+(reader SHA-256 `8dc4dde1ca4bad2754150f45a173e3e50c9fb27412431b53717e288e2a5f5fd6`)
+confirmed the candidate boundary. The ordinary committed head and accepted
+snapshot remained v1 in all staging cases. A committed v3 head, a published
+journal whose `after.minimumReaderVersion` was 3, and a published v3 head each
+refused without changing the five generated state files. An ordinary head with
+only a private pre-journal v3 candidate, including the Linux staged-journal
+bytes form, was accepted and the old reader removed `candidate.json`. The
+`minimumReaderVersion` field in the published journal therefore fences that
+specific reader before recovery writes, but no pre-journal fence or universal
+old-reader guarantee is established. The initial incorrectly permissioned
+fixture was discarded; the retained run used mode 0600, a real ordinary-open
+control and removed its generated roots. Windows and other historical binaries
+remain untested; production format and code were not changed.
