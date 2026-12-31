@@ -25,7 +25,7 @@ def verify_all(receipt, identity, reference):
 
 def journeys(sdk, observe, identity, reference):
     receipt = dict(scope="linux-x64-installed-transports", qualified=False, sdk=sdk,
-                   rest=observe("http.mjs", "--focused"), viewer=observe("ingress.mjs"),
+                   http=exercise_http(observe), rest=observe("http.mjs", "--focused"), viewer=observe("ingress.mjs"),
                    stdio=observe("../api/tests/stdio.mjs", "--installed-observations"))
     verify_all(receipt, identity, reference)
     return receipt
