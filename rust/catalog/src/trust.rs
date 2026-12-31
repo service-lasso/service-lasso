@@ -374,11 +374,9 @@ fn valid_reference_segment(segment: &str, allow_at: bool) -> bool {
         && !segment.ends_with('.')
         && segment != "."
         && segment != ".."
-        && segment.bytes().all(|b| {
-            b.is_ascii_alphanumeric()
-                || b"-_.+".contains(&b)
-                || (allow_at && b == b'@')
-        })
+        && segment
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.+".contains(&b) || (allow_at && b == b'@'))
 }
 
 fn validate_scope(scope: &PublisherScope) -> Result<()> {
@@ -388,7 +386,9 @@ fn validate_scope(scope: &PublisherScope) -> Result<()> {
     for repository in &scope.repositories {
         if repository.is_empty()
             || repository.len() > 256
-            || repository.bytes().any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
+            || repository
+                .bytes()
+                .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
         {
             return Err(invalid("invalid repository scope"));
         }
@@ -502,8 +502,7 @@ fn hmac_sign(key: &[u8; 32], message: &[u8]) -> String {
 fn hmac_verify(key: &[u8; 32], message: &[u8], tag: &str) -> Result<()> {
     let tag = decode_hex_exact(tag, 32)?;
     let key = hmac::Key::new(hmac::HMAC_SHA256, key);
-    hmac::verify(&key, message, &tag)
-        .map_err(|_| invalid("trust record integrity check failed"))
+    hmac::verify(&key, message, &tag).map_err(|_| invalid("trust record integrity check failed"))
 }
 
 fn decode_hex_exact(value: &str, bytes: usize) -> Result<Vec<u8>> {
@@ -710,10 +709,7 @@ fn write_json_atomic(path: &Path, value: &impl Serialize) -> Result<()> {
 fn read_bounded(path: &Path) -> Result<Option<Vec<u8>>> {
     match fs::symlink_metadata(path) {
         Ok(meta) => {
-            if !meta.is_file()
-                || meta.file_type().is_symlink()
-                || meta.len() > MAX_RECORD_BYTES
-            {
+            if !meta.is_file() || meta.file_type().is_symlink() || meta.len() > MAX_RECORD_BYTES {
                 return Err(invalid("invalid trust store record file"));
             }
             let mut bytes = Vec::new();
@@ -808,8 +804,7 @@ impl PublisherTrustStore {
             None => BTreeMap::new(),
         };
         let audit_log = root.join("trust/audit.jsonl");
-        let (audit_sequence, audit_previous_hash, audit_chain_id) =
-            load_audit_tail(&audit_log)?;
+        let (audit_sequence, audit_previous_hash, audit_chain_id) = load_audit_tail(&audit_log)?;
         let mut store = Self {
             root: Some(root),
             publisher_key: derive_key(&master_key, PUBLISHER_HMAC_DOMAIN),
@@ -900,7 +895,10 @@ impl PublisherTrustStore {
         Ok(record.clone())
     }
 
-    fn store_policy_record(&mut self, record: &mut InsecurePolicyRecord) -> Result<InsecurePolicyRecord> {
+    fn store_policy_record(
+        &mut self,
+        record: &mut InsecurePolicyRecord,
+    ) -> Result<InsecurePolicyRecord> {
         let reference = insecure_policy_reference(&record.service_id)?;
         let revision = self.next_revision(&reference);
         record.revision = revision;
@@ -956,8 +954,7 @@ impl PublisherTrustStore {
         if envelope.record.publisher_id != publisher_id || envelope.record.key_id != key_id {
             return Err(invalid("publisher record identity mismatch"));
         }
-        let message =
-            publisher_integrity_message(&reference, envelope.revision, &envelope.record)?;
+        let message = publisher_integrity_message(&reference, envelope.revision, &envelope.record)?;
         hmac_verify(&self.publisher_key, &message, &envelope.integrity)?;
         if self
             .high_water
@@ -989,7 +986,9 @@ impl PublisherTrustStore {
             return Ok(None);
         };
         if envelope.reference != reference || envelope.revision != envelope.record.revision {
-            return Err(invalid("insecure policy record reference or revision mismatch"));
+            return Err(invalid(
+                "insecure policy record reference or revision mismatch",
+            ));
         }
         validate_policy_record(&envelope.record, &reference)?;
         if envelope.record.service_id != service_id {
@@ -1017,10 +1016,7 @@ impl PublisherTrustStore {
             .map(|envelope| envelope.record))
     }
 
-    pub fn get_publisher_by_reference(
-        &self,
-        reference: &str,
-    ) -> Result<Option<PublisherRecord>> {
+    pub fn get_publisher_by_reference(&self, reference: &str) -> Result<Option<PublisherRecord>> {
         validate_publisher_reference(reference)?;
         let rest = reference.strip_prefix(PUBLISHER_NAMESPACE_PREFIX).unwrap();
         let (publisher_id, key_id) = rest
@@ -1073,9 +1069,7 @@ impl PublisherTrustStore {
                 }
             }
         }
-        records.sort_by(|a, b| {
-            (&a.publisher_id, &a.key_id).cmp(&(&b.publisher_id, &b.key_id))
-        });
+        records.sort_by(|a, b| (&a.publisher_id, &a.key_id).cmp(&(&b.publisher_id, &b.key_id)));
         Ok(records)
     }
 
@@ -1095,7 +1089,9 @@ impl PublisherTrustStore {
     ) -> Result<PublisherRecord> {
         let reference = publisher_reference(publisher_id, key_id)?;
         if display_name.trim().is_empty() || approved_by.trim().is_empty() {
-            return Err(invalid("publisher approval requires actor and display name"));
+            return Err(invalid(
+                "publisher approval requires actor and display name",
+            ));
         }
         validate_scope(&scope)?;
         if valid_from > expires_at {
@@ -1127,10 +1123,7 @@ impl PublisherTrustStore {
         metadata.insert("publisherid".into(), Value::String(publisher_id.into()));
         metadata.insert("keyid".into(), Value::String(key_id.into()));
         metadata.insert("reference".into(), Value::String(reference));
-        metadata.insert(
-            "revision".into(),
-            Value::from(result.revision),
-        );
+        metadata.insert("revision".into(), Value::from(result.revision));
         self.audit_event(
             "trust.publisher.approved",
             "success",
@@ -1260,7 +1253,10 @@ impl PublisherTrustStore {
         self.audit_event(
             &action,
             "success",
-            &format!("Publisher {publisher_id}/{key_id} marked {}", status.as_str()),
+            &format!(
+                "Publisher {publisher_id}/{key_id} marked {}",
+                status.as_str()
+            ),
             None,
             actor,
             None,
@@ -1289,7 +1285,11 @@ impl PublisherTrustStore {
         let mut updated = Vec::new();
         for key_id in keys {
             updated.push(self.set_publisher_status(
-                publisher_id, &key_id, status, actor, now_unix,
+                publisher_id,
+                &key_id,
+                status,
+                actor,
+                now_unix,
             )?);
         }
         Ok(updated)
@@ -1326,23 +1326,29 @@ impl PublisherTrustStore {
                 "failure",
                 "Publisher key rotation rejected",
                 Some("signature invalid and not operator approved"),
-                if approved_by.is_empty() { "system" } else { approved_by },
+                if approved_by.is_empty() {
+                    "system"
+                } else {
+                    approved_by
+                },
                 None,
                 BTreeMap::new(),
                 now_unix,
             );
-            return Err(invalid("key rotation requires old-key signature or operator approval"));
+            return Err(invalid(
+                "key rotation requires old-key signature or operator approval",
+            ));
         }
         if operator_approved && approved_by.trim().is_empty() {
             return Err(invalid("operator-approved rotation requires actor"));
         }
-        if let Some(existing) = self.get_publisher(&statement.publisher_id, &statement.new_key_id)? {
+        if let Some(existing) =
+            self.get_publisher(&statement.publisher_id, &statement.new_key_id)?
+        {
             if existing.public_key != statement.new_public_key {
                 return Err(invalid("rotation key differs from stored publisher key"));
             }
-            if existing.rotated_from_key_id.as_deref()
-                != Some(statement.old_key_id.as_str())
-            {
+            if existing.rotated_from_key_id.as_deref() != Some(statement.old_key_id.as_str()) {
                 return Err(invalid("rotation key is not chained to current key"));
             }
         }
@@ -1432,7 +1438,9 @@ impl PublisherTrustStore {
             return Err(invalid("current publisher key is disabled or revoked"));
         }
         if !current.is_valid_at(now_unix) {
-            return Err(invalid("current publisher key is outside its validity window"));
+            return Err(invalid(
+                "current publisher key is outside its validity window",
+            ));
         }
         let statement =
             rotation.ok_or_else(|| invalid("publisher key change requires rotation statement"))?;
@@ -1440,7 +1448,9 @@ impl PublisherTrustStore {
             || statement.old_key_id != current_key_id
             || statement.new_key_id != next_key_id
         {
-            return Err(invalid("key rotation statement does not match pinned publisher"));
+            return Err(invalid(
+                "key rotation statement does not match pinned publisher",
+            ));
         }
         let signed = statement.verify_signature(&current.public_key).is_ok();
         let existing = self.get_publisher(next_publisher_id, next_key_id)?;
@@ -1502,10 +1512,7 @@ impl PublisherTrustStore {
         let result = self.store_policy_record(&mut record)?;
         let mut metadata = BTreeMap::new();
         metadata.insert("serviceid".into(), Value::String(service_id.into()));
-        metadata.insert(
-            "execution".into(),
-            Value::Bool(allow_insecure_execution),
-        );
+        metadata.insert("execution".into(), Value::Bool(allow_insecure_execution));
         metadata.insert("updates".into(), Value::Bool(allow_insecure_updates));
         metadata.insert("revision".into(), Value::from(result.revision));
         let action = if allow_insecure_execution || allow_insecure_updates {
@@ -1550,10 +1557,7 @@ impl PublisherTrustStore {
             }))
     }
 
-    pub(crate) fn seal_install_receipt(
-        &self,
-        receipt: &mut TrustedInstallReceipt,
-    ) -> Result<()> {
+    pub(crate) fn seal_install_receipt(&self, receipt: &mut TrustedInstallReceipt) -> Result<()> {
         let message = receipt_integrity_message(receipt)?;
         receipt.integrity = hmac_sign(&self.receipt_key, &message);
         Ok(())
@@ -1635,7 +1639,9 @@ impl PublisherTrustStore {
         if let Some(selected_sha) = &selection.sha256
             && pin(selected_sha)? != manifest.sha256
         {
-            return Err(invalid("release manifest sha256 differs from selection pin"));
+            return Err(invalid(
+                "release manifest sha256 differs from selection pin",
+            ));
         }
         Ok(record)
     }
@@ -1656,10 +1662,7 @@ impl PublisherTrustStore {
                     Value::String(record.publisher_id.clone()),
                 );
                 metadata.insert("keyid".into(), Value::String(record.key_id.clone()));
-                metadata.insert(
-                    "sequence".into(),
-                    Value::from(signed.manifest.sequence),
-                );
+                metadata.insert("sequence".into(), Value::from(signed.manifest.sequence));
                 self.audit_event(
                     &format!("trust.{gate}.verified"),
                     "success",
@@ -1698,10 +1701,7 @@ impl PublisherTrustStore {
         let mut metadata = BTreeMap::new();
         metadata.insert("gate".into(), Value::String(gate.into()));
         if let Some(publisher_id) = publisher_id {
-            metadata.insert(
-                "publisherid".into(),
-                Value::String(publisher_id.into()),
-            );
+            metadata.insert("publisherid".into(), Value::String(publisher_id.into()));
         }
         if let Some(key_id) = key_id {
             metadata.insert("keyid".into(), Value::String(key_id.into()));

@@ -108,10 +108,7 @@ fn prefill(root: &Path, selection: &Selection) -> (Installer, PathBuf) {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&command, fs::Permissions::from_mode(0o600)).unwrap();
     }
-    let files = BTreeMap::from([(
-        "bin/tool".into(),
-        sha(&fs::read(&command).unwrap()),
-    )]);
+    let files = BTreeMap::from([("bin/tool".into(), sha(&fs::read(&command).unwrap()))]);
     let receipt = Receipt {
         selection: selection.clone(),
         sha256: selection.sha256.clone().unwrap(),
@@ -131,8 +128,7 @@ fn prefill(root: &Path, selection: &Selection) -> (Installer, PathBuf) {
 }
 
 fn base64_encode(bytes: &[u8]) -> String {
-    const TABLE: &[u8; 64] =
-        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::new();
     for chunk in bytes.chunks(3) {
         let a = chunk[0];
@@ -172,13 +168,8 @@ fn signed(
     key_id: &str,
     keypair: &Ed25519KeyPair,
 ) -> SignedReleaseManifest {
-    SignedReleaseManifest::sign(
-        manifest(selection, sequence),
-        publisher_id,
-        key_id,
-        keypair,
-    )
-    .unwrap()
+    SignedReleaseManifest::sign(manifest(selection, sequence), publisher_id, key_id, keypair)
+        .unwrap()
 }
 
 fn events(store: &PublisherTrustStore, action: &str) -> usize {
@@ -332,7 +323,13 @@ fn third_party_pem_import_install_succeeds() {
 fn same_publisher_update_with_equal_or_higher_sequence_succeeds() {
     let (signer, public) = keypair();
     let mut store = PublisherTrustStore::in_memory(MASTER);
-    approve(&mut store, "acme", "acme-1", public, scope("acme", "widget"));
+    approve(
+        &mut store,
+        "acme",
+        "acme-1",
+        public,
+        scope("acme", "widget"),
+    );
     let cache = tempfile::tempdir().unwrap();
     let sha1 = sha(b"v1");
     let first = selection("widget", "acme/widget", "v1", &sha1);
@@ -388,7 +385,13 @@ fn old_key_signed_rotation_update_succeeds_and_advances_key_id() {
     let (new_signer, new_public) = keypair();
     let mut store = PublisherTrustStore::in_memory(MASTER);
     let shared_scope = scope("acme", "widget");
-    approve(&mut store, "acme", "acme-1", old_public, shared_scope.clone());
+    approve(
+        &mut store,
+        "acme",
+        "acme-1",
+        old_public,
+        shared_scope.clone(),
+    );
     let cache = tempfile::tempdir().unwrap();
     let sha1 = sha(b"rotation v1");
     let first = selection("widget", "acme/widget", "v1", &sha1);
@@ -443,7 +446,13 @@ fn operator_approved_rotation_update_succeeds() {
     let (new_signer, new_public) = keypair();
     let mut store = PublisherTrustStore::in_memory(MASTER);
     let shared_scope = scope("acme", "widget");
-    approve(&mut store, "acme", "acme-1", old_public, shared_scope.clone());
+    approve(
+        &mut store,
+        "acme",
+        "acme-1",
+        old_public,
+        shared_scope.clone(),
+    );
     let cache = tempfile::tempdir().unwrap();
     let sha1 = sha(b"operator rotation v1");
     let first = selection("widget", "acme/widget", "v1", &sha1);
@@ -507,14 +516,9 @@ fn per_service_insecure_execution_allows_unsigned_install_and_launch_with_warnin
         .unwrap();
     assert!(receipt.insecure_execution);
     assert!(receipt.publisher_id.is_none());
-    let decision = Installer::verify_launch_trusted(
-        cache.path(),
-        &selection,
-        &receipt,
-        &mut store,
-        NOW + 1,
-    )
-    .unwrap();
+    let decision =
+        Installer::verify_launch_trusted(cache.path(), &selection, &receipt, &mut store, NOW + 1)
+            .unwrap();
     assert!(decision.allowed);
     assert!(decision.insecure);
     assert!(events(&store, "service.insecure.policy.enabled") >= 1);
@@ -526,7 +530,13 @@ fn per_service_insecure_execution_allows_unsigned_install_and_launch_with_warnin
 fn per_service_insecure_updates_allows_unsigned_update_and_emits_audit() {
     let (signer, public) = keypair();
     let mut store = PublisherTrustStore::in_memory(MASTER);
-    approve(&mut store, "acme", "acme-1", public, scope("acme", "widget"));
+    approve(
+        &mut store,
+        "acme",
+        "acme-1",
+        public,
+        scope("acme", "widget"),
+    );
     let cache = tempfile::tempdir().unwrap();
     let sha1 = sha(b"insecure update v1");
     let first = selection("widget", "acme/widget", "v1", &sha1);
@@ -536,13 +546,29 @@ fn per_service_insecure_updates_allows_unsigned_update_and_emits_audit() {
         .acquire_trusted(&first, Some(&manifest1), &mut store, NOW, true, true)
         .unwrap();
     store
-        .set_insecure_policy("widget", false, true, "operator", "allow unsigned update", NOW)
+        .set_insecure_policy(
+            "widget",
+            false,
+            true,
+            "operator",
+            "allow unsigned update",
+            NOW,
+        )
         .unwrap();
     let sha2 = sha(b"insecure update v2");
     let second = selection("widget", "acme/widget", "v2", &sha2);
     let (installer2, _) = prefill(cache.path(), &second);
     let updated = installer2
-        .update_trusted(&current, &second, None, None, &mut store, NOW + 1, true, true)
+        .update_trusted(
+            &current,
+            &second,
+            None,
+            None,
+            &mut store,
+            NOW + 1,
+            true,
+            true,
+        )
         .unwrap();
     assert!(updated.insecure_execution);
     assert_eq!(updated.sequence, current.sequence);
@@ -562,8 +588,7 @@ fn turning_insecure_flags_off_restores_deny_by_default() {
     let receipt = installer
         .acquire_trusted(&first, None, &mut store, NOW, true, true)
         .unwrap();
-    Installer::verify_launch_trusted(cache.path(), &first, &receipt, &mut store, NOW + 1)
-        .unwrap();
+    Installer::verify_launch_trusted(cache.path(), &first, &receipt, &mut store, NOW + 1).unwrap();
     store
         .set_insecure_policy("widget", false, false, "operator", "restore", NOW + 2)
         .unwrap();
@@ -621,19 +646,18 @@ fn unknown_publisher_and_bad_signatures_are_rejected() {
             .is_err()
     );
 
-    approve(&mut store, "acme", "acme-1", public, scope("acme", "widget"));
+    approve(
+        &mut store,
+        "acme",
+        "acme-1",
+        public,
+        scope("acme", "widget"),
+    );
     let mut tampered = signed(&selection, 1, "acme", "acme-1", &signer);
     tampered.manifest.sequence = 2;
     assert!(
         installer
-            .acquire_trusted(
-                &selection,
-                Some(&tampered),
-                &mut store,
-                NOW,
-                true,
-                true,
-            )
+            .acquire_trusted(&selection, Some(&tampered), &mut store, NOW, true, true,)
             .is_err()
     );
     let mut bad_signature = signed(&selection, 1, "acme", "acme-1", &signer);
@@ -657,7 +681,13 @@ fn unknown_publisher_and_bad_signatures_are_rejected() {
 fn repository_or_service_outside_scope_is_rejected() {
     let (signer, public) = keypair();
     let mut store = PublisherTrustStore::in_memory(MASTER);
-    approve(&mut store, "acme", "acme-1", public, scope("acme", "widget"));
+    approve(
+        &mut store,
+        "acme",
+        "acme-1",
+        public,
+        scope("acme", "widget"),
+    );
     let cache = tempfile::tempdir().unwrap();
     let installer = Installer::new(cache.path()).unwrap();
 
@@ -666,14 +696,7 @@ fn repository_or_service_outside_scope_is_rejected() {
     let manifest = signed(&wrong_repo, 1, "acme", "acme-1", &signer);
     assert!(
         installer
-            .acquire_trusted(
-                &wrong_repo,
-                Some(&manifest),
-                &mut store,
-                NOW,
-                true,
-                true,
-            )
+            .acquire_trusted(&wrong_repo, Some(&manifest), &mut store, NOW, true, true,)
             .is_err()
     );
 
@@ -682,14 +705,7 @@ fn repository_or_service_outside_scope_is_rejected() {
     let manifest = signed(&wrong_service, 1, "acme", "acme-1", &signer);
     assert!(
         installer
-            .acquire_trusted(
-                &wrong_service,
-                Some(&manifest),
-                &mut store,
-                NOW,
-                true,
-                true,
-            )
+            .acquire_trusted(&wrong_service, Some(&manifest), &mut store, NOW, true, true,)
             .is_err()
     );
 }
@@ -699,8 +715,20 @@ fn publisher_swap_is_rejected_even_for_another_approved_publisher() {
     let (signer_a, public_a) = keypair();
     let (signer_b, public_b) = keypair();
     let mut store = PublisherTrustStore::in_memory(MASTER);
-    approve(&mut store, "acme", "acme-1", public_a, scope("acme", "widget"));
-    approve(&mut store, "beta", "beta-1", public_b, scope("acme", "widget"));
+    approve(
+        &mut store,
+        "acme",
+        "acme-1",
+        public_a,
+        scope("acme", "widget"),
+    );
+    approve(
+        &mut store,
+        "beta",
+        "beta-1",
+        public_b,
+        scope("acme", "widget"),
+    );
     let cache = tempfile::tempdir().unwrap();
     let sha1 = sha(b"swap v1");
     let first = selection("widget", "acme/widget", "v1", &sha1);
@@ -732,7 +760,13 @@ fn publisher_swap_is_rejected_even_for_another_approved_publisher() {
 fn sequence_downgrade_is_rejected_on_update() {
     let (signer, public) = keypair();
     let mut store = PublisherTrustStore::in_memory(MASTER);
-    approve(&mut store, "acme", "acme-1", public, scope("acme", "widget"));
+    approve(
+        &mut store,
+        "acme",
+        "acme-1",
+        public,
+        scope("acme", "widget"),
+    );
     let cache = tempfile::tempdir().unwrap();
     let sha1 = sha(b"seq v1");
     let first = selection("widget", "acme/widget", "v1", &sha1);
@@ -785,7 +819,14 @@ fn expired_publisher_is_rejected_on_install_update_and_launch() {
     let manifest = signed(&expired_selection, 1, "acme", "short", &signer);
     assert!(
         installer
-            .acquire_trusted(&expired_selection, Some(&manifest), &mut store, NOW, true, true)
+            .acquire_trusted(
+                &expired_selection,
+                Some(&manifest),
+                &mut store,
+                NOW,
+                true,
+                true
+            )
             .is_err()
     );
 
@@ -830,14 +871,8 @@ fn expired_publisher_is_rejected_on_install_update_and_launch() {
             .is_err()
     );
     assert!(
-        Installer::verify_launch_trusted(
-            cache.path(),
-            &first,
-            &current,
-            &mut store,
-            NOW + 20,
-        )
-        .is_err()
+        Installer::verify_launch_trusted(cache.path(), &first, &current, &mut store, NOW + 20,)
+            .is_err()
     );
 }
 
@@ -845,7 +880,13 @@ fn expired_publisher_is_rejected_on_install_update_and_launch() {
 fn disabled_publisher_is_rejected_on_install_update_and_launch() {
     let (signer, public) = keypair();
     let mut store = PublisherTrustStore::in_memory(MASTER);
-    approve(&mut store, "acme", "acme-1", public, scope("acme", "widget"));
+    approve(
+        &mut store,
+        "acme",
+        "acme-1",
+        public,
+        scope("acme", "widget"),
+    );
     let cache = tempfile::tempdir().unwrap();
     let sha1 = sha(b"disabled v1");
     let first = selection("widget", "acme/widget", "v1", &sha1);
@@ -855,7 +896,13 @@ fn disabled_publisher_is_rejected_on_install_update_and_launch() {
         .acquire_trusted(&first, Some(&manifest1), &mut store, NOW, true, true)
         .unwrap();
     store
-        .set_publisher_status("acme", "acme-1", PublisherStatus::Disabled, "operator", NOW + 1)
+        .set_publisher_status(
+            "acme",
+            "acme-1",
+            PublisherStatus::Disabled,
+            "operator",
+            NOW + 1,
+        )
         .unwrap();
 
     assert!(
@@ -895,7 +942,13 @@ fn disabled_publisher_is_rejected_on_install_update_and_launch() {
 fn revoked_publisher_is_rejected_and_blocks_existing_service_launch() {
     let (signer, public) = keypair();
     let mut store = PublisherTrustStore::in_memory(MASTER);
-    approve(&mut store, "acme", "acme-1", public, scope("acme", "widget"));
+    approve(
+        &mut store,
+        "acme",
+        "acme-1",
+        public,
+        scope("acme", "widget"),
+    );
     let cache = tempfile::tempdir().unwrap();
     let sha1 = sha(b"revoked v1");
     let first = selection("widget", "acme/widget", "v1", &sha1);
@@ -905,7 +958,13 @@ fn revoked_publisher_is_rejected_and_blocks_existing_service_launch() {
         .acquire_trusted(&first, Some(&manifest1), &mut store, NOW, true, true)
         .unwrap();
     store
-        .set_publisher_status("acme", "acme-1", PublisherStatus::Revoked, "operator", NOW + 1)
+        .set_publisher_status(
+            "acme",
+            "acme-1",
+            PublisherStatus::Revoked,
+            "operator",
+            NOW + 1,
+        )
         .unwrap();
     assert!(
         Installer::verify_launch_trusted(cache.path(), &first, &current, &mut store, NOW + 2)
@@ -946,10 +1005,14 @@ fn tampered_swapped_and_rolled_back_trust_records_are_rejected() {
     let (_, other_public) = keypair();
     let trust_dir = tempfile::tempdir().unwrap();
     let mut store = PublisherTrustStore::open(trust_dir.path(), MASTER).unwrap();
-    approve(&mut store, "acme", "acme-1", public, scope("acme", "widget"));
-    let path = trust_dir
-        .path()
-        .join("trust/publishers/acme/acme-1.json");
+    approve(
+        &mut store,
+        "acme",
+        "acme-1",
+        public,
+        scope("acme", "widget"),
+    );
+    let path = trust_dir.path().join("trust/publishers/acme/acme-1.json");
     let original = fs::read(&path).unwrap();
     let mut value: Value = serde_json::from_slice(&original).unwrap();
     value["record"]["displayName"] = Value::String("tampered".into());
@@ -965,9 +1028,7 @@ fn tampered_swapped_and_rolled_back_trust_records_are_rejected() {
         scope("acme", "widget"),
     );
     fs::write(&path, &original).unwrap();
-    let beta_path = trust_dir
-        .path()
-        .join("trust/publishers/beta/beta-1.json");
+    let beta_path = trust_dir.path().join("trust/publishers/beta/beta-1.json");
     let beta_bytes = fs::read(&beta_path).unwrap();
     fs::write(&path, &beta_bytes).unwrap();
     assert!(store.get_publisher("acme", "acme-1").is_err());
@@ -982,22 +1043,25 @@ fn tampered_swapped_and_rolled_back_trust_records_are_rejected() {
     store
         .set_publisher_status("acme", "acme-1", PublisherStatus::Disabled, "operator", NOW)
         .unwrap();
-    let path = trust_dir
-        .path()
-        .join("trust/publishers/acme/acme-1.json");
+    let path = trust_dir.path().join("trust/publishers/acme/acme-1.json");
     fs::write(&path, &original).unwrap();
     assert!(store.get_publisher("acme", "acme-1").is_err());
     drop(store);
     let reopened = PublisherTrustStore::open(trust_dir.path(), MASTER).unwrap();
     assert!(reopened.get_publisher("acme", "acme-1").is_err());
-
 }
 
 #[test]
 fn tampered_install_receipt_and_payload_are_rejected_even_when_insecure() {
     let (signer, public) = keypair();
     let mut store = PublisherTrustStore::in_memory(MASTER);
-    approve(&mut store, "acme", "acme-1", public, scope("acme", "widget"));
+    approve(
+        &mut store,
+        "acme",
+        "acme-1",
+        public,
+        scope("acme", "widget"),
+    );
     let cache = tempfile::tempdir().unwrap();
     let sha1 = sha(b"receipt v1");
     let first = selection("widget", "acme/widget", "v1", &sha1);
@@ -1042,8 +1106,16 @@ fn namespace_isolation_rejects_tls_and_traversal_references() {
     assert!(insecure_policy_reference("trust/tls").is_err());
 
     let store = PublisherTrustStore::in_memory(MASTER);
-    assert!(store.get_publisher_by_reference("trust/tls/ca/root").is_err());
-    assert!(store.get_publisher_by_reference("trust/publishers/../x").is_err());
+    assert!(
+        store
+            .get_publisher_by_reference("trust/tls/ca/root")
+            .is_err()
+    );
+    assert!(
+        store
+            .get_publisher_by_reference("trust/publishers/../x")
+            .is_err()
+    );
 }
 
 #[test]
@@ -1053,7 +1125,13 @@ fn insecure_policy_is_never_inherited_by_another_service_or_dependency() {
     store
         .set_insecure_policy("widget", true, true, "operator", "widget only", NOW)
         .unwrap();
-    approve(&mut store, "acme", "acme-1", public, scope("acme", "dependency"));
+    approve(
+        &mut store,
+        "acme",
+        "acme-1",
+        public,
+        scope("acme", "dependency"),
+    );
     let cache = tempfile::tempdir().unwrap();
     let sha_widget = sha(b"widget unsigned");
     let widget = selection("widget", "acme/widget", "v1", &sha_widget);
@@ -1093,17 +1171,17 @@ fn insecure_policy_is_never_inherited_by_another_service_or_dependency() {
             .is_err()
     );
     store
-        .set_publisher_status("acme", "acme-1", PublisherStatus::Revoked, "operator", NOW + 2)
+        .set_publisher_status(
+            "acme",
+            "acme-1",
+            PublisherStatus::Revoked,
+            "operator",
+            NOW + 2,
+        )
         .unwrap();
     assert!(
-        Installer::verify_launch_trusted(
-            cache.path(),
-            &dependency,
-            &current,
-            &mut store,
-            NOW + 3,
-        )
-        .is_err()
+        Installer::verify_launch_trusted(cache.path(), &dependency, &current, &mut store, NOW + 3,)
+            .is_err()
     );
     let _: Option<InsecurePolicyRecord> = store.get_insecure_policy("dependency").unwrap();
     assert!(store.get_insecure_policy("dependency").unwrap().is_none());

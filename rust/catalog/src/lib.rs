@@ -804,10 +804,7 @@ impl Installer {
                         if allow_insecure_execution {
                             insecure = true;
                             let mut metadata = std::collections::BTreeMap::new();
-                            metadata.insert(
-                                "gate".into(),
-                                Value::String("install".into()),
-                            );
+                            metadata.insert("gate".into(), Value::String("install".into()));
                             store.record_insecure_event(
                                 "trust.install.insecure",
                                 &selection.service_id,
@@ -846,13 +843,8 @@ impl Installer {
             }
         }
         let base = self.acquire_verified_payload(selection, manifest_sha.as_deref(), offline)?;
-        let mut receipt = build_trusted_receipt(
-            &base,
-            publisher.as_ref(),
-            sequence,
-            insecure,
-            now_unix,
-        )?;
+        let mut receipt =
+            build_trusted_receipt(&base, publisher.as_ref(), sequence, insecure, now_unix)?;
         store.seal_install_receipt(&mut receipt)?;
         persist_trusted_receipt(&base.root, &receipt)?;
         Ok(receipt)
@@ -1065,10 +1057,9 @@ impl Installer {
             && receipt.version == selection.version
             && receipt.repository == selection.repo
             && receipt.asset == selection.asset_name
-            && selection
-                .sha256
-                .as_ref()
-                .is_none_or(|selected| pin(selected).ok().as_deref() == Some(receipt.sha256.as_str()));
+            && selection.sha256.as_ref().is_none_or(|selected| {
+                pin(selected).ok().as_deref() == Some(receipt.sha256.as_str())
+            });
         if !selection_matches {
             store.record_gate_denial(
                 "launch",
@@ -1078,7 +1069,9 @@ impl Installer {
                 "trusted receipt selection mismatch",
                 now_unix,
             );
-            return Err(invalid("trusted installation receipt does not match selection"));
+            return Err(invalid(
+                "trusted installation receipt does not match selection",
+            ));
         }
         checked_directories(cache_root)?;
         real_dir(cache_root)?;
@@ -1232,7 +1225,10 @@ fn build_trusted_receipt(
     })
 }
 
-fn persist_trusted_receipt(payload_root: &Path, receipt: &trust::TrustedInstallReceipt) -> Result<()> {
+fn persist_trusted_receipt(
+    payload_root: &Path,
+    receipt: &trust::TrustedInstallReceipt,
+) -> Result<()> {
     let active = payload_root
         .parent()
         .ok_or_else(|| invalid("invalid cache payload root"))?;
@@ -1805,7 +1801,8 @@ mod tests {
         bytes[30..39].copy_from_slice(b"../escape");
         assert!(extract(&bytes, "zip", root.path()).is_err());
         assert!(!root.path().parent().unwrap().join("escape").exists());
-    }    fn trust_fixture_selection(service_id: &str, repo: &str, sha: &str) -> Selection {
+    }
+    fn trust_fixture_selection(service_id: &str, repo: &str, sha: &str) -> Selection {
         Selection {
             service_id: service_id.into(),
             version: "1".into(),
@@ -1896,8 +1893,7 @@ mod tests {
             sha256: sha.clone(),
             sequence: 1,
         };
-        let signed =
-            trust::SignedReleaseManifest::sign(manifest, "acme", "acme-1", &key).unwrap();
+        let signed = trust::SignedReleaseManifest::sign(manifest, "acme", "acme-1", &key).unwrap();
         let root = tempfile::tempdir().unwrap();
         let mut installer = Installer::new(root.path()).unwrap();
         trust_responses(&mut installer, &selection, archive, true);
@@ -1930,12 +1926,7 @@ mod tests {
         let wrong_root = tempfile::tempdir().unwrap();
         let mut wrong_installer = Installer::new(wrong_root.path()).unwrap();
         let wrong_selection = trust_fixture_selection("trusted-demo", "acme/trusted-demo", &sha);
-        trust_responses(
-            &mut wrong_installer,
-            &wrong_selection,
-            wrong_archive,
-            false,
-        );
+        trust_responses(&mut wrong_installer, &wrong_selection, wrong_archive, false);
         assert!(
             wrong_installer
                 .acquire_trusted(
@@ -1984,12 +1975,7 @@ mod tests {
         let wrong_selection =
             trust_fixture_selection("unsigned-demo", "acme/unsigned-demo", &"a".repeat(64));
         let wrong_archive = zip_bytes("bin/tool", b"different payload");
-        trust_responses(
-            &mut wrong_installer,
-            &wrong_selection,
-            wrong_archive,
-            false,
-        );
+        trust_responses(&mut wrong_installer, &wrong_selection, wrong_archive, false);
         assert!(
             wrong_installer
                 .acquire_trusted(&wrong_selection, None, &mut store, 100, true, false)

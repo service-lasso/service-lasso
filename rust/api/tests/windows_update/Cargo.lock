@@ -947,6 +947,7 @@ dependencies = [
  "flate2",
  "fs2",
  "reqwest",
+ "ring",
  "serde",
  "serde_json",
  "sha2",
