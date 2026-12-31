@@ -2,6 +2,7 @@
 //! Partial initialization is deliberately retained and must fail closed.
 use crate::{Error, Result, io};
 use cap_std::fs::Dir;
+use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -67,26 +68,45 @@ fn names(workspace: &Path, parent: &Dir) -> Result<Names> {
 /// attempted on failure: any surviving sibling causes future resolution to fail.
 fn initialize_fresh_operator_layout(workspace: &Path) -> Result<()> {
     let parent = io::root(workspace.parent().ok_or(Error::UnsafePath)?)?;
+    initialize_using(workspace, parent, || {})
+}
+
+fn initialize_using(workspace: &Path, parent: Dir, after_hold: impl FnOnce()) -> Result<()> {
     let n = names(workspace, &parent)?;
-    for path in [
-        workspace.to_path_buf(),
-        n.parent.join(&n.intent),
-        n.parent.join(&n.sentinel),
-        n.parent.join(&n.cache),
+    after_hold();
+    let workspace_name = workspace.file_name().ok_or(Error::UnsafePath)?;
+    for name in [
+        workspace_name,
+        n.intent.as_ref(),
+        n.sentinel.as_ref(),
+        n.cache.as_ref(),
     ] {
-        match std::fs::symlink_metadata(path) {
+        match parent.symlink_metadata(name) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
             _ => return Err(Error::UnsafePath),
         }
     }
-    io::create_private(&n.parent.join(&n.intent))?;
-    let intent = io::child(&parent, &n.intent, false)?;
-    io::private_owner(&intent.try_clone()?.into_std_file())?;
-    let ws = crate::create_private_workspace(workspace)?;
+    // All created objects are relative to the single held parent. If its
+    // name changes, validation refuses; no replacement parent is mutated.
+    let intent = io::new_directory(&parent, n.intent.as_ref())?;
+    let root = io::new_directory(&parent, workspace_name)?;
+    let service = io::child(&root, ".service-lasso", true)?;
+    let state = io::child(&service, "native-state", true)?;
+    let lease = io::open(&state, "lease", true)?.into_std();
+    lease.try_lock_exclusive().map_err(|_| Error::Busy)?;
+    let ws = crate::Workspace {
+        path: workspace.to_path_buf(),
+        root,
+        state,
+        lease,
+        broker_native: None,
+        _not_sync: std::marker::PhantomData,
+    };
+    ws.verify()?;
+    ws.recover()?;
+    let root = ws.root.try_clone()?;
     drop(ws);
-    io::create_private(&n.parent.join(&n.cache))?;
-    let root = io::root(workspace)?;
-    let cache = io::root(&n.parent.join(&n.cache))?;
+    let cache = io::new_directory(&parent, n.cache.as_ref())?;
     io::private_owner(&root.try_clone()?.into_std_file())?;
     io::private_owner(&cache.try_clone()?.into_std_file())?;
     let value = Binding {
@@ -100,8 +120,7 @@ fn initialize_fresh_operator_layout(workspace: &Path) -> Result<()> {
         "binding.json",
         &serde_json::to_vec(&value).map_err(|_| Error::Corrupt)?,
     )?;
-    io::create_private(&n.parent.join(&n.sentinel))?;
-    let sentinel = io::child(&parent, &n.sentinel, false)?;
+    let sentinel = io::new_directory(&parent, n.sentinel.as_ref())?;
     io::write_new(
         &sentinel,
         "binding.json",
@@ -207,6 +226,28 @@ mod tests {
         std::fs::remove_dir_all(parent.path().join(n.sentinel)).unwrap();
         assert!(resolve_fresh_operator_layout(&workspace).is_err());
     }
+    #[cfg(unix)]
+    #[test]
+    fn replaced_parent_never_mutates_the_replacement() {
+        use std::os::unix::fs::PermissionsExt;
+        let outer = tempfile::tempdir().unwrap();
+        let original = outer.path().join("parent");
+        let moved = outer.path().join("moved");
+        std::fs::create_dir(&original).unwrap();
+        std::fs::set_permissions(&original, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let held = io::root(&original).unwrap();
+        let workspace = original.join("workspace");
+        let result = initialize_using(&workspace, held, || {
+            std::fs::rename(&original, &moved).unwrap();
+            std::fs::create_dir(&original).unwrap();
+            std::fs::set_permissions(&original, std::fs::Permissions::from_mode(0o700)).unwrap();
+            std::fs::write(original.join("foreign"), b"keep").unwrap();
+        });
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(original.join("foreign")).unwrap(), b"keep");
+        assert_eq!(std::fs::read_dir(&original).unwrap().count(), 1);
+    }
+
     #[test]
     fn preexisting_data_is_not_adopted() {
         let parent = tempfile::tempdir().unwrap();
