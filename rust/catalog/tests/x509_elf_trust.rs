@@ -287,11 +287,28 @@ fn scope(repo: &str, service: &str) -> PublisherScope {
     }
 }
 
+fn linux_x64_host() -> Host {
+    Host {
+        platform: "linux".into(),
+        arch: "x64".into(),
+    }
+}
+
 fn selection(service_id: &str, repo: &str, tag: &str, sha256: &str) -> Selection {
+    selection_for_host(service_id, repo, tag, sha256, Host::current())
+}
+
+fn selection_for_host(
+    service_id: &str,
+    repo: &str,
+    tag: &str,
+    sha256: &str,
+    host: Host,
+) -> Selection {
     Selection {
         service_id: service_id.into(),
         version: tag.trim_start_matches('v').into(),
-        host: Host::current(),
+        host,
         platform_key: "default".into(),
         repo: repo.into(),
         tag: tag.into(),
@@ -311,12 +328,7 @@ fn elf_bytes(marker: &[u8]) -> Vec<u8> {
     bytes[4] = 2;
     bytes[5] = 1;
     bytes[6] = 1;
-    let machine = match Host::current().arch.as_str() {
-        "arm64" => 183u16,
-        "ia32" => 3u16,
-        _ => 62u16,
-    };
-    bytes[18..20].copy_from_slice(&machine.to_le_bytes());
+    bytes[18..20].copy_from_slice(&62u16.to_le_bytes());
     for (index, byte) in marker.iter().enumerate() {
         bytes.push(*byte ^ (index as u8));
     }
@@ -817,7 +829,13 @@ fn elf_binaries_verify_for_ed25519_and_x509_signed_manifests() {
     let elf = elf_bytes(b"valid binary");
     let elf_digest = sha(&elf);
     let digest = sha(b"ed elf archive");
-    let sel = selection("ed-widget", "acme/ed-widget", "v1", &digest);
+    let sel = selection_for_host(
+        "ed-widget",
+        "acme/ed-widget",
+        "v1",
+        &digest,
+        linux_x64_host(),
+    );
     let elf_map = BTreeMap::from([("bin/tool".to_owned(), elf_digest.clone())]);
     let m = manifest(&sel, 1, elf_map.clone());
     let payload = m.payload_bytes().unwrap();
@@ -856,7 +874,13 @@ fn elf_binaries_verify_for_ed25519_and_x509_signed_manifests() {
             NOW,
         )
         .unwrap();
-    let xsel = selection("x-widget", "acme/x-widget", "v1", &sha(b"x elf archive"));
+    let xsel = selection_for_host(
+        "x-widget",
+        "acme/x-widget",
+        "v1",
+        &sha(b"x elf archive"),
+        linux_x64_host(),
+    );
     let xsigned = signed_with_leaf(
         &xsel,
         1,
@@ -897,7 +921,7 @@ fn elf_tamper_unlisted_unsigned_and_insecure_override_with_audit() {
 
     // Tampered ELF (manifest expects original bytes, payload has modified bytes).
     let digest = sha(b"tampered archive");
-    let sel = selection("widget", "acme/widget", "v1", &digest);
+    let sel = selection_for_host("widget", "acme/widget", "v1", &digest, linux_x64_host());
     let signed =
         SignedReleaseManifest::sign(manifest(&sel, 1, expected.clone()), "ed", "ed-1", &ed_key)
             .unwrap();
@@ -910,7 +934,13 @@ fn elf_tamper_unlisted_unsigned_and_insecure_override_with_audit() {
     );
 
     // Unlisted ELF in payload.
-    let sel_unlisted = selection("widget", "acme/widget", "v2", &sha(b"unlisted archive"));
+    let sel_unlisted = selection_for_host(
+        "widget",
+        "acme/widget",
+        "v2",
+        &sha(b"unlisted archive"),
+        linux_x64_host(),
+    );
     let signed_unlisted = SignedReleaseManifest::sign(
         manifest(&sel_unlisted, 2, BTreeMap::new()),
         "ed",
@@ -938,7 +968,13 @@ fn elf_tamper_unlisted_unsigned_and_insecure_override_with_audit() {
     );
 
     // Unsigned / missing signature manifest.
-    let sel_unsigned = selection("widget", "acme/widget", "v3", &sha(b"unsigned archive"));
+    let sel_unsigned = selection_for_host(
+        "widget",
+        "acme/widget",
+        "v3",
+        &sha(b"unsigned archive"),
+        linux_x64_host(),
+    );
     let mut unsigned = manifest(&sel_unsigned, 3, expected.clone());
     unsigned.sequence = 3;
     let unsigned_signed = SignedReleaseManifest::with_signature(unsigned, "ed", "ed-1", Vec::new());
@@ -965,7 +1001,13 @@ fn elf_tamper_unlisted_unsigned_and_insecure_override_with_audit() {
     store
         .set_insecure_policy("widget", true, true, "operator", "fixture bypass", NOW)
         .unwrap();
-    let sel_bypass = selection("widget", "acme/widget", "v4", &sha(b"bypass archive"));
+    let sel_bypass = selection_for_host(
+        "widget",
+        "acme/widget",
+        "v4",
+        &sha(b"bypass archive"),
+        linux_x64_host(),
+    );
     let signed_bypass = SignedReleaseManifest::sign(
         manifest(&sel_bypass, 4, expected.clone()),
         "ed",
