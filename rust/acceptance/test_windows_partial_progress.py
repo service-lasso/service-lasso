@@ -86,9 +86,11 @@ class Partial(unittest.TestCase):
         row = sample(); expected = binding(row)
         result = dict(qualified=False, scope=row["host"] + "-packaged-gateway-supervised-development",
                       oldJobEmpty=True, oldJobDisposition="disposed-after-gateway-exit", stateFixture="b" * 64,
-                      wrongOwnerRefusedUnchanged=True, keyboardExactlyOnce=True, retainedData=True,
+                      wrongOwnerRefusedUnchanged=True, keyboardExactlyOnce=True, retainedData=True, exactReplayStable=True,
                       completedEffectUnchanged=True, clientCacheUnchanged=True, clientCatalogUnchanged=True,
                       cliReconnected=dict(launcher=row["launcherImage"], cli=row["cliImage"], denied=False),
+                      retainedTerminalReconnect=dict(sameTerminal=True, observedLoss=True, freshReconnect=True,
+                                                     nativeKeyboard=True, terminalRestored=True, columns=80, rows=24),
                       launcherRecoveryQualified=False)
         receipt = progress.supervised(result, expected, row)
         self.assertNotIn("supervised-gateway-positive", receipt["remaining"])
@@ -96,6 +98,8 @@ class Partial(unittest.TestCase):
         for change in (lambda x: x.update(launcherRecoveryQualified=True),
                        lambda x: x.update(oldJobDisposition="natural"),
                        lambda x: x.update(wrongOwnerRefusedUnchanged=1),
+                       lambda x: x.update(exactReplayStable=False),
+                       lambda x: x["retainedTerminalReconnect"].update(observedLoss=False),
                        lambda x: x["cliReconnected"].update(denied=0),
                        lambda x: x.update(privatePath="not-allowed")):
             altered = deepcopy(result); change(altered)

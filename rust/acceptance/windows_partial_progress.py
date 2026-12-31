@@ -168,17 +168,24 @@ def supervised(result, expected, keyboard):
     """Bind the supplemental direct-gateway result to locally reverified inputs."""
     validate(keyboard, expected)
     required = {"qualified", "scope", "oldJobEmpty", "oldJobDisposition", "stateFixture",
-                "wrongOwnerRefusedUnchanged", "keyboardExactlyOnce", "retainedData",
+                "wrongOwnerRefusedUnchanged", "keyboardExactlyOnce", "retainedData", "exactReplayStable",
                 "completedEffectUnchanged", "clientCacheUnchanged", "clientCatalogUnchanged",
-                "cliReconnected", "launcherRecoveryQualified"}
+                "cliReconnected", "retainedTerminalReconnect", "launcherRecoveryQualified"}
     require(type(result) is dict and set(result) == required and result["qualified"] is False
             and result["scope"] == expected["host"] + "-packaged-gateway-supervised-development"
             and result["oldJobDisposition"] == "disposed-after-gateway-exit"
             and type(result["stateFixture"]) is str and re.fullmatch(r"[0-9a-f]{64}", result["stateFixture"])
             and result["launcherRecoveryQualified"] is False)
-    for key in ("oldJobEmpty", "wrongOwnerRefusedUnchanged", "keyboardExactlyOnce", "retainedData",
+    for key in ("oldJobEmpty", "wrongOwnerRefusedUnchanged", "keyboardExactlyOnce", "retainedData", "exactReplayStable",
                 "completedEffectUnchanged", "clientCacheUnchanged", "clientCatalogUnchanged"):
         require(result[key] is True)
+    require(type(result["retainedTerminalReconnect"]) is dict
+            and result["retainedTerminalReconnect"] == dict(sameTerminal=True, observedLoss=True,
+                freshReconnect=True, nativeKeyboard=True, terminalRestored=True, columns=80, rows=24)
+            and all(result["retainedTerminalReconnect"][key] is True for key in
+                    ("sameTerminal", "observedLoss", "freshReconnect", "nativeKeyboard", "terminalRestored"))
+            and type(result["retainedTerminalReconnect"]["columns"]) is int
+            and type(result["retainedTerminalReconnect"]["rows"]) is int)
     require(type(result["cliReconnected"]) is dict and set(result["cliReconnected"]) == {"launcher", "cli", "denied"}
             and result["cliReconnected"]["launcher"] == expected["launcherImage"]
             and result["cliReconnected"]["cli"] == expected["cliImage"]

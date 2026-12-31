@@ -142,11 +142,19 @@ def signed_identity(signed, output, target):
     require(type(relative) is str and re.fullmatch(r"drivers/debug/deps/windows_update-[0-9a-f]{8,64}\.exe", relative),
             "signed test path")
     test = output.joinpath(*relative.split("/"))
-    require(test.parent.samefile(output / "drivers/debug/deps") and not test.is_symlink(), "signed test path")
-    for path, expected in ((test, signed["testSha256"]),
-                           (output / "drivers/debug/update-recovery-worker.exe", signed["recoveryFixture"])):
-        with path.open("rb") as stream:
-            binary = stream.read(inputs.LIMIT + 1)
+    try:
+        same_directory = test.parent.samefile(output / "drivers/debug/deps")
+    except OSError:
+        raise ValueError("signed test directory unavailable") from None
+    require(same_directory and not test.is_symlink(), "signed test path")
+    for path, expected, unavailable in ((test, signed["testSha256"], "signed test image unavailable"),
+                           (output / "drivers/debug/update-recovery-worker.exe", signed["recoveryFixture"],
+                            "signed recovery image unavailable")):
+        try:
+            with path.open("rb") as stream:
+                binary = stream.read(inputs.LIMIT + 1)
+        except OSError:
+            raise ValueError(unavailable) from None
         require(0 < len(binary) <= inputs.LIMIT and hashlib.sha256(binary).hexdigest() == expected,
                 "signed fixture identity")
         inputs.native(binary, target)

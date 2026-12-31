@@ -31,6 +31,7 @@ on:
       - rust/acceptance/windows_reconnected.py
       - rust/acceptance/test_windows_reconnected.py
       - rust/acceptance/windows_supervised_recovery.py
+      - rust/acceptance/windows_retained_terminal.py
       - rust/acceptance/windows_signed_diagnostic.py
       - rust/acceptance/test_windows_signed_diagnostic.py
       - rust/acceptance/windows_diagnostics.py
@@ -81,6 +82,7 @@ on:
       - rust/acceptance/windows_reconnected.py
       - rust/acceptance/test_windows_reconnected.py
       - rust/acceptance/windows_supervised_recovery.py
+      - rust/acceptance/windows_retained_terminal.py
       - rust/acceptance/windows_signed_diagnostic.py
       - rust/acceptance/test_windows_signed_diagnostic.py
       - rust/acceptance/windows_diagnostics.py

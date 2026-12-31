@@ -80,6 +80,13 @@ class Receipt(unittest.TestCase):
                              "drivers\\debug\\deps\\" + test.name):
                     with self.assertRaises(ValueError):
                         signed_identity({**signed, "testPath": path}, root, self.target)
+                test.unlink()
+                with self.assertRaisesRegex(ValueError, "^signed test image unavailable$"):
+                    signed_identity(signed, root, self.target)
+                test.write_bytes(b"generated test fixture")
+                recovery.unlink()
+                with self.assertRaisesRegex(ValueError, "^signed recovery image unavailable$"):
+                    signed_identity(signed, root, self.target)
 
     def test_missing_mixed_and_spoofed_results_refused(self):
         changes = [lambda r: r.pop("keyboardReload"), lambda r: r.update(qualified=0),

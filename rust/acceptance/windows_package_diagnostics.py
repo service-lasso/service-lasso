@@ -9,7 +9,13 @@ DETAILS = {"producer host", "producer source path", "producer source identity", 
            "producer script materialization", "producer source drift", "producer destination", "producer receipt",
            "producer archive", "producer executable", "producer execution output", "producer execution identity",
            "producer execution help", "producer output mismatch", "builder target", "CLI revision", "Core revision",
-           "archive name", "archive digest", "CLI provenance", "wrong or dirty core", "wrong or dirty cli", "wrong or dirty tui"}
+           "archive name", "archive digest", "CLI provenance", "wrong or dirty core", "wrong or dirty cli", "wrong or dirty tui",
+           "retained terminal readiness", "retained terminal loss", "retained terminal response", "retained terminal result",
+           "retained terminal exit", "retained terminal reader", "retained terminal lifetime", "retained endpoint",
+           "supervised replay capture", "supervised replay identity", "supervised exact replay", "supervised replay terminal",
+           "supervised post-shutdown replay effect", "signed source revalidation unavailable",
+           "signed fixture revalidation unavailable", "signed receipt write unavailable", "signed test directory unavailable",
+           "signed test image unavailable", "signed recovery image unavailable"}
 
 
 def project(phase, error):

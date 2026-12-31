@@ -13,7 +13,7 @@ import subprocess
 import sys
 import threading
 import time
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from windows_owned_job import OwnedJob
 from windows_process_handles import Held, child, parents
@@ -76,12 +76,14 @@ def run(home, output, sources, pins, host, inputs, verify_sources):
                SERVICE_LASSO_API_TOKEN=token, LASSO_OBSERVER_TOKEN=secrets.token_hex(32))
     argv = [str(gateway_path), str(workspace), str(services), str(custodian_path), str(worker_path)]
     original, successor, wrong = (secrets.token_bytes(32) for _ in range(3))
-    job, handles, reader = None, [], None
+    job, handles, reader, retained_terminal = None, [], None, None
+    terminal_thread, terminal_process = None, None
 
-    def launch(key, prior=None):
+    def launch(key, prior=None, fixed_port=None):
         nonlocal job, handles, reader
         profile = dict(env, LASSO_SUPERVISED_HTTP="resume-v1" if prior else "start-v1")
-        job = OwnedJob(argv, cwd=root, env=profile, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        command = argv if fixed_port is None else [*argv, "--port", str(fixed_port), "--port-policy", "fixed"]
+        job = OwnedJob(command, cwd=root, env=profile, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         owner = job.process
         held = Held(owner.pid, gateway_path, expected["lasso-gateway.exe"], terminate_access=True); handles.append(held)
         owner.stdin.write(key + (prior or b"")); owner.stdin.flush()
@@ -155,7 +157,9 @@ def run(home, output, sources, pins, host, inputs, verify_sources):
         run_dir, = [p for p in runs.iterdir() if len(p.name) == 64 and p.is_dir()]
         data = run_dir / "data"; (data / "first").write_bytes(b"ok")
         require(not (data / "effects").exists(), "supervised prior effect")
+        replay_file = root / "private-replay.json"
         driver_env = dict(env, WIN_RELOAD_HOME=str(home), WIN_RELOAD_CONFIG_HOME=str(config),
+                          WIN_REPLAY_CAPTURE=str(replay_file),
                           WIN_RELOAD_LAUNCHER=str(launcher), WIN_RELOAD_TUI=str(tui),
                           WIN_RELOAD_LAUNCHER_SHA=digest(launcher), WIN_RELOAD_TUI_SHA=pins["tui"]["binarySha256"],
                           RELOAD_TEST_ORIGIN=ready["api"], RELOAD_TEST_ADMIN_TOKEN=token, RELOAD_TEST_SERVICE="demo",
@@ -174,13 +178,42 @@ def run(home, output, sources, pins, host, inputs, verify_sources):
             terminal.wait_empty([], 15); terminal.close(); terminal = None
         finally:
             if terminal is not None: terminal.abort([])
-        require((data / "effects").read_bytes() == b"x" and not service.exited(0), "supervised effect")
+        require((data / "effects").read_bytes() == b"x" and not service.exited(0)
+                and replay_file.is_file() and not replay_file.is_symlink() and replay_file.stat().st_size <= 65536,
+                "supervised effect")
+        replay = json.loads(replay_file.read_bytes())
+        require(set(replay) == {"path", "body", "response"}
+                and replay["path"] == "/api/operator/v2/services/demo/execute"
+                and set(replay["body"]) == {"planId", "expectedRevision", "idempotencyKey", "confirmationId", "confirmationResponse"}
+                and replay["response"]["data"]["kind"] == "accepted", "supervised replay capture")
+        operation_id = replay["response"]["data"]["operation"]["operationId"]
+        require(type(operation_id) is str and bool(operation_id), "supervised replay identity")
         require(request(url, "/api/services/demo/stop", {"confirm": True})["state"]["running"] is False,
                 "supervised service stop")
         require(service.exited(10000), "supervised service exit")
+        # A separate owned terminal remains alive while the old gateway Job
+        # exits; its relay observes actual failed and resumed requests.
+        retained_driver = Path(__file__).with_name("windows_retained_terminal.py")
+        retained_terminal = OwnedJob([sys.executable, "-I", "-B", str(retained_driver)], cwd=home,
+                                     env=driver_env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        terminal_events = queue.Queue()
+        terminal_process = retained_terminal.process
+        def terminal_reader():
+            try:
+                while True:
+                    line = terminal_process.stdout.readline(4097)
+                    if not line: break
+                    terminal_events.put(line)
+            finally:
+                terminal_events.put(None)
+        terminal_thread = threading.Thread(target=terminal_reader, daemon=True); terminal_thread.start()
+        require(terminal_events.get(timeout=40) == b"READY\n", "retained terminal readiness")
         locator = (workspace / ".service-lasso/native-instance.json").read_bytes()
         require(original not in locator and original.hex().encode() not in locator, "supervisor key disclosure")
         finish(owner, crash=True)
+        require(retained_terminal.process.poll() is None, "retained terminal lifetime")
+        retained_terminal.process.stdin.write(b"OBSERVE_LOSS\n"); retained_terminal.process.stdin.flush()
+        require(terminal_events.get(timeout=30) == b"LOSS\n", "retained terminal loss")
         before = windows_workspace_snapshot.snapshot(workspace)
         # Wrong prior key must fail without altering the generated workspace.
         job = OwnedJob(argv, cwd=root, env=dict(env, LASSO_SUPERVISED_HTTP="resume-v1"),
@@ -192,23 +225,62 @@ def run(home, output, sources, pins, host, inputs, verify_sources):
         job.wait_empty(handles, 15); job.close(); job = None
         denied_held.close(); handles.clear()
         require(windows_workspace_snapshot.snapshot(workspace) == before, "supervised refusal changed workspace")
-        owner, gateway, ready, url = launch(successor, original)
+        prior_port = url.port
+        owner, gateway, ready, url = launch(successor, original, prior_port)
+        require(ready["api"] == f"http://127.0.0.1:{prior_port}", "retained endpoint")
+        require(retained_terminal.process.poll() is None, "retained terminal lifetime")
+        retained_terminal.process.stdin.write(b"OBSERVE_RESUME\n"); retained_terminal.process.stdin.flush()
+        terminal_row = terminal_events.get(timeout=40)
+        require(terminal_row is not None and len(terminal_row) <= 4096, "retained terminal response")
+        terminal_result = json.loads(terminal_row)
+        require(terminal_result == dict(sameTerminal=True, observedLoss=True, freshReconnect=True,
+                                        nativeKeyboard=True, terminalRestored=True, columns=80, rows=24),
+                "retained terminal result")
+        retained_terminal.process.stdin.close()
+        require(retained_terminal.process.wait(timeout=20) == 0, "retained terminal exit")
+        retained_terminal.wait_empty([], 15); retained_terminal.close(); retained_terminal = None
+        terminal_thread.join(timeout=5); require(not terminal_thread.is_alive(), "retained terminal reader")
+        terminal_process.stdout.close(); terminal_process.stderr.close()
+        terminal_thread, terminal_process = None, None
         require((workspace / ".service-lasso/native-instance.json").read_bytes() != locator, "supervised locator rotation")
+        replayed = request(url, replay["path"], replay["body"])
+        require(replayed["data"]["kind"] == "accepted"
+                and replayed["data"]["operation"]["operationId"] == operation_id, "supervised exact replay")
+        deadline = time.monotonic() + 20
+        terminal = None
+        while time.monotonic() < deadline:
+            terminal = request(url, "/api/operator/v2/operations/" + quote(operation_id, safe=""))["data"]["operation"]
+            require(terminal["operationId"] == operation_id, "supervised replay identity")
+            if terminal["status"] in ("succeeded", "failed", "cancelled", "unknown"):
+                break
+            time.sleep(.05)
+        require(terminal is not None and terminal["status"] == "succeeded"
+                and (data / "effects").read_bytes() == b"x", "supervised replay terminal")
         cli_reopened = windows_reconnected.verify(lambda path: request(url, path), data, home, launcher, cli, tui,
                                                    pins, env, token, ready["api"], baseline)
         finish(owner)
+        require((data / "first").read_bytes() == b"ok" and (data / "effects").read_bytes() == b"x",
+                "supervised post-shutdown replay effect")
         require(digest(state) == state_sha and digest(fixture) == fixture_sha, "supervised fixture drift")
         for name, sha in expected.items():
             require(digest(bins / name) == sha, "supervised image drift")
         verify_sources()
         return dict(qualified=False, scope=host + "-packaged-gateway-supervised-development", oldJobEmpty=True, oldJobDisposition="disposed-after-gateway-exit",
-                    stateFixture=state_sha, wrongOwnerRefusedUnchanged=True, keyboardExactlyOnce=True, retainedData=True,
+                    stateFixture=state_sha, wrongOwnerRefusedUnchanged=True, keyboardExactlyOnce=True, retainedData=True, exactReplayStable=True,
                     completedEffectUnchanged=True, clientCacheUnchanged=True, clientCatalogUnchanged=True,
                     cliReconnected=cli_reopened, launcherRecoveryQualified=False)
     finally:
-        if job is not None:
-            job.abort(handles)
-        if reader is not None:
-            reader.join(timeout=5)
-            require(not reader.is_alive(), "supervised cleanup reader")
-        for held in reversed(handles): held.close()
+        try:
+            if retained_terminal is not None:
+                retained_terminal.abort([])
+            if terminal_thread is not None:
+                terminal_thread.join(timeout=5)
+                require(not terminal_thread.is_alive(), "retained terminal reader")
+                terminal_process.stdout.close(); terminal_process.stderr.close()
+        finally:
+            if job is not None:
+                job.abort(handles)
+            if reader is not None:
+                reader.join(timeout=5)
+                require(not reader.is_alive(), "supervised cleanup reader")
+            for held in reversed(handles): held.close()

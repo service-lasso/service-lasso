@@ -113,10 +113,19 @@ def run(sources, output, host):
         try:
             signed = phase("signed-update", lambda: windows_signed_update.run(home, output, sources, current, host, inputs))
             def verify_signed():
-                verify_sources()
-                row = windows_partial_progress.independent(
-                    "signed-update", signed, pins, output, host, source_revision, run_id, attempt, expected, producer)
-                windows_partial_progress.write_independent(output / "signed-partial.json", row)
+                try:
+                    verify_sources()
+                except OSError:
+                    raise ValueError("signed source revalidation unavailable") from None
+                try:
+                    row = windows_partial_progress.independent(
+                        "signed-update", signed, pins, output, host, source_revision, run_id, attempt, expected, producer)
+                except OSError:
+                    raise ValueError("signed fixture revalidation unavailable") from None
+                try:
+                    windows_partial_progress.write_independent(output / "signed-partial.json", row)
+                except OSError:
+                    raise ValueError("signed receipt write unavailable") from None
                 return True
             signed_verified = phase("signed-update", verify_signed)
         except BaseException:
