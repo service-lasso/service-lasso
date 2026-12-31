@@ -302,3 +302,11 @@ perform an explicit user-selected cutover. In-place floor removal, journal repai
 implicit data migration or automatic rollback is not authorized by this candidate.
 If compatibility or a safe user-controlled downgrade cannot be proved, keep the
 feature unqualified rather than changing the minimum-reader guard.
+
+Compatibility detail: the current reader validates a present minimum-reader
+field against the single `FENCED_READER_VERSION` value 2. Merely replacing that
+constant with 3 would reject existing v2 workspaces. Any reviewed evolution must
+continue to admit the existing v1-absent and v2 formats while separately admitting
+v3 and preserving monotonic reader transitions; exercise real existing v1/v2
+and prior readers. This is a requirement for design review, not approval to change
+that validator.
