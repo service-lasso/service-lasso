@@ -6,6 +6,7 @@ mod cold;
 mod operator;
 mod qualification;
 mod transport;
+pub mod trust;
 mod update;
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
@@ -554,6 +555,692 @@ impl Installer {
         read_receipt(&active, s)
     }
 }
+
+fn validate_trusted_selection(s: &Selection) -> Result<()> {
+    if s.host != Host::current() {
+        return Err(invalid("artifact host differs from current process"));
+    }
+    safe_path(&s.command)?;
+    if s.repo.split('/').count() != 2
+        || s.tag.is_empty()
+        || !matches!(s.archive_type.as_str(), "zip" | "tar.gz" | "tgz")
+    {
+        return Err(invalid("invalid acquisition selection"));
+    }
+    if let Some(p) = &s.sha256 {
+        pin(p)?;
+    }
+    Ok(())
+}
+
+impl Installer {
+    fn acquire_verified_payload(
+        &self,
+        s: &Selection,
+        manifest_sha: Option<&str>,
+        offline: bool,
+    ) -> Result<Receipt> {
+        validate_trusted_selection(s)?;
+        let manifest_sha = manifest_sha.map(pin).transpose()?;
+        if let (Some(selected), Some(from_manifest)) = (&s.sha256, &manifest_sha)
+            && pin(selected)? != *from_manifest
+        {
+            return Err(invalid("signed manifest sha256 differs from selection pin"));
+        }
+        let id = digest(&serde_json::to_vec(s)?);
+        let active = self.root.join(&id);
+        let lock_path = self.root.join(format!("{id}.lock"));
+        if lock_path
+            .symlink_metadata()
+            .is_ok_and(|m| !m.is_file() || m.file_type().is_symlink())
+        {
+            return Err(invalid("unsafe cache lock"));
+        }
+        let lock = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(lock_path)?;
+        lock.try_lock_exclusive()?;
+        let old = self.root.join(format!("{id}.corrupt"));
+        if old.exists() && !active.exists() {
+            real_dir(&old)?;
+            fs::rename(&old, &active)?;
+            sync_directory(&self.root)?;
+        }
+        let prefix = format!(".catalog-staging-{id}-");
+        for entry in fs::read_dir(&self.root)? {
+            let entry = entry?;
+            if entry.file_name().to_string_lossy().starts_with(&prefix) {
+                real_dir(&entry.path())?;
+                fs::remove_dir_all(entry.path())?;
+            }
+        }
+        if active.exists() {
+            let mut r = read_receipt(&active, s)?;
+            if let Some(expected) = &manifest_sha
+                && r.sha256 != *expected
+            {
+                return Err(invalid(
+                    "cached artifact digest differs from signed manifest",
+                ));
+            }
+            r.reused = true;
+            if old.exists() {
+                real_dir(&old)?;
+                fs::remove_dir_all(&old)?;
+                sync_directory(&self.root)?;
+            }
+            return Ok(r);
+        }
+        if offline {
+            return Err(invalid("verified artifact unavailable offline"));
+        }
+        let mut api = reqwest::Url::parse("https://api.github.com/repos/")?;
+        {
+            let mut p = api
+                .path_segments_mut()
+                .map_err(|_| invalid("invalid API URL"))?;
+            p.pop_if_empty();
+            for c in s.repo.split('/') {
+                p.push(c);
+            }
+            p.extend(["releases", "tags", &s.tag]);
+        }
+        let metadata = self.get(api.as_str(), 4 * 1024 * 1024)?;
+        let release: Value = serde_json::from_slice(&metadata)?;
+        if release["tag_name"].as_str() != Some(s.tag.as_str()) || release["draft"] == true {
+            return Err(invalid("release identity mismatch"));
+        }
+        let assets = release["assets"]
+            .as_array()
+            .ok_or_else(|| invalid("missing release assets"))?;
+        let matching: Vec<_> = assets
+            .iter()
+            .filter(|a| a["name"] == s.asset_name)
+            .collect();
+        if matching.len() != 1 {
+            return Err(invalid("asset unavailable or ambiguous"));
+        }
+        let asset = matching[0];
+        let size = asset["size"]
+            .as_u64()
+            .filter(|n| *n > 0 && *n <= MAX_DOWNLOAD)
+            .ok_or_else(|| invalid("invalid asset size"))?;
+        let url = text(asset, "browser_download_url")?;
+        if s.asset_url.as_deref().is_some_and(|u| u != url) {
+            return Err(invalid("asset URL pin mismatch"));
+        }
+        let api_pin = asset["digest"]
+            .as_str()
+            .map(|s| {
+                s.strip_prefix("sha256:")
+                    .ok_or_else(|| invalid("unsupported asset digest"))
+                    .and_then(pin)
+            })
+            .transpose()?;
+        let mut expected = s.sha256.clone().or(api_pin.clone());
+        if s.sha256.is_some() && api_pin.is_some() && s.sha256 != api_pin {
+            return Err(invalid("release digest conflicts with manifest pin"));
+        }
+        if let Some(name) = &s.checksum_asset {
+            let checksum = assets
+                .iter()
+                .find(|a| a["name"] == *name)
+                .ok_or_else(|| invalid("checksum asset missing"))?;
+            let bytes = self.get(text(checksum, "browser_download_url")?, 1024 * 1024)?;
+            let content = std::str::from_utf8(&bytes)?;
+            let matches: Vec<_> = content
+                .lines()
+                .filter_map(|line| {
+                    let mut fields = line.split_whitespace();
+                    let hash = fields.next()?;
+                    let file = fields.next()?.trim_start_matches('*');
+                    (file == s.asset_name).then_some(hash)
+                })
+                .collect();
+            if matches.len() != 1 {
+                return Err(invalid("missing or ambiguous checksum"));
+            }
+            let p = pin(matches[0])?;
+            if expected.as_ref().is_some_and(|v| *v != p) {
+                return Err(invalid("checksum pin mismatch"));
+            }
+            expected = Some(p);
+        }
+        if let Some(manifest_sha) = manifest_sha {
+            if expected.as_ref().is_some_and(|v| *v != manifest_sha) {
+                return Err(invalid("release digest conflicts with signed manifest"));
+            }
+            expected = Some(manifest_sha);
+        }
+        let expected = expected.ok_or_else(|| invalid("no trusted checksum available"))?;
+        let bytes = self.get(url, size)?;
+        if bytes.len() as u64 != size || digest(&bytes) != expected {
+            return Err(invalid("archive size or checksum mismatch"));
+        }
+        let staging = tempfile::Builder::new()
+            .prefix(&prefix)
+            .tempdir_in(&self.root)?;
+        let payload = staging.path().join("payload");
+        fs::create_dir(&payload)?;
+        extract(&bytes, &s.archive_type, &payload)?;
+        let command = payload.join(safe_path(&s.command)?);
+        if !command.is_file() {
+            return Err(invalid("artifact command missing"));
+        }
+        verify_architecture(&command, &s.host)?;
+        #[cfg(unix)]
+        prepare_command(&command)?;
+        let files = inventory(&payload)?;
+        let receipt = Receipt {
+            selection: s.clone(),
+            sha256: expected,
+            size,
+            root: active.join("payload"),
+            command: active.join("payload").join(safe_path(&s.command)?),
+            args: s.args.clone(),
+            reused: false,
+            files,
+        };
+        let mut f = File::create(staging.path().join("receipt.json"))?;
+        f.write_all(&serde_json::to_vec_pretty(&receipt)?)?;
+        f.sync_all()?;
+        drop(f);
+        sync_tree(staging.path())?;
+        if old.exists() {
+            return Err(invalid("prior quarantine requires operator inspection"));
+        }
+        if active.exists() {
+            fs::rename(&active, &old)?;
+            sync_directory(&self.root)?;
+        }
+        if let Err(e) = fs::rename(staging.path(), &active) {
+            if old.exists() {
+                fs::rename(&old, &active)?;
+            }
+            return Err(e.into());
+        }
+        sync_directory(&self.root)?;
+        if old.exists() {
+            fs::remove_dir_all(&old)?;
+            sync_directory(&self.root)?;
+        }
+        read_receipt(&active, s)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn acquire_trusted(
+        &self,
+        selection: &Selection,
+        signed_manifest: Option<&trust::SignedReleaseManifest>,
+        store: &mut trust::PublisherTrustStore,
+        now_unix: u64,
+        approved: bool,
+        offline: bool,
+    ) -> Result<trust::TrustedInstallReceipt> {
+        if !approved {
+            return Err(invalid("artifact not approved"));
+        }
+        validate_trusted_selection(selection)?;
+        let policy = store.get_insecure_policy(&selection.service_id)?;
+        let allow_insecure_execution = policy
+            .as_ref()
+            .is_some_and(|policy| policy.allow_insecure_execution);
+        let mut publisher = None;
+        let mut sequence = 0u64;
+        let mut manifest_sha = None;
+        let mut insecure = false;
+        match signed_manifest {
+            Some(signed) => {
+                manifest_sha = Some(pin(&signed.manifest.sha256)?);
+                match store.verify_release_manifest(signed, selection, now_unix, "install") {
+                    Ok(record) => {
+                        sequence = signed.manifest.sequence;
+                        publisher = Some(record);
+                    }
+                    Err(error) => {
+                        if allow_insecure_execution {
+                            insecure = true;
+                            let mut metadata = std::collections::BTreeMap::new();
+                            metadata.insert("gate".into(), Value::String("install".into()));
+                            store.record_insecure_event(
+                                "trust.install.insecure",
+                                &selection.service_id,
+                                &format!("untrusted signed manifest accepted: {error}"),
+                                metadata,
+                                now_unix,
+                            );
+                        } else {
+                            return Err(error);
+                        }
+                    }
+                }
+            }
+            None => {
+                if !allow_insecure_execution {
+                    store.record_gate_denial(
+                        "install",
+                        &selection.service_id,
+                        None,
+                        None,
+                        "unsigned release manifest refused",
+                        now_unix,
+                    );
+                    return Err(invalid("unsigned package refused by publisher trust"));
+                }
+                insecure = true;
+                let mut metadata = std::collections::BTreeMap::new();
+                metadata.insert("gate".into(), Value::String("install".into()));
+                store.record_insecure_event(
+                    "trust.install.insecure",
+                    &selection.service_id,
+                    "unsigned release manifest accepted under per-service insecure policy",
+                    metadata,
+                    now_unix,
+                );
+            }
+        }
+        let base = self.acquire_verified_payload(selection, manifest_sha.as_deref(), offline)?;
+        let mut receipt =
+            build_trusted_receipt(&base, publisher.as_ref(), sequence, insecure, now_unix)?;
+        store.seal_install_receipt(&mut receipt)?;
+        persist_trusted_receipt(&base.root, &receipt)?;
+        Ok(receipt)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_trusted(
+        &self,
+        current_receipt: &trust::TrustedInstallReceipt,
+        next_selection: &Selection,
+        signed_manifest: Option<&trust::SignedReleaseManifest>,
+        rotation: Option<&trust::KeyRotationStatement>,
+        store: &mut trust::PublisherTrustStore,
+        now_unix: u64,
+        approved: bool,
+        offline: bool,
+    ) -> Result<trust::TrustedInstallReceipt> {
+        if !approved {
+            return Err(invalid("artifact not approved"));
+        }
+        if let Err(error) = store.verify_install_receipt(current_receipt) {
+            store.record_gate_denial(
+                "update",
+                &next_selection.service_id,
+                current_receipt.publisher_id.as_deref(),
+                current_receipt.key_id.as_deref(),
+                &error.to_string(),
+                now_unix,
+            );
+            return Err(error);
+        }
+        validate_trusted_selection(next_selection)?;
+        if current_receipt.service_id != next_selection.service_id {
+            store.record_gate_denial(
+                "update",
+                &next_selection.service_id,
+                current_receipt.publisher_id.as_deref(),
+                current_receipt.key_id.as_deref(),
+                "update service identity mismatch",
+                now_unix,
+            );
+            return Err(invalid("update must target the installed service"));
+        }
+        let policy = store.get_insecure_policy(&next_selection.service_id)?;
+        let allow_insecure_updates = policy
+            .as_ref()
+            .is_some_and(|policy| policy.allow_insecure_updates);
+        let mut publisher = None;
+        let mut sequence = current_receipt.sequence;
+        let mut manifest_sha = None;
+        let mut insecure = false;
+        match signed_manifest {
+            Some(signed) => {
+                manifest_sha = Some(pin(&signed.manifest.sha256)?);
+                if let Some(pinned_publisher) = &current_receipt.publisher_id {
+                    if signed.publisher_id != *pinned_publisher {
+                        store.record_gate_denial(
+                            "update",
+                            &next_selection.service_id,
+                            Some(&signed.publisher_id),
+                            Some(&signed.key_id),
+                            "publisher swap rejected",
+                            now_unix,
+                        );
+                        return Err(invalid("publisher swap rejected on update"));
+                    }
+                    if let Some(pinned_key) = &current_receipt.key_id
+                        && pinned_key != &signed.key_id
+                        && let Err(error) = store.verify_key_rotation(
+                            pinned_publisher,
+                            pinned_key,
+                            &signed.publisher_id,
+                            &signed.key_id,
+                            rotation,
+                            now_unix,
+                        )
+                    {
+                        store.record_gate_denial(
+                            "update",
+                            &next_selection.service_id,
+                            Some(&signed.publisher_id),
+                            Some(&signed.key_id),
+                            &error.to_string(),
+                            now_unix,
+                        );
+                        return Err(error);
+                    }
+                    if signed.manifest.sequence < current_receipt.sequence {
+                        store.record_gate_denial(
+                            "update",
+                            &next_selection.service_id,
+                            Some(&signed.publisher_id),
+                            Some(&signed.key_id),
+                            "release sequence downgrade rejected",
+                            now_unix,
+                        );
+                        return Err(invalid("release sequence downgrade rejected"));
+                    }
+                }
+                match store.verify_release_manifest(signed, next_selection, now_unix, "update") {
+                    Ok(record) => {
+                        sequence = signed.manifest.sequence;
+                        publisher = Some(record);
+                    }
+                    Err(error) => {
+                        if allow_insecure_updates {
+                            insecure = true;
+                            let mut metadata = std::collections::BTreeMap::new();
+                            metadata.insert("gate".into(), Value::String("update".into()));
+                            store.record_insecure_event(
+                                "trust.update.insecure",
+                                &next_selection.service_id,
+                                &format!("untrusted signed update accepted: {error}"),
+                                metadata,
+                                now_unix,
+                            );
+                        } else {
+                            return Err(error);
+                        }
+                    }
+                }
+            }
+            None => {
+                if !allow_insecure_updates {
+                    store.record_gate_denial(
+                        "update",
+                        &next_selection.service_id,
+                        None,
+                        None,
+                        "unsigned update manifest refused",
+                        now_unix,
+                    );
+                    return Err(invalid("unsigned update refused by publisher trust"));
+                }
+                insecure = true;
+                let mut metadata = std::collections::BTreeMap::new();
+                metadata.insert("gate".into(), Value::String("update".into()));
+                store.record_insecure_event(
+                    "trust.update.insecure",
+                    &next_selection.service_id,
+                    "unsigned update manifest accepted under per-service insecure policy",
+                    metadata,
+                    now_unix,
+                );
+            }
+        }
+        let base =
+            self.acquire_verified_payload(next_selection, manifest_sha.as_deref(), offline)?;
+        let trusted_publisher = if insecure { None } else { publisher.as_ref() };
+        let (publisher_id, key_id, receipt_sequence) = match trusted_publisher {
+            Some(record) => (
+                Some(record.publisher_id.clone()),
+                Some(record.key_id.clone()),
+                sequence,
+            ),
+            None if insecure => (
+                current_receipt.publisher_id.clone(),
+                current_receipt.key_id.clone(),
+                current_receipt.sequence,
+            ),
+            None => (
+                current_receipt.publisher_id.clone(),
+                current_receipt.key_id.clone(),
+                current_receipt.sequence,
+            ),
+        };
+        let mut receipt = trust::TrustedInstallReceipt {
+            service_id: next_selection.service_id.clone(),
+            version: next_selection.version.clone(),
+            repository: next_selection.repo.clone(),
+            asset: next_selection.asset_name.clone(),
+            sha256: base.sha256.clone(),
+            size: base.size,
+            cache_id: digest(&serde_json::to_vec(next_selection)?),
+            files: base.files.clone(),
+            payload_digest: trust::payload_files_digest(&base.files)?,
+            publisher_id,
+            key_id,
+            sequence: receipt_sequence,
+            insecure_execution: insecure,
+            installed_at: now_unix,
+            integrity: String::new(),
+        };
+        store.seal_install_receipt(&mut receipt)?;
+        persist_trusted_receipt(&base.root, &receipt)?;
+        Ok(receipt)
+    }
+
+    pub fn verify_launch_trusted(
+        cache_root: &Path,
+        selection: &Selection,
+        receipt: &trust::TrustedInstallReceipt,
+        store: &mut trust::PublisherTrustStore,
+        now_unix: u64,
+    ) -> Result<trust::LaunchDecision> {
+        if let Err(error) = store.verify_install_receipt(receipt) {
+            store.record_gate_denial(
+                "launch",
+                &selection.service_id,
+                receipt.publisher_id.as_deref(),
+                receipt.key_id.as_deref(),
+                &error.to_string(),
+                now_unix,
+            );
+            return Err(error);
+        }
+        let cache_id = digest(&serde_json::to_vec(selection)?);
+        let selection_matches = receipt.cache_id == cache_id
+            && receipt.service_id == selection.service_id
+            && receipt.version == selection.version
+            && receipt.repository == selection.repo
+            && receipt.asset == selection.asset_name
+            && selection.sha256.as_ref().is_none_or(|selected| {
+                pin(selected).ok().as_deref() == Some(receipt.sha256.as_str())
+            });
+        if !selection_matches {
+            store.record_gate_denial(
+                "launch",
+                &selection.service_id,
+                receipt.publisher_id.as_deref(),
+                receipt.key_id.as_deref(),
+                "trusted receipt selection mismatch",
+                now_unix,
+            );
+            return Err(invalid(
+                "trusted installation receipt does not match selection",
+            ));
+        }
+        checked_directories(cache_root)?;
+        real_dir(cache_root)?;
+        let active = fs::canonicalize(cache_root)?.join(&receipt.cache_id);
+        let base = match inspect_receipt(&active, selection, false) {
+            Ok(base) => base,
+            Err(error) => {
+                store.record_gate_denial(
+                    "launch",
+                    &selection.service_id,
+                    receipt.publisher_id.as_deref(),
+                    receipt.key_id.as_deref(),
+                    &error.to_string(),
+                    now_unix,
+                );
+                return Err(error);
+            }
+        };
+        let payload_digest = trust::payload_files_digest(&base.files)?;
+        if base.sha256 != receipt.sha256
+            || base.size != receipt.size
+            || base.files != receipt.files
+            || payload_digest != receipt.payload_digest
+        {
+            store.record_gate_denial(
+                "launch",
+                &selection.service_id,
+                receipt.publisher_id.as_deref(),
+                receipt.key_id.as_deref(),
+                "cached payload differs from trusted receipt",
+                now_unix,
+            );
+            return Err(invalid("cached artifact differs from trusted receipt"));
+        }
+        let policy = store.get_insecure_policy(&selection.service_id)?;
+        let allow_insecure_execution = policy
+            .as_ref()
+            .is_some_and(|policy| policy.allow_insecure_execution);
+        let mut denial_reason = None;
+        let mut publisher_ok = false;
+        if let (Some(publisher_id), Some(key_id)) = (&receipt.publisher_id, &receipt.key_id) {
+            match store.get_publisher(publisher_id, key_id) {
+                Ok(Some(record)) => {
+                    if !record.is_active() {
+                        denial_reason = Some("publisher key is disabled or revoked".to_owned());
+                    } else if !record.is_valid_at(now_unix) {
+                        denial_reason = Some("publisher key expired".to_owned());
+                    } else if !record.matches_scope(&selection.repo, &selection.service_id) {
+                        denial_reason = Some("service outside publisher scope".to_owned());
+                    } else {
+                        publisher_ok = true;
+                    }
+                }
+                Ok(None) => denial_reason = Some("publisher key missing".to_owned()),
+                Err(error) => denial_reason = Some(error.to_string()),
+            }
+        } else {
+            denial_reason = Some("unsigned install receipt".to_owned());
+        }
+        let decision = trust::LaunchDecision {
+            allowed: true,
+            service_id: selection.service_id.clone(),
+            publisher_id: receipt.publisher_id.clone(),
+            key_id: receipt.key_id.clone(),
+            insecure: false,
+            command: base.command.clone(),
+            payload_digest,
+        };
+        if receipt.insecure_execution {
+            if allow_insecure_execution {
+                let mut metadata = std::collections::BTreeMap::new();
+                metadata.insert("gate".into(), Value::String("launch".into()));
+                store.record_insecure_event(
+                    "trust.launch.insecure",
+                    &selection.service_id,
+                    denial_reason
+                        .as_deref()
+                        .unwrap_or("install receipt was accepted insecurely"),
+                    metadata,
+                    now_unix,
+                );
+                let mut decision = decision;
+                decision.insecure = true;
+                return Ok(decision);
+            }
+            let reason = denial_reason
+                .unwrap_or_else(|| "insecure package requires allow_insecure_execution".to_owned());
+            store.record_gate_denial(
+                "launch",
+                &selection.service_id,
+                receipt.publisher_id.as_deref(),
+                receipt.key_id.as_deref(),
+                &reason,
+                now_unix,
+            );
+            return Err(invalid("insecure execution is disabled for service"));
+        }
+        if publisher_ok {
+            return Ok(decision);
+        }
+        let reason = denial_reason.unwrap_or_else(|| "untrusted publisher".to_owned());
+        if allow_insecure_execution {
+            let mut metadata = std::collections::BTreeMap::new();
+            metadata.insert("gate".into(), Value::String("launch".into()));
+            store.record_insecure_event(
+                "trust.launch.insecure",
+                &selection.service_id,
+                &reason,
+                metadata,
+                now_unix,
+            );
+            let mut decision = decision;
+            decision.insecure = true;
+            return Ok(decision);
+        }
+        store.record_gate_denial(
+            "launch",
+            &selection.service_id,
+            receipt.publisher_id.as_deref(),
+            receipt.key_id.as_deref(),
+            &reason,
+            now_unix,
+        );
+        Err(invalid("trusted publisher verification failed for launch"))
+    }
+}
+
+fn build_trusted_receipt(
+    base: &Receipt,
+    publisher: Option<&trust::PublisherRecord>,
+    sequence: u64,
+    insecure: bool,
+    now_unix: u64,
+) -> Result<trust::TrustedInstallReceipt> {
+    Ok(trust::TrustedInstallReceipt {
+        service_id: base.selection.service_id.clone(),
+        version: base.selection.version.clone(),
+        repository: base.selection.repo.clone(),
+        asset: base.selection.asset_name.clone(),
+        sha256: base.sha256.clone(),
+        size: base.size,
+        cache_id: digest(&serde_json::to_vec(&base.selection)?),
+        files: base.files.clone(),
+        payload_digest: trust::payload_files_digest(&base.files)?,
+        publisher_id: publisher.map(|record| record.publisher_id.clone()),
+        key_id: publisher.map(|record| record.key_id.clone()),
+        sequence,
+        insecure_execution: insecure,
+        installed_at: now_unix,
+        integrity: String::new(),
+    })
+}
+
+fn persist_trusted_receipt(
+    payload_root: &Path,
+    receipt: &trust::TrustedInstallReceipt,
+) -> Result<()> {
+    let active = payload_root
+        .parent()
+        .ok_or_else(|| invalid("invalid cache payload root"))?;
+    real_dir(active)?;
+    let path = active.join("trusted-receipt.json");
+    let mut temp = tempfile::NamedTempFile::new_in(active)?;
+    temp.write_all(&serde_json::to_vec_pretty(receipt)?)?;
+    temp.as_file().sync_all()?;
+    temp.persist(&path).map_err(|error| error.error)?;
+    Ok(())
+}
+
 fn sync_directory(path: &Path) -> Result<()> {
     #[cfg(unix)]
     {
@@ -1114,5 +1801,193 @@ mod tests {
         bytes[30..39].copy_from_slice(b"../escape");
         assert!(extract(&bytes, "zip", root.path()).is_err());
         assert!(!root.path().parent().unwrap().join("escape").exists());
+    }
+    fn trust_fixture_selection(service_id: &str, repo: &str, sha: &str) -> Selection {
+        Selection {
+            service_id: service_id.into(),
+            version: "1".into(),
+            host: Host::current(),
+            platform_key: "default".into(),
+            repo: repo.into(),
+            tag: "v1".into(),
+            asset_name: "service.zip".into(),
+            archive_type: "zip".into(),
+            asset_url: None,
+            sha256: Some(sha.into()),
+            checksum_asset: None,
+            command: "bin/tool".into(),
+            args: vec![],
+        }
+    }
+    fn trust_responses(
+        installer: &mut Installer,
+        selection: &Selection,
+        archive: Vec<u8>,
+        include_digest: bool,
+    ) {
+        let url = format!(
+            "https://github.com/{}/releases/download/{}/{}",
+            selection.repo, selection.tag, selection.asset_name
+        );
+        let metadata_url = format!(
+            "https://api.github.com/repos/{}/releases/tags/{}",
+            selection.repo, selection.tag
+        );
+        let mut asset = serde_json::json!({
+            "name": selection.asset_name,
+            "browser_download_url": url,
+            "size": archive.len(),
+        });
+        if include_digest {
+            asset["digest"] = serde_json::json!(format!("sha256:{}", digest(&archive)));
+        }
+        let release = serde_json::json!({
+            "tag_name": selection.tag,
+            "draft": false,
+            "assets": [asset],
+        });
+        installer.responses = Some(cold::Responses(std::sync::Mutex::new(BTreeMap::from([
+            (metadata_url, serde_json::to_vec(&release).unwrap()),
+            (url, archive),
+        ]))));
+    }
+    #[test]
+    fn trusted_install_extracts_verified_archive_and_rejects_digest_mismatch() {
+        use ring::{
+            rand::SystemRandom,
+            signature::{Ed25519KeyPair, KeyPair},
+        };
+        let key = Ed25519KeyPair::from_pkcs8(
+            Ed25519KeyPair::generate_pkcs8(&SystemRandom::new())
+                .unwrap()
+                .as_ref(),
+        )
+        .unwrap();
+        let public: [u8; 32] = key.public_key().as_ref().try_into().unwrap();
+        let mut store = trust::PublisherTrustStore::in_memory([9u8; 32]);
+        store
+            .approve_by_fingerprint(
+                "acme",
+                "Acme",
+                "acme-1",
+                &public,
+                &digest(&public),
+                trust::PublisherScope {
+                    repositories: vec!["acme/*".into()],
+                    service_ids: vec!["trusted-demo".into()],
+                },
+                0,
+                4_102_444_800,
+                "operator",
+                100,
+            )
+            .unwrap();
+        let archive = zip_bytes("bin/tool", b"trusted payload");
+        let sha = digest(&archive);
+        let selection = trust_fixture_selection("trusted-demo", "acme/trusted-demo", &sha);
+        let manifest = trust::ReleaseManifest {
+            service_id: selection.service_id.clone(),
+            version: selection.version.clone(),
+            repository: selection.repo.clone(),
+            asset: selection.asset_name.clone(),
+            sha256: sha.clone(),
+            sequence: 1,
+        };
+        let signed = trust::SignedReleaseManifest::sign(manifest, "acme", "acme-1", &key).unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let mut installer = Installer::new(root.path()).unwrap();
+        trust_responses(&mut installer, &selection, archive, true);
+        let receipt = installer
+            .acquire_trusted(&selection, Some(&signed), &mut store, 100, true, false)
+            .unwrap();
+        assert!(
+            installer
+                .responses
+                .as_ref()
+                .unwrap()
+                .0
+                .lock()
+                .unwrap()
+                .is_empty()
+        );
+        let active = fs::canonicalize(root.path())
+            .unwrap()
+            .join(digest(&serde_json::to_vec(&selection).unwrap()));
+        assert!(active.join("payload/bin/tool").is_file());
+        assert!(active.join("trusted-receipt.json").is_file());
+        let decision =
+            Installer::verify_launch_trusted(root.path(), &selection, &receipt, &mut store, 101)
+                .unwrap();
+        assert!(decision.allowed);
+        assert!(!decision.insecure);
+        assert_eq!(decision.command, active.join("payload/bin/tool"));
+
+        let wrong_archive = zip_bytes("bin/tool", b"untrusted payload");
+        let wrong_root = tempfile::tempdir().unwrap();
+        let mut wrong_installer = Installer::new(wrong_root.path()).unwrap();
+        let wrong_selection = trust_fixture_selection("trusted-demo", "acme/trusted-demo", &sha);
+        trust_responses(&mut wrong_installer, &wrong_selection, wrong_archive, false);
+        assert!(
+            wrong_installer
+                .acquire_trusted(
+                    &wrong_selection,
+                    Some(&signed),
+                    &mut store,
+                    100,
+                    true,
+                    false,
+                )
+                .is_err()
+        );
+        assert!(!fs::read_dir(wrong_root.path()).unwrap().any(|entry| {
+            let entry = entry.unwrap();
+            entry.file_type().unwrap().is_dir()
+                || entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".catalog-staging")
+        }));
+    }
+    #[test]
+    fn insecure_install_still_verifies_archive_digest_before_extraction() {
+        let mut store = trust::PublisherTrustStore::in_memory([11u8; 32]);
+        store
+            .set_insecure_policy("unsigned-demo", true, true, "operator", "fixture", 100)
+            .unwrap();
+        let archive = zip_bytes("bin/tool", b"unsigned payload");
+        let sha = digest(&archive);
+        let selection = trust_fixture_selection("unsigned-demo", "acme/unsigned-demo", &sha);
+        let root = tempfile::tempdir().unwrap();
+        let mut installer = Installer::new(root.path()).unwrap();
+        trust_responses(&mut installer, &selection, archive, true);
+        let receipt = installer
+            .acquire_trusted(&selection, None, &mut store, 100, true, false)
+            .unwrap();
+        assert!(receipt.insecure_execution);
+        assert!(
+            store
+                .audit_events()
+                .iter()
+                .any(|event| event.action == "trust.install.insecure")
+        );
+        let wrong_root = tempfile::tempdir().unwrap();
+        let mut wrong_installer = Installer::new(wrong_root.path()).unwrap();
+        let wrong_selection =
+            trust_fixture_selection("unsigned-demo", "acme/unsigned-demo", &"a".repeat(64));
+        let wrong_archive = zip_bytes("bin/tool", b"different payload");
+        trust_responses(&mut wrong_installer, &wrong_selection, wrong_archive, false);
+        assert!(
+            wrong_installer
+                .acquire_trusted(&wrong_selection, None, &mut store, 100, true, false)
+                .is_err()
+        );
+        assert!(!fs::read_dir(wrong_root.path()).unwrap().any(|entry| {
+            let entry = entry.unwrap();
+            entry.file_type().unwrap().is_dir()
+                || entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".catalog-staging")
+        }));
     }
 }
