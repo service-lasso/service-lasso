@@ -1,0 +1,45 @@
+name: Generated Windows reader fixture custody controls
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  controls:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, expected: win-amd64 }
+          - { os: windows-11-arm, expected: win-arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run generated-only custody controls
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $source = (git rev-parse HEAD).Trim()
+          if ($source -ne $env:GITHUB_SHA -or $source -notmatch '^[0-9a-f]{40}$') { throw 'source mismatch' }
+          $hostPlatform = (python -c 'import sysconfig; print(sysconfig.get_platform())').Trim()
+          $platformOk = $hostPlatform -eq '${{ matrix.expected }}'
+          $log = Join-Path $env:RUNNER_TEMP 'reader-custody-private.log'
+          python -m unittest discover -s rust/state/study -p test_windows_snapshot.py -v *> $log
+          $code = $LASTEXITCODE
+          $text = if (Test-Path $log) { Get-Content -Raw $log } else { '' }
+          $testCount = [regex]::Match($text, 'Ran ([0-9]+) tests?').Groups[1].Value
+          $skipped = $text -match 'skipped=' -or $text -match '\.\.\. skipped'
+          $ok = $platformOk -and $code -eq 0 -and $testCount -eq '5' -and -not $skipped
+          $receipt = [ordered]@{schema='service-lasso.rl5-custody.v1';source=$source;run=$env:GITHUB_RUN_ID;host='${{ matrix.os }}';platform=$hostPlatform;complete=$ok;tests=$testCount;skipped=$skipped;readerExecuted=$false;productAuthority=$false}
+          $receipt | ConvertTo-Json -Compress | Set-Content -Encoding utf8 (Join-Path $env:RUNNER_TEMP 'reader-custody-receipt.json')
+          $receipt | ConvertTo-Json -Compress
+          if (-not $ok) { exit 1 }
+      - name: Preserve closed receipt
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reader-custody-${{ matrix.os }}
+          path: ${{ runner.temp }}/reader-custody-receipt.json
+          if-no-files-found: warn
