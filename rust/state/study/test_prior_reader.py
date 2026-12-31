@@ -26,15 +26,10 @@ class Study(unittest.TestCase):
                 self.assertEqual((state / "journal.json").exists(), phase in ("journal", "published", "accepted"))
                 self.assertEqual(json.loads((state / "accepted.json").read_text()).get("minimumReaderVersion"), 3 if phase in ("accepted", "committed") else None)
 
-    def test_snapshot_detects_bytes_identity_and_unexpected_members(self):
+    def test_unproved_custody_refuses(self):
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp); state = self.make(root)
-            before = study.snapshot(root)
-            (state / "state.json").write_text("changed")
-            self.assertNotEqual(before, study.snapshot(root))
-            if os.name != "nt":
-                os.symlink(state / "state.json", state / "link")
-                with self.assertRaises(ValueError): study.snapshot(root)
+            with self.assertRaisesRegex(RuntimeError, "custody unavailable"):
+                study.snapshot(Path(temp))
 
     def test_failed_study_retains_owned_fixture(self):
         with tempfile.TemporaryDirectory() as temp:

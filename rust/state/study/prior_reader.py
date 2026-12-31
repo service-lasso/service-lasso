@@ -4,7 +4,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import shutil
 import stat
 import subprocess
 import sys
@@ -18,33 +17,10 @@ READERS = (
 PHASES = ("ordinary", "candidate", "journal", "published", "accepted", "committed")
 
 
-def security(path):
-    if os.name != "nt":
-        return None
-    # Compare security descriptors without emitting paths, principals or raw ACLs.
-    result = subprocess.run(["icacls", str(path)], capture_output=True, check=True, timeout=15)
-    return hashlib.sha256(result.stdout).hexdigest()
-
-
 def snapshot(root):
-    rows = {}
-    for base, dirs, files in os.walk(root, followlinks=False):
-        dirs.sort()
-        files.sort()
-        for name in sorted(dirs + files):
-            path = Path(base) / name
-            rel = path.relative_to(root).as_posix()
-            info = path.lstat()
-            if stat.S_ISLNK(info.st_mode) or not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)):
-                raise ValueError("unexpected fixture member")
-            digest = hashlib.sha256(path.read_bytes()).hexdigest() if stat.S_ISREG(info.st_mode) else None
-            rows[rel] = ("file" if digest is not None else "directory", info.st_dev, info.st_ino,
-                         stat.S_IMODE(info.st_mode), info.st_uid, info.st_gid,
-                         getattr(info, "st_file_attributes", None), security(path), digest)
-    info = root.lstat()
-    rows["."] = ("directory", info.st_dev, info.st_ino, stat.S_IMODE(info.st_mode), info.st_uid,
-                  info.st_gid, getattr(info, "st_file_attributes", None), security(root), None)
-    return rows
+    # Until cross-platform held-handle snapshot custody is independently proved,
+    # no native prior-reader execution is admitted by this draft controller.
+    raise RuntimeError("held snapshot custody unavailable")
 
 
 def invoke(binary, root, action):
@@ -98,7 +74,6 @@ def run(reader, scratch):
             elif result.returncode == 0 or after != before:
                 raise RuntimeError("published floor failed closed comparison")
             results.append({"phase": phase, "outcome": "opened" if result.returncode == 0 else "refused", "snapshot": "matched"})
-        shutil.rmtree(owned)
         return results
     except BaseException:
         # Keep the entire exclusively created fixture for investigation.
@@ -114,6 +89,8 @@ def main():
     args = parser.parse_args()
     if not args.scratch.is_absolute() or not args.scratch.is_dir() or not args.reader.is_absolute() or not args.reader.is_file():
         raise ValueError("absolute existing scratch and reader required")
+    # Refuse before spawning a reader until held namespace custody is available.
+    snapshot(args.scratch)
     digest = hashlib.sha256(args.reader.read_bytes()).hexdigest()
     if digest != args.sha256 or len(digest) != 64:
         raise ValueError("reader digest mismatch")
