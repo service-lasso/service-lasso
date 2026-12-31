@@ -404,7 +404,7 @@ fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), Error> {
 
 fn decode_base64(input: &str) -> Result<Vec<u8>, Error> {
     let bytes = input.as_bytes();
-    if bytes.is_empty() || bytes.len() % 4 != 0 {
+    if bytes.is_empty() || !bytes.len().is_multiple_of(4) {
         return Err(Error::InvalidResponse);
     }
     let value = |byte: u8| -> Option<u8> {
@@ -418,7 +418,7 @@ fn decode_base64(input: &str) -> Result<Vec<u8>, Error> {
         }
     };
     let mut output = Vec::with_capacity(bytes.len() / 4 * 3);
-    for (index, chunk) in bytes.chunks_exact(4).enumerate() {
+    for (index, chunk) in bytes.as_chunks::<4>().0.iter().enumerate() {
         let last = index + 1 == bytes.len() / 4;
         let a = value(chunk[0]).ok_or(Error::InvalidResponse)?;
         let b = value(chunk[1]).ok_or(Error::InvalidResponse)?;
@@ -457,10 +457,10 @@ impl Client {
         )
         .await
         .map_err(|_| Error::Timeout)??;
-        if let Some(service_id) = value.get("serviceId") {
-            if service_id.as_str() != Some("@secretsbroker") {
-                return Err(Error::InvalidResponse);
-            }
+        if let Some(service_id) = value.get("serviceId")
+            && service_id.as_str() != Some("@secretsbroker")
+        {
+            return Err(Error::InvalidResponse);
         }
         let pem = value
             .get("root_ca_pem")
@@ -494,10 +494,10 @@ impl Client {
         )
         .await
         .map_err(|_| Error::Timeout)??;
-        if let Some(service_id) = value.get("serviceId") {
-            if service_id.as_str() != Some("@secretsbroker") {
-                return Err(Error::InvalidResponse);
-            }
+        if let Some(service_id) = value.get("serviceId")
+            && service_id.as_str() != Some("@secretsbroker")
+        {
+            return Err(Error::InvalidResponse);
         }
         if let Some(leaf_ref) = value.get("leafRef").and_then(Value::as_str) {
             validate_tls_ref(leaf_ref)?;

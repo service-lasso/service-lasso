@@ -238,7 +238,7 @@ pub fn validate_public_ca_pem(input: &str) -> Result<PublicCaCertificate> {
 fn decode_base64(input: &str) -> Result<Vec<u8>> {
     let bytes = input.as_bytes();
     ensure!(!bytes.is_empty(), "empty certificate body");
-    ensure!(bytes.len() % 4 == 0, "invalid base64 length");
+    ensure!(bytes.len().is_multiple_of(4), "invalid base64 length");
     let value = |byte: u8| -> Option<u8> {
         match byte {
             b'A'..=b'Z' => Some(byte - b'A'),
@@ -251,7 +251,7 @@ fn decode_base64(input: &str) -> Result<Vec<u8>> {
     };
     let mut output = Vec::with_capacity(bytes.len() / 4 * 3);
     let chunks = bytes.len() / 4;
-    for (index, chunk) in bytes.chunks_exact(4).enumerate() {
+    for (index, chunk) in bytes.as_chunks::<4>().0.iter().enumerate() {
         let last = index + 1 == chunks;
         let a = value(chunk[0]).ok_or_else(|| anyhow::anyhow!("invalid base64"))?;
         let b = value(chunk[1]).ok_or_else(|| anyhow::anyhow!("invalid base64"))?;

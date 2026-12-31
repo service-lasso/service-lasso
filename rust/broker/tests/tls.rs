@@ -197,13 +197,14 @@ fn renders_traefik_dynamic_tls_file_provider_config() {
         .unwrap();
     let yaml = render_traefik_tls_config(&files);
     assert!(yaml.starts_with("tls:\n  certificates:\n    - certFile: \""));
+    let yaml_path = |path: &std::path::Path| path.display().to_string().replace('\\', "\\\\");
     assert!(yaml.contains(&format!(
         "    - certFile: \"{}\"\n",
-        files.cert_file.display()
+        yaml_path(&files.cert_file)
     )));
     assert!(yaml.contains(&format!(
         "      keyFile: \"{}\"\n",
-        files.key_file.display()
+        yaml_path(&files.key_file)
     )));
 }
 
