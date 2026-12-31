@@ -353,6 +353,35 @@ fn exercise(near_limit: bool) {
     );
 }
 
+#[test]
+fn native_certificate_inventory_http_contract() {
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path().join("workspace");
+    drop(lasso_state::create_private_workspace(&workspace).unwrap());
+    let provider = dir.path().join("services/@localcert");
+    fs::create_dir_all(provider.join("data")).unwrap();
+    fs::write(provider.join("service.json"), json!({"id":"@localcert","name":"Local certificates","executable":tool("fixture"),"args":["sleep"]}).to_string()).unwrap();
+    fs::write(
+        provider.join("data/mkcert.pem"),
+        include_bytes!("fixtures/operator-certificate.pem"),
+    )
+    .unwrap();
+    let (mut owner, host) = launch(dir);
+    let path = "/api/operator/v2/certificates";
+    send(&host, path, "", "", "", 401);
+    send(&host, &format!("{path}?unexpected=1"), ADMIN, "", "", 400);
+    for role in [ADMIN, OBSERVER] {
+        let result = send(&host, path, role, "", "", 200);
+        assert_eq!(result["contractVersion"], "service-lasso-operator.v2");
+        let rows = result["data"]["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_ne!(rows[0]["status"], "unavailable");
+        assert_eq!(rows[1]["status"], "unavailable");
+        assert_eq!(rows[0].as_object().unwrap().len(), 4);
+    }
+    assert!(owner.close());
+}
+
 fn launch(dir: tempfile::TempDir) -> (Owner, String) {
     let root = dir.path().join("workspace");
     let services = dir.path().join("services");
