@@ -1,0 +1,64 @@
+name: Generated prior reader floor study
+
+# Dispatch only after distinct exact-candidate review. This is not qualification.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  study:
+    name: Generated reader ${{ matrix.reader }} (${{ matrix.host.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        host:
+          - { name: linux-x64, os: ubuntu-latest, triple: x86_64-unknown-linux-gnu }
+          - { name: linux-arm64, os: ubuntu-24.04-arm, triple: aarch64-unknown-linux-gnu }
+          - { name: windows-x64, os: windows-latest, triple: x86_64-pc-windows-msvc }
+          - { name: windows-arm64, os: windows-11-arm, triple: aarch64-pc-windows-msvc }
+        reader:
+          - 697d6a4f30e8e8ffcf8ae0cae28eba42a54bcf0c
+          - 0b8449f58bdf9dee7f0f33dd418b26f32de15083
+          - 556058342d112866a3d0154f00b8bfd3f6a742e5
+    runs-on: ${{ matrix.host.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.reader }}
+          path: pinned-reader
+          persist-credentials: false
+      - name: Verify source and native toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C pinned-reader rev-parse HEAD)" = '${{ matrix.reader }}'
+          rustup toolchain install 'stable-${{ matrix.host.triple }}' --profile minimal
+          rustup default 'stable-${{ matrix.host.triple }}'
+          rustc -vV | tee toolchain.txt
+          grep -Fx 'host: ${{ matrix.host.triple }}' toolchain.txt
+          git rev-parse HEAD
+      - name: Build exact source and run generated controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/prior-reader-target"
+          cargo build --locked --manifest-path pinned-reader/rust/state/Cargo.toml --bin state-fixture
+          binary="$CARGO_TARGET_DIR/debug/state-fixture"
+          if [ "$RUNNER_OS" = Windows ]; then binary="$binary.exe"; fi
+          digest=$(sha256sum "$binary" | cut -d' ' -f1)
+          mkdir -p "$RUNNER_TEMP/generated-reader-study"
+          python rust/state/study/prior_reader.py --scratch "$RUNNER_TEMP/generated-reader-study" --reader "$binary" --source '${{ matrix.reader }}' --sha256 "$digest" | tee study-result.json
+      - name: Retain generated evidence on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: generated-reader-failure-${{ matrix.host.name }}-${{ matrix.reader }}
+          path: ${{ runner.temp }}/generated-reader-study
+          if-no-files-found: ignore
+          retention-days: 7
