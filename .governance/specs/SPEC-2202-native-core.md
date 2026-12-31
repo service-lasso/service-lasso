@@ -234,6 +234,9 @@ postcommit control. Use only fresh owned disposable fixtures and positively obse
 custody and complete descendant exit; unknown disposition is refusal, never a reason
 to retry until success. Preserve original failed evidence independently.
 
+The generated overlay source must use the configured temporary directory, so a
+caller can keep all owned fixture data inside its approved scratch root.
+
 A separately built, generated-only Linux gateway control may use the existing
 synchronous runtime observation after `ownership_persisted` returns from the complete
 state commit. A private, explicitly owned control channel signals that fixed point and
