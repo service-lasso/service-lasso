@@ -38,7 +38,7 @@ class Receipt(unittest.TestCase):
                                              retainedData=True, noReplay=True, clientCacheUnchanged=True, clientCatalogUnchanged=True, cliReconnected=cli[0])),
                         signedUpdate=dict(qualified=False, scope="win32-x64-packaged-gateway-signed-update",
                         source="b" * 40, coreArchive="1" * 64, **self.signed_files, fixture="7" * 64,
-                        stages=["ready", "available", "activated", "available", "rolled_back", "available",
+                        cargoLayout=dict(targetEnv="different", buildEnv="unset", cargoParent="same"), stages=["ready", "available", "activated", "available", "rolled_back", "available",
                                 "activated", "recovered", "recovered", "rolled_back"],
                         remaining=["signed-channel-operator-continuity", "interrupted-upgrade", "worker-handle-custody"]),
                         interruptedUpdate=dict(qualified=False, scope="win32-x64-packaged-gateway-interrupted-trial",
@@ -75,6 +75,13 @@ class Receipt(unittest.TestCase):
                           recoveryFixture=hashlib.sha256(recovery.read_bytes()).hexdigest())
             with patch("windows_journey_receipt.inputs.native"):
                 self.assertEqual(signed_identity(signed, root, self.target), signed)
+                for code, category in ((3, "not-found"), (5, "denied"), (32, "sharing"), (123, "invalid"),
+                                       (267, "not-directory"), (999, "other")):
+                    error = OSError("private path must not be emitted")
+                    error.winerror = code
+                    with patch.object(Path, "samefile", side_effect=error):
+                        with self.assertRaisesRegex(ValueError, "^signed test directory " + category + "$"):
+                            signed_identity(signed, root, self.target)
                 for path in (str(test), "../" + signed["testPath"],
                              "drivers/debug/deps/../" + test.name,
                              "drivers\\debug\\deps\\" + test.name):
@@ -102,6 +109,7 @@ class Receipt(unittest.TestCase):
                    lambda r: r["keyboardReload"]["gatewayRecovery"].update(priorJobEmpty=False),
                    lambda r: r["signedUpdate"].update(testSha256="0" * 64),
                    lambda r: r["signedUpdate"].update(testPath="other"),
+                   lambda r: r["signedUpdate"]["cargoLayout"].update(cargoParent="different"),
                    lambda r: r["signedUpdate"]["stages"].pop(),
                    lambda r: r["interruptedUpdate"].update(priorJobEmpty=False),
                    lambda r: r["interruptedUpdate"].update(candidate="0" * 64)]

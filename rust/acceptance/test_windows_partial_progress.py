@@ -72,10 +72,19 @@ class Partial(unittest.TestCase):
         self.assertFalse(progress.allow_independent_after_reopen(changed, diag, binding(row)))
         signed = dict(primary=dict(stage="test-execution", reason="other"), cleanup=["forced-job-cleanup"],
                       observation=dict(exit="nonzero", events=[], panic="other-or-none", result="one-failure"),
-                      fixtureDisposition="ephemeral-not-exported")
+                      layout=dict(targetEnv="different", buildEnv="unset", cargoParent="same"), fixtureDisposition="ephemeral-not-exported")
         self.assertTrue(progress.allow_after_signed_failure(signed))
+        clean_failure = deepcopy(signed); clean_failure["cleanup"] = ["verified-job-empty"]
+        self.assertTrue(progress.allow_after_signed_failure(clean_failure))
         signed["cleanup"].append("forced-cleanup-unconfirmed")
         self.assertFalse(progress.allow_after_signed_failure(signed))
+        preflight = dict(primary=dict(stage="build-binding", reason="signed cargo directory divergence"),
+                         cleanup=["no-job-created"], observation=dict(exit="unavailable", events=[],
+                         panic="other-or-none", result="other"), layout=dict(targetEnv="different", buildEnv="unset", cargoParent="different"),
+                         fixtureDisposition="ephemeral-not-exported")
+        self.assertTrue(progress.allow_after_signed_failure(preflight))
+        preflight["cleanup"] = []
+        self.assertFalse(progress.allow_after_signed_failure(preflight))
         interrupted = dict(primary=dict(stage="reopen", reason="other"), cleanup=["owner-exit-nonzero"],
                            ownerExitCode=1, stderrClass="not-captured", fixtureDisposition="ephemeral-not-exported")
         self.assertTrue(progress.allow_after_interrupted_failure(interrupted))
@@ -90,7 +99,7 @@ class Partial(unittest.TestCase):
                       completedEffectUnchanged=True, clientCacheUnchanged=True, clientCatalogUnchanged=True,
                       cliReconnected=dict(launcher=row["launcherImage"], cli=row["cliImage"], denied=False),
                       retainedTerminalReconnect=dict(sameTerminal=True, observedLoss=True, freshReconnect=True,
-                                                     nativeKeyboard=True, terminalRestored=True, columns=80, rows=24),
+                                                     refreshKeySent=True, terminalRestored=True, columns=80, rows=24),
                       launcherRecoveryQualified=False)
         receipt = progress.supervised(result, expected, row)
         self.assertNotIn("supervised-gateway-positive", receipt["remaining"])

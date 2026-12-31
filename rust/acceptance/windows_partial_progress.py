@@ -146,22 +146,39 @@ def allow_independent_after_reopen(row, diagnostic, expected):
 
 
 def allow_after_signed_failure(diagnostic):
-    if type(diagnostic) is not dict or set(diagnostic) != {"primary", "cleanup", "observation", "fixtureDisposition"}:
+    if type(diagnostic) is not dict or set(diagnostic) != {"primary", "cleanup", "observation", "layout", "fixtureDisposition"}:
         return False
-    primary = diagnostic["primary"]
-    allowed = {"signed native test", "signed update stage order", "changed signed image", "changed signed fixture",
-               "test-timeout", "other"}
+    primary, layout = diagnostic["primary"], diagnostic["layout"]
+    relation = {"unset", "matches", "different", "relative", "unavailable"}
+    valid_layout = (type(layout) is dict and set(layout) == {"targetEnv", "buildEnv", "cargoParent"}
+                    and all(type(layout[key]) is str for key in ("targetEnv", "buildEnv", "cargoParent"))
+                    and layout["targetEnv"] in relation and layout["buildEnv"] in relation
+                    and layout["cargoParent"] in {"same", "different", "unavailable"})
     observation = diagnostic["observation"]
     valid_observation = (type(observation) is dict and set(observation) == {"exit", "events", "panic", "result"}
+        and all(type(observation[key]) is str for key in ("exit", "panic", "result"))
         and observation["exit"] in {"zero", "nonzero", "unavailable"}
         and type(observation["events"]) is list and len(observation["events"]) <= 20
         and all(type(value) is str for value in observation["events"])
         and set(observation["events"]) <= {"ready", "available", "activated", "recovered", "rolled_back", "invalid"}
         and observation["panic"] in {"event-unavailable", "shutdown-deadline", "fixture-cleanup", "multiple", "other-or-none", "unavailable"}
         and observation["result"] in {"one-pass", "one-failure", "other", "unavailable"})
-    return (valid_observation and type(primary) is dict and set(primary) == {"stage", "reason"} and primary["stage"] == "test-execution"
-            and primary["reason"] in allowed and diagnostic["fixtureDisposition"] == "ephemeral-not-exported"
-            and diagnostic["cleanup"] == ["forced-job-cleanup"])
+    if not (valid_layout and valid_observation and type(primary) is dict and set(primary) == {"stage", "reason"}
+            and type(primary["stage"]) is str and type(primary["reason"]) is str
+            and diagnostic["fixtureDisposition"] == "ephemeral-not-exported"):
+        return False
+    if primary["stage"] == "build-binding":
+        expected_parent = {"signed cargo parent unavailable": "unavailable", "signed expected directory unavailable": "unavailable",
+                           "signed cargo directory divergence": "different", "signed cargo image unavailable": "same"}
+        return (type(primary["reason"]) is str and primary["reason"] in expected_parent
+                and layout["cargoParent"] == expected_parent[primary["reason"]]
+                and diagnostic["cleanup"] == ["no-job-created"]
+                and observation == dict(exit="unavailable", events=[], panic="other-or-none", result="other"))
+    return (primary["stage"] == "test-execution" and primary["reason"] in {
+                "signed native test", "signed update stage order", "changed signed image", "changed signed fixture",
+                "signed cargo identity unavailable post", "signed cargo identity changed", "test-timeout", "other"}
+            and layout["cargoParent"] == "same"
+            and diagnostic["cleanup"] in (["forced-job-cleanup"], ["verified-job-empty"]))
 
 
 def supervised(result, expected, keyboard):
@@ -181,9 +198,9 @@ def supervised(result, expected, keyboard):
         require(result[key] is True)
     require(type(result["retainedTerminalReconnect"]) is dict
             and result["retainedTerminalReconnect"] == dict(sameTerminal=True, observedLoss=True,
-                freshReconnect=True, nativeKeyboard=True, terminalRestored=True, columns=80, rows=24)
+                freshReconnect=True, refreshKeySent=True, terminalRestored=True, columns=80, rows=24)
             and all(result["retainedTerminalReconnect"][key] is True for key in
-                    ("sameTerminal", "observedLoss", "freshReconnect", "nativeKeyboard", "terminalRestored"))
+                    ("sameTerminal", "observedLoss", "freshReconnect", "refreshKeySent", "terminalRestored"))
             and type(result["retainedTerminalReconnect"]["columns"]) is int
             and type(result["retainedTerminalReconnect"]["rows"]) is int)
     require(type(result["cliReconnected"]) is dict and set(result["cliReconnected"]) == {"launcher", "cli", "denied"}

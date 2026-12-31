@@ -10,9 +10,15 @@ import time
 import types
 from urllib.parse import urlsplit
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(os.environ["WIN_RELOAD_HOME"]) / "tui-tests"))
-from windows_reload_session import Session
+def request_credentials(headers, token):
+    """Forward the presented auth form and count only an exact sole credential."""
+    bearer = headers.get("Authorization", "")
+    local = headers.get("X-Service-Lasso-Admin-Token", "")
+    authorized = (bearer == "Bearer " + token and not local) or (local == token and not bearer)
+    forwarded = {}
+    if bearer: forwarded["Authorization"] = bearer
+    if local: forwarded["X-Service-Lasso-Admin-Token"] = local
+    return authorized, forwarded
 
 
 def require(value, reason):
@@ -21,6 +27,10 @@ def require(value, reason):
 
 
 def main():
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    sys.path.insert(0, str(Path(os.environ["WIN_RELOAD_HOME"]) / "tui-tests"))
+    from windows_reload_session import Session
+    import windows_retained_protocol as protocol
     origin = urlsplit(os.environ["RELOAD_TEST_ORIGIN"])
     require(origin.scheme == "http" and origin.hostname == "127.0.0.1" and origin.port
             and not (origin.path or origin.query or origin.fragment or origin.username or origin.password), "origin")
@@ -31,12 +41,7 @@ def main():
     class Relay(BaseHTTPRequestHandler):
         def log_message(self, *_): pass
         def do_GET(self):
-            bearer = self.headers.get("Authorization", "")
-            local = self.headers.get("X-Service-Lasso-Admin-Token", "")
-            authorized = (bearer == "Bearer " + token and not local) or (local == token and not bearer)
-            headers = {}
-            if bearer: headers["Authorization"] = bearer
-            if local: headers["X-Service-Lasso-Admin-Token"] = local
+            authorized, headers = request_credentials(self.headers, token)
             conn = http.client.HTTPConnection("127.0.0.1", origin.port, timeout=2)
             try:
                 conn.request("GET", self.path, headers=headers)
@@ -72,7 +77,7 @@ def main():
                            token)
         terminal.text("demo"); terminal.text("Current")
         with lock: require(counts["ok"] > 0, "initial request")
-        print("READY", flush=True)
+        protocol.write_marker(sys.stdout.buffer, "READY")
         require(sys.stdin.buffer.readline(32) == b"OBSERVE_LOSS\n", "loss command")
         with lock: before = counts["lost"]
         terminal.send(b"\x1b[15~")  # F5 explicitly refreshes this same terminal.
@@ -83,7 +88,7 @@ def main():
             if observed: break
             require(not terminal.held.exited(0) and not terminal.terminal.exited(0), "terminal lifetime")
         require(observed, "loss unobserved")
-        print("LOSS", flush=True)
+        protocol.write_marker(sys.stdout.buffer, "LOSS")
         require(sys.stdin.buffer.readline(32) == b"OBSERVE_RESUME\n", "resume command")
         with lock: before = counts["ok"]
         terminal.send(b"\x1b[15~")
@@ -96,8 +101,8 @@ def main():
         require(observed, "resume unobserved")
         terminal.text("demo"); terminal.text("Current")
         terminal.close(); terminal = None
-        print(json.dumps(dict(sameTerminal=True, observedLoss=True, freshReconnect=True,
-                              nativeKeyboard=True, terminalRestored=True, columns=80, rows=24)), flush=True)
+        protocol.write_result(sys.stdout.buffer, dict(sameTerminal=True, observedLoss=True, freshReconnect=True,
+                              refreshKeySent=True, terminalRestored=True, columns=80, rows=24))
     finally:
         if terminal is not None:
             terminal.close()
@@ -108,6 +113,14 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except BaseException:
-        print('{"stage":"retained-terminal","reason":"unavailable"}', file=sys.stderr)
+    except BaseException as error:
+        allowed = {"origin", "token", "initial request", "loss command", "resume command", "loss unobserved",
+                   "resume unobserved", "terminal lifetime", "relay shutdown", "launcher exited before terminal identity",
+                   "native terminal identity unavailable", "terminal exited before observation", "terminal capture limit",
+                   "terminal credential disclosure", "terminal deadline demo", "terminal deadline current", "terminal deadline predicate",
+                   "terminal exit deadline", "terminal exit or restoration", "ConPTY reader did not join"}
+        reason = (str(error) if isinstance(error, ValueError) and str(error) in allowed
+                  else type(error).__name__ if type(error).__name__ in {"OSError", "KeyError", "AssertionError", "TimeoutError"}
+                  else "other")
+        print(json.dumps(dict(stage="retained-terminal", reason=reason)), file=sys.stderr)
         raise SystemExit(1)

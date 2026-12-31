@@ -18,6 +18,7 @@ from urllib.parse import quote, urlsplit
 from windows_owned_job import OwnedJob
 from windows_process_handles import Held, child, parents
 import windows_reconnected
+import windows_retained_protocol
 import windows_workspace_snapshot
 
 
@@ -207,13 +208,40 @@ def run(home, output, sources, pins, host, inputs, verify_sources):
             finally:
                 terminal_events.put(None)
         terminal_thread = threading.Thread(target=terminal_reader, daemon=True); terminal_thread.start()
-        require(terminal_events.get(timeout=40) == b"READY\n", "retained terminal readiness")
+        def terminal_event(timeout):
+            nonlocal retained_terminal
+            event = terminal_events.get(timeout=timeout)
+            if event is not None:
+                return windows_retained_protocol.validate(event)
+            terminal_process.wait(timeout=10)
+            # EOF from the root alone is insufficient: dispose the whole
+            # owned terminal Job before draining any inherited stderr pipe.
+            retained_terminal.abort([]); retained_terminal = None
+            terminal_thread.join(timeout=5)
+            require(not terminal_thread.is_alive(), "retained terminal reader")
+            raw = terminal_process.stderr.read(4097)
+            allowed = {"origin", "token", "initial request", "loss command", "resume command", "loss unobserved",
+                       "resume unobserved", "terminal lifetime", "relay shutdown", "launcher exited before terminal identity",
+                       "native terminal identity unavailable", "terminal exited before observation", "terminal capture limit",
+                       "terminal credential disclosure", "terminal deadline demo", "terminal deadline current", "terminal deadline predicate",
+                       "terminal exit deadline", "terminal exit or restoration", "ConPTY reader did not join",
+                       "OSError", "KeyError", "AssertionError", "TimeoutError", "other"}
+            try:
+                diagnostic = json.loads(raw)
+                require(len(raw) <= 4096 and type(diagnostic) is dict and set(diagnostic) == {"stage", "reason"}
+                        and diagnostic["stage"] == "retained-terminal" and diagnostic["reason"] in allowed,
+                        "retained terminal diagnostic")
+                reason = diagnostic["reason"]
+            except (ValueError, TypeError, KeyError):
+                reason = "other"
+            raise ValueError("retained terminal reason " + reason)
+        require(terminal_event(40) == b"READY\n", "retained terminal readiness")
         locator = (workspace / ".service-lasso/native-instance.json").read_bytes()
         require(original not in locator and original.hex().encode() not in locator, "supervisor key disclosure")
         finish(owner, crash=True)
         require(retained_terminal.process.poll() is None, "retained terminal lifetime")
         retained_terminal.process.stdin.write(b"OBSERVE_LOSS\n"); retained_terminal.process.stdin.flush()
-        require(terminal_events.get(timeout=30) == b"LOSS\n", "retained terminal loss")
+        require(terminal_event(30) == b"LOSS\n", "retained terminal loss")
         before = windows_workspace_snapshot.snapshot(workspace)
         # Wrong prior key must fail without altering the generated workspace.
         job = OwnedJob(argv, cwd=root, env=dict(env, LASSO_SUPERVISED_HTTP="resume-v1"),
@@ -230,16 +258,18 @@ def run(home, output, sources, pins, host, inputs, verify_sources):
         require(ready["api"] == f"http://127.0.0.1:{prior_port}", "retained endpoint")
         require(retained_terminal.process.poll() is None, "retained terminal lifetime")
         retained_terminal.process.stdin.write(b"OBSERVE_RESUME\n"); retained_terminal.process.stdin.flush()
-        terminal_row = terminal_events.get(timeout=40)
+        terminal_row = terminal_event(40)
         require(terminal_row is not None and len(terminal_row) <= 4096, "retained terminal response")
         terminal_result = json.loads(terminal_row)
         require(terminal_result == dict(sameTerminal=True, observedLoss=True, freshReconnect=True,
-                                        nativeKeyboard=True, terminalRestored=True, columns=80, rows=24),
+                                        refreshKeySent=True, terminalRestored=True, columns=80, rows=24),
                 "retained terminal result")
         retained_terminal.process.stdin.close()
         require(retained_terminal.process.wait(timeout=20) == 0, "retained terminal exit")
         retained_terminal.wait_empty([], 15); retained_terminal.close(); retained_terminal = None
         terminal_thread.join(timeout=5); require(not terminal_thread.is_alive(), "retained terminal reader")
+        require(terminal_events.get_nowait() is None and not terminal_process.stderr.read(4097),
+                "retained terminal output")
         terminal_process.stdout.close(); terminal_process.stderr.close()
         terminal_thread, terminal_process = None, None
         require((workspace / ".service-lasso/native-instance.json").read_bytes() != locator, "supervised locator rotation")

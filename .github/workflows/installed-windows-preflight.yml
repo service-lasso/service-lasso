@@ -32,6 +32,9 @@ on:
       - rust/acceptance/test_windows_reconnected.py
       - rust/acceptance/windows_supervised_recovery.py
       - rust/acceptance/windows_retained_terminal.py
+      - rust/acceptance/windows_retained_protocol.py
+      - rust/acceptance/test_windows_retained_protocol.py
+      - rust/acceptance/test_windows_retained_terminal.py
       - rust/acceptance/windows_signed_diagnostic.py
       - rust/acceptance/test_windows_signed_diagnostic.py
       - rust/acceptance/windows_diagnostics.py
@@ -44,6 +47,8 @@ on:
       - rust/acceptance/test_windows_reload_capture.py
       - rust/acceptance/test_windows_preview_summary.py
       - rust/acceptance/windows_signed_update.py
+      - rust/acceptance/windows_signed_cargo_identity.py
+      - rust/acceptance/test_windows_signed_cargo_identity.py
       - rust/acceptance/windows_interrupted_update.py
       - rust/acceptance/windows_update_signing.py
       - rust/acceptance/test_windows_update_signing.py
@@ -83,6 +88,9 @@ on:
       - rust/acceptance/test_windows_reconnected.py
       - rust/acceptance/windows_supervised_recovery.py
       - rust/acceptance/windows_retained_terminal.py
+      - rust/acceptance/windows_retained_protocol.py
+      - rust/acceptance/test_windows_retained_protocol.py
+      - rust/acceptance/test_windows_retained_terminal.py
       - rust/acceptance/windows_signed_diagnostic.py
       - rust/acceptance/test_windows_signed_diagnostic.py
       - rust/acceptance/windows_diagnostics.py
@@ -95,6 +103,8 @@ on:
       - rust/acceptance/test_windows_reload_capture.py
       - rust/acceptance/test_windows_preview_summary.py
       - rust/acceptance/windows_signed_update.py
+      - rust/acceptance/windows_signed_cargo_identity.py
+      - rust/acceptance/test_windows_signed_cargo_identity.py
       - rust/acceptance/windows_interrupted_update.py
       - rust/acceptance/windows_update_signing.py
       - rust/acceptance/test_windows_update_signing.py
@@ -136,8 +146,14 @@ jobs:
         run: python -B scripts/installed-windows-host.py ${{ matrix.target }}
       - name: Exercise closed failure diagnostics
         run: python -B rust/acceptance/test_windows_diagnostics.py
+      - name: Exercise retained terminal raw frames
+        run: python -B rust/acceptance/test_windows_retained_protocol.py
+      - name: Exercise retained relay credential attribution
+        run: python -B rust/acceptance/test_windows_retained_terminal.py
       - name: Exercise retained reconnect checks
         run: python -B rust/acceptance/test_windows_reconnected.py
+      - name: Exercise held Cargo test identities
+        run: python -B rust/acceptance/test_windows_signed_cargo_identity.py
       - name: Exercise closed signed-test diagnostics
         run: python -B rust/acceptance/test_windows_signed_diagnostic.py
       - name: Exercise closed package diagnostics

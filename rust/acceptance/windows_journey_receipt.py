@@ -110,11 +110,16 @@ def validate(row, pins, target, source, run_id, attempt, revisions, identity):
 
 def signed_result(signed, current, target, fixture_hash, signed_files):
     require(type(signed) is dict and set(signed) == {"qualified", "scope", "source", "coreArchive", "testPath",
-            "testSha256", "fixture", "recoveryFixture", "stages", "remaining"}, "signed evidence fields")
+            "testSha256", "fixture", "cargoLayout", "recoveryFixture", "stages", "remaining"}, "signed evidence fields")
     require(signed["qualified"] is False and signed["scope"] == target + "-packaged-gateway-signed-update"
             and signed["source"] == current["core"]["revision"] and signed["coreArchive"] == current["core"]["sha256"]
             and signed["fixture"] == fixture_hash and signed["remaining"] == ["signed-channel-operator-continuity",
                 "interrupted-upgrade", "worker-handle-custody"], "signed evidence identity")
+    layout = signed["cargoLayout"]
+    require(type(layout) is dict and set(layout) == {"targetEnv", "buildEnv", "cargoParent"}
+            and layout["targetEnv"] in {"unset", "matches", "different", "relative", "unavailable"}
+            and layout["buildEnv"] in {"unset", "matches", "different", "relative", "unavailable"}
+            and layout["cargoParent"] == "same", "signed cargo layout")
     require(signed["stages"] == ["ready", "available", "activated", "available", "rolled_back", "available",
                                   "activated", "recovered", "recovered", "rolled_back"], "signed stages")
     require(same({k: signed[k] for k in ("testPath", "testSha256", "recoveryFixture")}, signed_files),
@@ -144,8 +149,11 @@ def signed_identity(signed, output, target):
     test = output.joinpath(*relative.split("/"))
     try:
         same_directory = test.parent.samefile(output / "drivers/debug/deps")
-    except OSError:
-        raise ValueError("signed test directory unavailable") from None
+    except OSError as error:
+        code = getattr(error, "winerror", None)
+        category = ({2: "not-found", 3: "not-found", 5: "denied", 32: "sharing", 123: "invalid", 267: "not-directory"}
+                    .get(code, "other"))
+        raise ValueError("signed test directory " + category) from None
     require(same_directory and not test.is_symlink(), "signed test path")
     for path, expected, unavailable in ((test, signed["testSha256"], "signed test image unavailable"),
                            (output / "drivers/debug/update-recovery-worker.exe", signed["recoveryFixture"],
