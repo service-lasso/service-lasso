@@ -24,3 +24,5 @@ controls. Use explicitly selected scratch-only generated roots and pinned actual
 Core/CLI/TUI archives and test sources; no live services or user workspaces.
 Generated cancellation fixtures are retained in an explicitly selected private
 scratch root; no recursive pathname cleanup of potentially substituted data.
+The functional proof runs in an exclusively created private scratch root with no
+other writers. It does not claim resistance to concurrent same-user substitution.
