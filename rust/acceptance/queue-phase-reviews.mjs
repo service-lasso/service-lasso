@@ -1,35 +1,34 @@
-// Real queue actions in a new native owner. No HTTP seed route.
+// Separate generated-only postcommit control; the direct queue trial is unchanged.
 import assert from "node:assert/strict";
-import { spawn, spawnSync, execFileSync } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import {
-  mkdir,
-  mkdtemp,
-  rm,
-  rmdir,
-  writeFile,
-  readFile,
-  lstat,
-  readdir,
-} from "node:fs/promises";
+import { constants } from "node:fs";
+import { mkdtemp, mkdir, writeFile, readFile, open, readdir, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline";
-import { createServer } from "node:net";
 import { once } from "node:events";
-import { setTimeout as delay } from "node:timers/promises";
+import { createServer } from "node:net";
+import { fileURLToPath } from "node:url";
 import { bounded } from "./http-fixtures.mjs";
-import { operatorV2ActionFromPhrase } from "../../dist/server/operator-v2.js";
-import { projectQueue } from "../../dist/server/operator-v2-projections.js";
-// This generated control keeps gateway diagnostics private and only reports a
-// fixed refusal category. The original direct trial retains its normal helper.
-function fixture(command, args, env, {privateInput} = {}) {
-  const proc = spawn(command, args, {env, stdio: ["pipe", "pipe", "ignore"]});
-  proc.stdin.on("error", () => {});
+
+const sha = b => createHash("sha256").update(b).digest("hex");
+const hashJson = v => sha(JSON.stringify(v));
+const wrapper = fileURLToPath(new URL("./queue_phase_subreaper.py", import.meta.url));
+const nofollow = constants.O_RDONLY | constants.O_NOFOLLOW;
+
+function owner(mode, image, digest, args, env, input) {
+  const token = randomBytes(32);
+  const proc = spawn("/usr/bin/python3", [wrapper, mode, image, digest, ...args],
+    {env, stdio: ["pipe", "pipe", "ignore", "pipe"]});
   proc.on("error", () => {});
-  if (privateInput) proc.stdin.write(privateInput);
-  const lines = createInterface({input: proc.stdout});
+  proc.stdin.on("error", () => {});
+  const channel = proc.stdio[3];
+  channel.on("error", () => {});
   const done = once(proc, "close");
+  const lines = createInterface({input: proc.stdout});
+  channel.write(token);
+  proc.stdin.write(input);
   const ready = (async () => {
     const result = await bounded(Promise.race([once(lines, "line"), done]), 20000, null);
     assert(result && typeof result[0] === "string");
@@ -38,319 +37,115 @@ function fixture(command, args, env, {privateInput} = {}) {
       !url.username && !url.password && url.pathname === "/" && !url.search && !url.hash);
     return url.origin;
   })();
-  return {ready, async close() {
-    proc.stdin.end();
-    let result = await bounded(done, 10000, null);
-    if (!result) {
-      proc.kill("SIGKILL");
-      result = await bounded(done, 2000, null);
-      lines.close();
-      return false;
-    }
-    lines.close();
-    return result[0] === 0 && result[1] === null;
-  }};
-}
-try {
-const [bin, overlay, revision, overlayDigest] = process.argv.slice(2);
-assert.equal(process.argv.length, 6);
-assert.ok(isAbsolute(overlay) && /^[0-9a-f]{40}$/.test(revision) && /^[0-9a-f]{64}$/.test(overlayDigest));
-assert.equal(execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(), revision);
-assert.equal(execFileSync("git", ["status", "--porcelain", "--untracked-files=no"], { encoding: "utf8" }), "");
-assert.equal(createHash("sha256").update(await readFile(overlay)).digest("hex"), overlayDigest);
-assert.ok(isAbsolute(bin));
-const root = await mkdtemp(join(tmpdir(), "lasso-queue-review-")),
-  work = join(root, "work"),
-  services = join(root, "services");
-const admin = randomBytes(32).toString("hex"),
-  observer = randomBytes(32).toString("hex");
-const env = {
-  PATH: "",
-  HOME: root,
-  SERVICE_LASSO_API_TOKEN: admin,
-  LASSO_OBSERVER_TOKEN: observer,
-};
-const path = "/api/operator/v2/queue",
-  record = "/api/operator/actions/record",
-  query = "?status=all&limit=1";
-let api,
-  child,
-  done = false;
-async function start(previous) {
-  child = fixture(
-    join(bin, "lasso-gateway"),
-    [
-      work,
-      services,
-      join(bin, "lasso-process-custodian"),
-      join(bin, "lasso-api"),
-    ],
-    previous?{...env,LASSO_SUPERVISED_HTTP:"resume-v1"}:env,
-    previous?{privateInput:Buffer.concat([randomBytes(32),previous])}:{},
-  );
-  api = await child.ready;
-}
-async function call(
-  route,
-  status = 200,
-  body,
-  token = admin,
-  method = body ? "POST" : "GET",
-) {
-  const res = await fetch(api + route, {
-    method,
-    headers: {
-      authorization: "Bearer " + token,
-      ...(body ? { "content-type": "application/json" } : {}),
-    },
-    body: body && JSON.stringify(body),
-    signal: AbortSignal.timeout(10000),
-  });
-  const text = await res.text();
-  assert(
-    ![root, admin, observer, "private-note"].some((v) => text.includes(v)),
-  );
-  assert.equal(res.status, status, route + " " + text.slice(0, 160));
-  if (route.startsWith("/api/operator/v2/") && res.ok)
-    assert.equal(res.headers.get("cache-control"), "no-store");
-  const value = JSON.parse(text);
-  return value.data ?? value;
-}
-try {
-  const reserved = createServer();
-  reserved.listen(0, "127.0.0.1");
-  await once(reserved, "listening");
-  const port = reserved.address().port;
-  reserved.close();
-  await once(reserved, "close");
-  await mkdir(join(services, "slow"), { recursive: true });
-  await writeFile(
-    join(services, "slow", "service.json"),
-    JSON.stringify({
-      id: "slow",
-      name: "Slow",
-      executable: join(bin, "lasso-process-fixture"),
-      args: ["leaf", "127.0.0.1:${SERVICE_PORT}"],
-      ports: { service: port },
-      healthchecks: [
-        { type: "tcp", port: "${SERVICE_PORT}", start_period: 2500 },
-      ],
-    }),
-  );
-  await mkdir(join(services, "demo"), { recursive: true });
-  await writeFile(
-    join(services, "demo", "service.json"),
-    JSON.stringify({
-      id: "demo",
-      name: "Demo",
-      executable: join(bin, "lasso-process-fixture"),
-      args: ["sleep"],
-    }),
-  );
-  await writeFile(
-    join(root, "UPDATE-HTTP-FIXTURE"),
-    "generated-update-http-v1\n",
-  );
-  assert.equal(
-    spawnSync(join(bin, "examples", "update-http-fixture"), [work], { env })
-      .status,
-    0,
-  );
-  await start();
-  const make = (kind, serviceId = "demo") => ({
-    dedupeKey: "demo:" + kind,
-    source: { kind, serviceId, reference: "check" },
-    title: "Queue",
-    severity: "warning",
-    summary: "Needs review",
-    evidence: [{ label: "proof", value: "token=private-note" }],
-  });
-  const exec = "/api/operator/v2/services/demo/execute",
-    op = "/api/operator/v2/operations/";
-  await call(path, 503);
-  const discovery = await call(
-    "/api/operator/v2/discovery?metadata=cas&mutations=cas&plans=queue",
-  );
-  for (const id of [
-    "read_queue",
-    "queue_plan_execute",
-    "queue_acknowledge",
-    "queue_defer",
-  ])
-    assert.equal(
-      discovery.capabilities.find((c) => c.id === id)?.availability.available,
-      true,
-    );
-  await mkdir(join(work, ".state"), { recursive: true });
-  const legacy = join(work, ".state", "operator-actions.json");
-  await writeFile(legacy, "{}");
-  await call(record, 503, make("manual"));
-  await rm(legacy);
-  await rmdir(join(work, ".state"));
-  await call(record, 403, make("manual"), observer);
-  await call(record, 400, { ...make("manual"), extra: true });
-  await call(record, 200, make("manual"));
-  const { queue } = await call(record, 200, make("blocked_start"));
-  assert.equal(queue.items.length, 2);
-  const first = await call(path + query),
-    cursor = path + query + "&cursor=" + first.nextCursor;
-  assert.ok(first.nextCursor);
-  const second = await call(cursor);
-  assert.equal(second.nextCursor, null);
-  assert.equal(second.expiresAt, first.expiresAt);
-  assert.deepEqual(
-    first.rows.concat(second.rows),
-    projectQueue(queue.items, new URLSearchParams(query)),
-  );
-  await call(cursor, 409, undefined, observer);
-  await call(cursor.replace("all", "open"), 409);
-  const row = queue.items[0].id,
-    preview = path + "/" + row + "/preview",
-    manual = path + "/" + queue.items[1].id;
-  const ticket = { expectedRevision: first.sourceRevision };
-  await call(preview, 403, ticket, observer);
-  await call(preview, 409, {
-    expectedRevision: (await call(path + query, 200, undefined, observer))
-      .sourceRevision,
-  });
-  await call(manual + "/preview", 409, ticket);
-  await call(manual + "/defer", 422, {
-    ...ticket,
-    deferredUntil: "2000-01-01T00:00:00Z",
-  });
-  const stale = await call(preview, 200, ticket);
-  const submission = (p) => ({
-    planId: p.planId,
-    confirmationId: p.confirmation.id,
-    confirmationResponse: p.confirmation.phraseKey,
-    expectedRevision: p.expectedRevision,
-    idempotencyKey: randomBytes(16).toString("hex"),
-  });
-  const deferred = await call(manual + "/defer", 200, {
-    ...ticket,
-    deferredUntil: new Date(Date.now() + 60000).toISOString(),
-  });
-  assert.equal(deferred.status, "deferred");
-  await call(exec, 409, submission(stale));
-  await call(manual + "/acknowledge", 409, ticket);
-  const review = await call(path + "?status=deferred");
-  assert.equal(
-    (
-      await call(manual + "/acknowledge", 200, {
-        expectedRevision: review.sourceRevision,
-      })
-    ).status,
-    "acknowledged",
-  );
-  const fresh = await call(path);
-  const plan = await call(preview, 200, {
-    expectedRevision: fresh.sourceRevision,
-  });
-  assert.deepEqual(plan.effects, ["start_runtime", "acknowledge_queue"]);
-  assert.equal(plan.actionId, "queue_plan_execute");
-  assert.match(plan.confirmation.phraseKey, /^confirm queue-plan-execute [0-9a-f]{32}$/);
-  assert.equal(operatorV2ActionFromPhrase(plan.confirmation.phraseKey), plan.actionId);
-  const body = submission(plan);
-  await call(exec, 409, {
-    ...body,
-    confirmationResponse: body.confirmationResponse.replace("-execute ", " "),
-  });
-  await call(exec, 409, { ...body, confirmationResponse: "wrong" });
-  await call(exec, 403, body, observer);
-  const accepted = await call(exec, 200, body);
-  assert.equal(accepted.operation.status, "succeeded");
-  assert.equal(accepted.operation.actionId, "queue_plan_execute");
-  assert.equal(accepted.operation.cancellationSupported, false);
-  const details = op + accepted.operation.operationId;
-  assert.deepEqual((await call(details)).operation, accepted.operation);
-  assert.equal((await call(details + "/cancel", 200, {})).status, "too_late");
-  const pid = async () =>
-    (await call("/api/dashboard/services/demo")).service.runtimeHealth.pid;
-  const before = await pid();
-  assert.ok(before > 0);
-  assert.deepEqual(await call(exec, 200, body), accepted);
-  assert.equal(await pid(), before);
-  assert.deepEqual((await call(path)).rows, []);
-  assert(await child.close());
-  child = null;
-  await start();
-  assert.deepEqual(await call(exec, 200, body), accepted);
-  assert.deepEqual((await call(details)).operation, accepted.operation);
-  assert.equal((await call(path + "?status=acknowledged")).rows.length, 2);
-  const reopened = await call(record, 200, make("blocked_start"));
-  assert.equal(reopened.queue.items[0].status, "open");
-  assert.equal(reopened.queue.acknowledgementHistory.length, 2);
-  assert(await child.close());
-  child = null;
-  const token = randomBytes(32);
-  const owner = spawn(
-    "/usr/bin/python3",
-    [new URL("./queue_phase_subreaper.py", import.meta.url).pathname, overlay,
-      work, services, join(bin, "lasso-process-custodian"), join(bin, "lasso-api")],
-    { env: {...env, LASSO_SUPERVISED_HTTP:"start-v1"}, stdio: ["pipe", "pipe", "inherit", "pipe"] },
-  );
-  const control = owner.stdio[3];
-  control.on("error", () => {});
-  control.write(token);
-  const message = async () => {
+  async function message(tag) {
     let bytes = Buffer.alloc(0);
     while (bytes.length < 33) {
-      const next = control.read(33 - bytes.length);
-      if (next) bytes = Buffer.concat([bytes, next]);
-      else assert.ok(await bounded(once(control, "readable"), 20000, null), "control timeout");
+      const part = channel.read(33 - bytes.length);
+      if (part) bytes = Buffer.concat([bytes, part]);
+      else assert(await bounded(once(channel, "readable"), 20000, null));
     }
-    assert.equal(control.read(), null, "unexpected duplicate control event");
-    return bytes;
-  };
-  const exited = once(owner, "close");
-  const previous=randomBytes(32);
-  owner.stdin.write(previous);
-  const lines = createInterface({ input: owner.stdout });
-  const state = async () =>
-    JSON.parse(
-      await readFile(
-        join(work, ".service-lasso/native-state/state.json"),
-        "utf8",
-      ),
-    ).documents;
-  let interrupted, opid;
+    assert(bytes.equals(Buffer.concat([Buffer.from(tag), token])));
+    assert.equal(channel.read(), null);
+  }
+  return {ready, message, async finish(command) {
+    channel.write(Buffer.concat([Buffer.from(command), token]));
+    await message("D");
+    const result = await bounded(done, 20000, null);
+    assert.deepEqual(result, [0, null]);
+    lines.close();
+  }, async abandon() {
+    channel.destroy();
+    const result = await bounded(done, 30000, null);
+    lines.close();
+    return result !== null;
+  }};
+}
+
+async function physical(dir, name, held) {
+  const file = await open(`/proc/self/fd/${dir.fd}/${name}`, nofollow);
+  held.push(file);
+  const stat = await file.stat();
+  assert(stat.isFile() && stat.nlink === 1 && stat.size > 0 && stat.size <= 16 * 1024 * 1024);
+  const bytes = Buffer.alloc(stat.size);
+  let offset = 0;
+  while (offset < bytes.length) {
+    const read = await file.read(bytes, offset, bytes.length - offset, offset);
+    assert(read.bytesRead > 0);
+    offset += read.bytesRead;
+  }
+  const after = await file.stat();
+  assert(after.dev === stat.dev && after.ino === stat.ino && after.size === stat.size);
+  return {file, stat, bytes};
+}
+
+try {
+  const [bin, overlay, revision, overlayDigest, normalDigest] = process.argv.slice(2);
+  assert.equal(process.argv.length, 7);
+  assert(isAbsolute(bin) && isAbsolute(overlay) && /^[0-9a-f]{40}$/.test(revision));
+  assert(/^[0-9a-f]{64}$/.test(overlayDigest) && /^[0-9a-f]{64}$/.test(normalDigest));
+  assert.equal(execFileSync("git", ["rev-parse", "HEAD"], {encoding:"utf8"}).trim(), revision);
+  assert.equal(execFileSync("git", ["status", "--porcelain", "--untracked-files=no"], {encoding:"utf8"}), "");
+  const root = await mkdtemp(join(tmpdir(), "lasso-queue-phase-"));
+  const work = join(root, "work"), services = join(root, "services");
+  const admin = randomBytes(32).toString("hex"), observer = randomBytes(32).toString("hex");
+  const env = {PATH:"", HOME:root, SERVICE_LASSO_API_TOKEN:admin, LASSO_OBSERVER_TOKEN:observer};
+  const held = [];
+  let active, clean = false, api;
+  async function call(route, status = 200, body) {
+    const response = await fetch(api + route, {method:body ? "POST" : "GET", headers:{
+      authorization:"Bearer " + admin, ...(body ? {"content-type":"application/json"} : {})},
+      body:body && JSON.stringify(body), signal:AbortSignal.timeout(10000)});
+    const text = await response.text();
+    assert(![root, admin, observer].some(v => text.includes(v)));
+    assert.equal(response.status, status);
+    const value = JSON.parse(text);
+    return value.data ?? value;
+  }
   try {
-    const ready = await bounded(once(lines, "line"), 10000, null);
-    assert.ok(ready);
-    api = JSON.parse(ready[0]).api;
-    const queued = await call(record, 200, {
-      ...make("blocked_start", "slow"),
-      dedupeKey: "slow",
+    const reserved = createServer();
+    reserved.listen(0, "127.0.0.1");
+    await once(reserved, "listening");
+    const port = reserved.address().port;
+    reserved.close();
+    await once(reserved, "close");
+    await mkdir(work, {mode:0o700});
+    await mkdir(join(services, "slow"), {recursive:true});
+    await writeFile(join(services, "slow", "service.json"), JSON.stringify({
+      id:"slow", name:"Slow", executable:join(bin, "lasso-process-fixture"),
+      args:["leaf", "127.0.0.1:${SERVICE_PORT}"], ports:{service:port},
+      healthchecks:[{type:"tcp", port:"${SERVICE_PORT}", start_period:2500}],
+    }));
+    const previous = randomBytes(32);
+    const args = [work, services, join(bin, "lasso-process-custodian"), join(bin, "lasso-api")];
+    active = owner("crash", overlay, overlayDigest, args, {...env, LASSO_SUPERVISED_HTTP:"start-v1"}, previous);
+    api = await active.ready;
+    const queue = "/api/operator/v2/queue", execute = "/api/operator/v2/services/slow/execute";
+    const queued = await call("/api/operator/actions/record", 200, {
+      dedupeKey:"slow", source:{kind:"blocked_start", serviceId:"slow", reference:"check"},
+      title:"Queue", severity:"warning", summary:"Needs review", evidence:[{label:"proof", value:"fixture"}],
     });
-    const target = path + "/" + queued.queue.items[0].id + "/preview";
-    const selected = await call(path + "?serviceId=slow");
-    interrupted = submission(
-      await call(target, 200, { expectedRevision: selected.sourceRevision }),
-    );
-    const pending = call(exec.replace("demo", "slow"), 200, interrupted).then(
-      () => "unexpected",
-      () => "lost",
-    );
-    assert.deepEqual(await message(), Buffer.concat([Buffer.from("P"), token]));
-    const stateDir = join(work, ".service-lasso/native-state");
-    const headPath = join(stateDir, "state.json"), receiptPath = join(stateDir, "accepted.json");
-    const physical = async (file) => {
-      const before = await lstat(file);
-      assert(before.isFile() && before.nlink === 1 && before.size > 0 && before.size <= 16 * 1024 * 1024);
-      const bytes = await readFile(file), after = await lstat(file);
-      assert.equal(before.dev, after.dev); assert.equal(before.ino, after.ino);
-      assert.equal(bytes.length, before.size);
-      return { bytes, dev: before.dev, ino: before.ino };
-    };
-    const directory = await lstat(stateDir);
-    assert(directory.isDirectory());
-    const headFile = await physical(headPath), receiptFile = await physical(receiptPath);
-    assert(headFile.dev !== receiptFile.dev || headFile.ino !== receiptFile.ino);
-    const head = headFile.bytes, receipt = receiptFile.bytes;
-    assert.deepEqual(head, receipt);
-    const files = await readdir(stateDir);
+    const selected = await call(queue + "?serviceId=slow");
+    const plan = await call(queue + "/" + queued.queue.items[0].id + "/preview", 200,
+      {expectedRevision:selected.sourceRevision});
+    const request = {planId:plan.planId, confirmationId:plan.confirmation.id,
+      confirmationResponse:plan.confirmation.phraseKey, expectedRevision:plan.expectedRevision,
+      idempotencyKey:randomBytes(16).toString("hex")};
+    const pending = call(execute, 200, request).then(() => "unexpected", () => "lost");
+    await active.message("P");
+
+    // Hold each directory and file without following links until the actor is killed.
+    let dir = await open(root, nofollow | constants.O_DIRECTORY); held.push(dir);
+    for (const part of ["work", ".service-lasso", "native-state"]) {
+      dir = await open(`/proc/self/fd/${dir.fd}/${part}`, nofollow | constants.O_DIRECTORY);
+      held.push(dir);
+    }
+    const head = await physical(dir, "state.json", held);
+    const receipt = await physical(dir, "accepted.json", held);
+    assert(head.stat.dev !== receipt.stat.dev || head.stat.ino !== receipt.stat.ino);
+    assert(head.bytes.equals(receipt.bytes));
+    const files = await readdir(`/proc/self/fd/${dir.fd}`);
     for (const name of ["journal.json", "candidate.json", "accepted.tmp"]) assert(!files.includes(name));
-    const snapshot = JSON.parse(head), docs = snapshot.documents;
+    const snapshot = JSON.parse(head.bytes), docs = snapshot.documents;
     assert(Number.isSafeInteger(snapshot.generation) && snapshot.generation > 0);
     assert.equal(docs["lifecycle-v1"].phase, "ownership_persisted");
     assert.equal(docs["lifecycle-v1"].pending, "slow");
@@ -359,69 +154,49 @@ try {
       r.operation.serviceId === "slow" && r.operation.actionId === "queue_plan_execute");
     assert.equal(matches.length, 1);
     const [key, operation] = matches[0];
-    const hash = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
-    assert.equal(key, hash(["operator", operation.binding, interrupted.idempotencyKey]));
-    assert.equal(operation.fingerprint, hash(["slow", interrupted.planId, interrupted.confirmationId,
-      interrupted.confirmationResponse, interrupted.expectedRevision]));
-    assert(records.some(([, r]) => r.binding === operation.binding && r.operation.serviceId === "demo" &&
-      r.operation.actionId === "queue_plan_execute" && r.operation.status === "succeeded"));
-    opid = operation.operation.operationId;
-    const [headAgain, receiptAgain, directoryAgain] = await Promise.all([
-      physical(headPath), physical(receiptPath), lstat(stateDir),
-    ]);
-    assert(headAgain.dev === headFile.dev && headAgain.ino === headFile.ino && headAgain.bytes.equals(head));
-    assert(receiptAgain.dev === receiptFile.dev && receiptAgain.ino === receiptFile.ino && receiptAgain.bytes.equals(receipt));
-    assert(directoryAgain.dev === directory.dev && directoryAgain.ino === directory.ino);
-    control.write(Buffer.concat([Buffer.from("K"), token]));
-    assert.deepEqual(await message(), Buffer.concat([Buffer.from("D"), token]));
-    assert.deepEqual(await bounded(exited, 20000, null), [0, null]);
-    assert.equal(await pending, "lost");
-  } finally {
-    lines.close();
-    if (owner.exitCode === null && owner.signalCode === null) {
-      control.destroy();
-      await bounded(exited, 30000, null);
+    const adminHash = createHash("sha256").update(admin).digest();
+    const base = sha(Buffer.concat([Buffer.from(await realpath(work)), adminHash]));
+    const actorBinding = "slrc_" + sha(base + ":Admin");
+    assert.equal(operation.binding, "slrc_" + sha(Buffer.concat([Buffer.from(actorBinding), Buffer.from(":queue:"), adminHash])));
+    assert.equal(key, hashJson(["operator", operation.binding, request.idempotencyKey]));
+    assert.equal(operation.fingerprint, hashJson(["slow", request.planId, request.confirmationId,
+      request.confirmationResponse, request.expectedRevision]));
+    const opid = operation.operation.operationId;
+    for (const item of [head, receipt]) {
+      const again = await physical(dir, item === head ? "state.json" : "accepted.json", held);
+      assert(again.stat.dev === item.stat.dev && again.stat.ino === item.stat.ino && again.bytes.equals(item.bytes));
     }
-  }
-  await start(previous);
-  const recovered = await call(op + opid);
-  assert.equal(recovered.operation.status, "unknown_after_crash");
-  assert.deepEqual(await call(exec.replace("demo", "slow"), 200, interrupted), {
-    kind: "accepted",
-    operation: recovered.operation,
-  });
-  const remaining = await call(path + "?serviceId=slow");
-  assert.equal(remaining.rows[0].status, "open");
-  for (const op of ["preview", "acknowledge"]) {
-    const denied = await call(
-      path + "/" + remaining.rows[0].rowId + "/" + op,
-      409,
-      { expectedRevision: remaining.sourceRevision },
-    );
-    assert.equal(denied.error, "reconciliation_required");
-  }
-  assert.equal((await state())["lifecycle-v1"].launches.slow, undefined);
-  assert(await child.close());
-  child = null;
-  done = true;
-} finally {
-  if (child) await child.close();
-  if (done) await rm(root, { recursive: true, force: true });
-  else console.error("generated fixture retained");
-}
-console.log(
-  JSON.stringify({
-    ok: true,
-    reference: true,
-    defer: true,
-    acknowledge: true,
-    started: true,
-    replay: true,
-    reopen: true,
-    postcommitControl: true,
-  }),
-);
+    await active.finish("K");
+    active = null;
+    assert.equal(await pending, "lost");
+    while (held.length) await held.pop().close();
 
+    active = owner("resume", join(bin, "lasso-gateway"), normalDigest, args,
+      {...env, LASSO_SUPERVISED_HTTP:"resume-v1"}, Buffer.concat([randomBytes(32), previous]));
+    api = await active.ready;
+    await active.message("R");
+    const recovered = await call("/api/operator/v2/operations/" + opid);
+    assert.equal(recovered.operation.status, "unknown_after_crash");
+    assert.deepEqual(await call(execute, 200, request), {kind:"accepted", operation:recovered.operation});
+    const remaining = await call(queue + "?serviceId=slow");
+    assert.equal(remaining.rows[0].status, "open");
+    for (const action of ["preview", "acknowledge"]) {
+      const denied = await call(queue + "/" + remaining.rows[0].rowId + "/" + action, 409,
+        {expectedRevision:remaining.sourceRevision});
+      assert.equal(denied.error, "reconciliation_required");
+    }
+    const state = JSON.parse(await readFile(join(work, ".service-lasso/native-state/state.json"), "utf8"));
+    assert.equal(state.documents["lifecycle-v1"].launches.slow, undefined);
+    await active.finish("X");
+    active = null;
+    clean = true;
+  } finally {
+    while (held.length) await held.pop().close();
+    if (active) await active.abandon();
+    if (clean) await rm(root, {recursive:true, force:true});
+    else console.error("generated fixture retained");
+  }
+  console.log(JSON.stringify({ok:true, postcommitControl:true, replay:true}));
 } catch {
   console.error("queue control refused");
   process.exitCode = 1;

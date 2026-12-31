@@ -2,6 +2,8 @@
 import ctypes
 import fcntl
 import hmac
+import hashlib
+import stat
 import os
 import select
 import signal
@@ -87,8 +89,9 @@ def wait_adopted(deadline, wake):
 
 def main():
     global CLEANUP_REPORTED
-    if sys.platform != "linux" or len(sys.argv) != 6:
+    if sys.platform != "linux" or len(sys.argv) != 8 or sys.argv[1] not in ("crash", "resume"):
         fail()
+    mode = sys.argv[1]
     control_fd = fcntl.fcntl(3, fcntl.F_DUPFD_CLOEXEC, 10)
     os.close(3)
     reserved = os.open("/dev/null", os.O_RDONLY | os.O_CLOEXEC)
@@ -103,6 +106,42 @@ def main():
     if ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0) != 0:
         fail()
     require_no_children()
+    expected = sys.argv[3]
+    if len(expected) != 64 or any(c not in "0123456789abcdef" for c in expected):
+        fail()
+    source = os.open(sys.argv[2], os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
+    image = os.memfd_create("queue-phase-image", os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
+    try:
+        metadata = os.fstat(source)
+        if not stat.S_ISREG(metadata.st_mode) or metadata.st_size <= 0 or metadata.st_size > 256 * 1024 * 1024:
+            fail()
+        digest = hashlib.sha256()
+        total = 0
+        while True:
+            block = os.read(source, 1024 * 1024)
+            if not block:
+                break
+            total += len(block)
+            if total > metadata.st_size:
+                fail()
+            digest.update(block)
+            view = memoryview(block)
+            while view:
+                written = os.write(image, view)
+                if written <= 0:
+                    fail()
+                view = view[written:]
+        if total != metadata.st_size or not hmac.compare_digest(digest.hexdigest(), expected):
+            fail()
+        seals = fcntl.F_SEAL_SEAL | fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_GROW | fcntl.F_SEAL_WRITE
+        fcntl.fcntl(image, fcntl.F_ADD_SEALS, seals)
+        if fcntl.fcntl(image, fcntl.F_GET_SEALS) & seals != seals:
+            fail()
+    except BaseException:
+        os.close(image)
+        raise
+    finally:
+        os.close(source)
     wake_read, wake_write = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
     old_handler = signal.signal(signal.SIGCHLD, lambda *_: None)
     old_wakeup = signal.set_wakeup_fd(wake_write)
@@ -117,34 +156,46 @@ def main():
     held_root = None
     verified = False
     try:
-        gateway = subprocess.Popen(sys.argv[1:], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                   stderr=subprocess.DEVNULL, pass_fds=(3,), close_fds=True)
+        gateway = subprocess.Popen([f"/proc/self/fd/{image}", *sys.argv[4:]], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL, pass_fds=((3, image) if mode == "crash" else (image,)), close_fds=True,
+                                   preexec_fn=lambda: fcntl.fcntl(image, fcntl.F_SETFD, fcntl.FD_CLOEXEC))
         os.close(3)
+        os.close(image)
         held_root = os.pidfd_open(gateway.pid)
         parent_sock.settimeout(20)
-        parent_sock.sendall(token)
-        key = read_fd(0, 32, time.monotonic() + 20)
+        if mode == "crash":
+            parent_sock.sendall(token)
+        key = read_fd(0, 32 if mode == "crash" else 64, time.monotonic() + 20)
         gateway.stdin.write(key)
         gateway.stdin.flush()
         ready = read_fd(gateway.stdout.fileno(), 65536, time.monotonic() + 20, line=True)
         sys.stdout.buffer.write(ready)
         sys.stdout.buffer.flush()
-        if not hmac.compare_digest(read_exact(parent_sock, 32), token):
-            fail()
-        require_quiet(parent_sock)
-        controller.sendall(b"P" + token)
-        if not hmac.compare_digest(read_exact(controller, 33), b"K" + token) or gateway.poll() is not None:
-            fail()
-        require_quiet(parent_sock)
-        require_quiet(controller)
-        signal.pidfd_send_signal(held_root, signal.SIGKILL)
-        if gateway.wait(timeout=20) != -signal.SIGKILL:
-            fail()
+        if mode == "crash":
+            if not hmac.compare_digest(read_exact(parent_sock, 32), token):
+                fail()
+            require_quiet(parent_sock)
+            controller.sendall(b"P" + token)
+            if not hmac.compare_digest(read_exact(controller, 33), b"K" + token) or gateway.poll() is not None:
+                fail()
+            require_quiet(parent_sock)
+            require_quiet(controller)
+            signal.pidfd_send_signal(held_root, signal.SIGKILL)
+            if gateway.wait(timeout=20) != -signal.SIGKILL:
+                fail()
+        else:
+            controller.sendall(b"R" + token)
+            if not hmac.compare_digest(read_exact(controller, 33), b"X" + token) or gateway.poll() is not None:
+                fail()
+            require_quiet(controller)
+            gateway.stdin.close()
+            if gateway.wait(timeout=20) != 0:
+                fail()
         parent_sock.close()
         gateway.stdin.close()
         gateway.stdout.close()
         adopted = wait_adopted(time.monotonic() + 20, wake_read)
-        if adopted == 0:
+        if mode == "crash" and adopted == 0:
             fail()
         verified = True
     finally:
@@ -169,6 +220,7 @@ def main():
         try:
             if gateway is None:
                 os.close(3)
+                os.close(image)
             else:
                 gateway.stdin.close()
                 gateway.stdout.close()

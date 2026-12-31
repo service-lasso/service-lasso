@@ -13,6 +13,9 @@ on:
       - rust/acceptance/operation-evidence*.mjs
       - rust/acceptance/scheduled-api.mjs
       - rust/acceptance/queue-reviews.mjs
+      - rust/acceptance/queue-phase-*.mjs
+      - rust/acceptance/queue_phase_*.py
+      - rust/acceptance/queue_phase_*.rs
       - rust/acceptance/calendar*.mjs
       - rust/api/**
       - rust/acceptance/http*.mjs
@@ -177,6 +180,16 @@ jobs:
           npm ci
           npm run build
           cargo build --locked --manifest-path rust/api/Cargo.toml --bins --examples
+          node --test rust/acceptance/queue-phase-subreaper.test.mjs
+          queue_phase_target=$(mktemp -d "$RUNNER_TEMP/queue-phase-target-XXXXXX")
+          queue_phase_revision=$(git rev-parse HEAD)
+          queue_phase_hook=$(sha256sum rust/acceptance/queue_phase_hook.rs | cut -d ' ' -f1)
+          queue_phase_recipe=$(sha256sum rust/acceptance/queue_phase_overlay.py | cut -d ' ' -f1)
+          python3 rust/acceptance/queue_phase_overlay.py "$queue_phase_revision" "$queue_phase_target" "$queue_phase_hook" "$queue_phase_recipe"
+          queue_phase_image="$queue_phase_target/debug/lasso-gateway"
+          queue_phase_image_sha=$(sha256sum "$queue_phase_image" | cut -d ' ' -f1)
+          queue_normal_sha=$(sha256sum "$CARGO_TARGET_DIR/debug/lasso-gateway" | cut -d ' ' -f1)
+          node rust/acceptance/queue-phase-reviews.mjs "$CARGO_TARGET_DIR/debug" "$queue_phase_image" "$queue_phase_revision" "$queue_phase_image_sha" "$queue_normal_sha"
           node --test rust/acceptance/http-fixtures.test.mjs rust/acceptance/calendar-fixtures.test.mjs
           node rust/acceptance/http.mjs "$CARGO_TARGET_DIR/debug" --focused
           node rust/api/tests/contracts.mjs

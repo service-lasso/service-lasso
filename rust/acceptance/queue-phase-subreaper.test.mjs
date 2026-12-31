@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
+import { readFileSync, realpathSync } from "node:fs";
 
 const wrapper = fileURLToPath(new URL("./queue_phase_subreaper.py", import.meta.url));
 const fake = response => `import socket, sys, time
@@ -16,7 +18,9 @@ time.sleep(30)`;
 
 for (const [name, response] of [["mismatched", "bytes(32)"], ["duplicate", "token + token"]])
 test(`a ${name} private event refuses and drains its held child`, {skip: process.platform !== "linux", timeout: 10000}, async () => {
-  const proc = spawn("/usr/bin/python3", [wrapper, "/usr/bin/python3", "-c", fake(response), "one", "two"],
+  const python = realpathSync("/usr/bin/python3");
+  const digest = createHash("sha256").update(readFileSync(python)).digest("hex");
+  const proc = spawn(python, [wrapper, "crash", python, digest, "-c", fake(response), "one", "two"],
     {stdio: ["pipe", "pipe", "pipe", "pipe"]});
   let error = "", messages = Buffer.alloc(0);
   proc.stdin.on("error", () => {});

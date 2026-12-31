@@ -201,7 +201,9 @@ The Linux-only #2723 diagnostic is separate from the unchanged direct
 revision, passing that revision, a private Cargo target directory, and the
 SHA-256 pins of `queue_phase_hook.rs` and the overlay recipe. Run
 `queue-phase-reviews.mjs` with the normal binary directory, generated gateway,
-revision and gateway SHA-256. The generated gateway is a test fixture only.
+revision, generated gateway SHA-256, and normal gateway SHA-256. The generated
+gateway is a test fixture only. Both gateway trees are held by separate isolated
+subreapers, and their executable images are pinned in sealed memory.
 `node --test rust/acceptance/queue-phase-subreaper.test.mjs` exercises private
 channel refusals; neither this fixture nor its settled control proves recovery
 from an in-flight journal interruption.
