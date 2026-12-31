@@ -155,9 +155,12 @@ def run(sources, output, host):
         try:
             supervised = phase("supervised-gateway", lambda: windows_supervised_recovery.run(
                 home, output, sources, current, host, inputs, verify_sources))
-            partial = json.loads((output / "keyboard-progress.json").read_bytes())
-            row = windows_partial_progress.supervised(supervised, verify_sources(), partial)
-            windows_partial_progress.write_independent(output / "supervised-partial.json", row)
+            def verify_supervised():
+                partial = json.loads((output / "keyboard-progress.json").read_bytes())
+                return windows_partial_progress.supervised(supervised, verify_sources(), partial)
+            row = phase("supervised-validation", verify_supervised)
+            phase("supervised-receipt", lambda: windows_partial_progress.write_independent(
+                output / "supervised-partial.json", row))
         except BaseException:
             if keyboard_error is None:
                 raise

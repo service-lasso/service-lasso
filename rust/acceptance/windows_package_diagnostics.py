@@ -4,7 +4,7 @@ import json
 import subprocess
 
 PHASES = {"build-core", "build-cli", "build-tui-producer", "build-prior", "cold-cli", "cold-tui",
-          "installed-journey", "signed-update", "interrupted-update", "supervised-gateway"}
+          "installed-journey", "signed-update", "interrupted-update", "supervised-gateway", "supervised-validation", "supervised-receipt"}
 DETAILS = {"producer host", "producer source path", "producer source identity", "producer script",
            "producer script materialization", "producer source drift", "producer destination", "producer receipt",
            "producer archive", "producer executable", "producer execution output", "producer execution identity",
@@ -17,7 +17,7 @@ DETAILS = {"producer host", "producer source path", "producer source identity", 
            "supervised post-shutdown replay effect", "signed source revalidation unavailable",
            "signed fixture revalidation unavailable", "signed receipt write unavailable", "signed test directory not-found", "signed test directory denied", "signed test directory sharing",
            "signed test directory invalid", "signed test directory not-directory", "signed test directory other",
-           "signed test image unavailable", "signed recovery image unavailable"}
+           "signed test image unavailable", "signed recovery image unavailable", "partial receipt"}
 
 DETAILS |= {"retained terminal reason " + reason for reason in {
     "origin", "token", "initial request", "loss command", "resume command", "loss unobserved", "resume unobserved",

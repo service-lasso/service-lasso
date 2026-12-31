@@ -18,6 +18,7 @@ from urllib.parse import quote, urlsplit
 from windows_owned_job import OwnedJob
 from windows_process_handles import Held, child, parents
 import windows_reconnected
+import windows_supervised_result
 import windows_retained_protocol
 import windows_workspace_snapshot
 
@@ -295,10 +296,7 @@ def run(home, output, sources, pins, host, inputs, verify_sources):
         for name, sha in expected.items():
             require(digest(bins / name) == sha, "supervised image drift")
         verify_sources()
-        return dict(qualified=False, scope=host + "-packaged-gateway-supervised-development", oldJobEmpty=True, oldJobDisposition="disposed-after-gateway-exit",
-                    stateFixture=state_sha, wrongOwnerRefusedUnchanged=True, keyboardExactlyOnce=True, retainedData=True, exactReplayStable=True,
-                    completedEffectUnchanged=True, clientCacheUnchanged=True, clientCatalogUnchanged=True,
-                    cliReconnected=cli_reopened, launcherRecoveryQualified=False)
+        return windows_supervised_result.completed(host, state_sha, cli_reopened, terminal_result)
     finally:
         try:
             if retained_terminal is not None:

@@ -16,6 +16,10 @@ class PackageDiagnostics(unittest.TestCase):
         self.assertNotIn(sentinel, json.dumps(value))
         self.assertEqual(project("cold-cli", KeyError("private key"))["reason"], "KeyError")
         self.assertEqual(project("cold-cli", FileNotFoundError("private path"))["reason"], "OSError")
+        validation = project("supervised-validation", ValueError("partial receipt"))
+        self.assertEqual(validation["detail"], "partial receipt")
+        self.assertEqual(project("supervised-receipt", OSError("private path"))["reason"], "OSError")
+        self.assertNotIn("private path", json.dumps(project("supervised-receipt", OSError("private path"))))
         with self.assertRaises(ValueError):
             project("unrecognized-phase", ValueError("bad"))
 

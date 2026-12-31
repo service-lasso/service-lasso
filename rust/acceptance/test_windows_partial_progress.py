@@ -8,6 +8,7 @@ import unittest
 
 import installed_windows_candidate as candidate
 import windows_partial_progress as progress
+import windows_supervised_result as producer
 import windows_workspace_snapshot as workspace
 
 
@@ -72,7 +73,8 @@ class Partial(unittest.TestCase):
         self.assertFalse(progress.allow_independent_after_reopen(changed, diag, binding(row)))
         signed = dict(primary=dict(stage="test-execution", reason="other"), cleanup=["forced-job-cleanup"],
                       observation=dict(exit="nonzero", events=[], panic="other-or-none", result="one-failure"),
-                      layout=dict(targetEnv="different", buildEnv="unset", cargoParent="same"), fixtureDisposition="ephemeral-not-exported")
+                      layout=dict(inheritedTarget="different", inheritedBuild="unset", targetEnv="matches", buildEnv="matches",
+                                         reportedParent="expected-deps", cargoParent="same"), fixtureDisposition="ephemeral-not-exported")
         self.assertTrue(progress.allow_after_signed_failure(signed))
         clean_failure = deepcopy(signed); clean_failure["cleanup"] = ["verified-job-empty"]
         self.assertTrue(progress.allow_after_signed_failure(clean_failure))
@@ -80,7 +82,8 @@ class Partial(unittest.TestCase):
         self.assertFalse(progress.allow_after_signed_failure(signed))
         preflight = dict(primary=dict(stage="build-binding", reason="signed cargo directory divergence"),
                          cleanup=["no-job-created"], observation=dict(exit="unavailable", events=[],
-                         panic="other-or-none", result="other"), layout=dict(targetEnv="different", buildEnv="unset", cargoParent="different"),
+                         panic="other-or-none", result="other"), layout=dict(inheritedTarget="different", inheritedBuild="unset", targetEnv="matches", buildEnv="matches",
+                                                             reportedParent="other", cargoParent="different"),
                          fixtureDisposition="ephemeral-not-exported")
         self.assertTrue(progress.allow_after_signed_failure(preflight))
         preflight["cleanup"] = []
@@ -93,14 +96,10 @@ class Partial(unittest.TestCase):
 
     def test_supervised_receipt_is_closed_and_source_bound(self):
         row = sample(); expected = binding(row)
-        result = dict(qualified=False, scope=row["host"] + "-packaged-gateway-supervised-development",
-                      oldJobEmpty=True, oldJobDisposition="disposed-after-gateway-exit", stateFixture="b" * 64,
-                      wrongOwnerRefusedUnchanged=True, keyboardExactlyOnce=True, retainedData=True, exactReplayStable=True,
-                      completedEffectUnchanged=True, clientCacheUnchanged=True, clientCatalogUnchanged=True,
-                      cliReconnected=dict(launcher=row["launcherImage"], cli=row["cliImage"], denied=False),
-                      retainedTerminalReconnect=dict(sameTerminal=True, observedLoss=True, freshReconnect=True,
-                                                     refreshKeySent=True, terminalRestored=True, columns=80, rows=24),
-                      launcherRecoveryQualified=False)
+        result = producer.completed(row["host"], "b" * 64,
+                                    dict(launcher=row["launcherImage"], cli=row["cliImage"], denied=False),
+                                    dict(sameTerminal=True, observedLoss=True, freshReconnect=True,
+                                         refreshKeySent=True, terminalRestored=True, columns=80, rows=24))
         receipt = progress.supervised(result, expected, row)
         self.assertNotIn("supervised-gateway-positive", receipt["remaining"])
         self.assertIn("installed-launcher-recovery-2769", receipt["remaining"])

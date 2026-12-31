@@ -106,16 +106,39 @@ def hold_directory_chain(stack, path):
     return held
 
 
+def reported_parent_class(parent, target, inherited):
+    """Classify Cargo's reported parent lexically without disclosing paths."""
+    try:
+        norm = lambda value: os.path.normcase(os.path.normpath(str(value)))
+        parent, target = Path(parent), Path(target)
+        if not parent.is_absolute() or not target.is_absolute():
+            return "other"
+        if norm(parent) == norm(target / "debug/deps"):
+            return "expected-deps"
+        for key in ("CARGO_TARGET_DIR", "CARGO_BUILD_BUILD_DIR"):
+            raw = inherited.get(key)
+            if raw and Path(raw).is_absolute() and norm(raw) != norm(target):
+                if os.path.commonpath((norm(parent), norm(raw))) == norm(raw):
+                    return "separate-build-layout"
+        return "other"
+    except (OSError, ValueError, TypeError):
+        return "other"
+
+
 class BindingError(ValueError):
     def __init__(self, reason, layout):
         super().__init__(reason)
         self.layout = layout
 
 
-def bind(test, target):
+def bind(test, target, effective_env=None):
     test, target = Path(test), Path(target)
-    layout = dict(targetEnv=relationship(os.environ.get("CARGO_TARGET_DIR"), target),
-                  buildEnv=relationship(os.environ.get("CARGO_BUILD_BUILD_DIR"), target), cargoParent="unavailable")
+    effective_env = os.environ if effective_env is None else effective_env
+    layout = dict(inheritedTarget=relationship(os.environ.get("CARGO_TARGET_DIR"), target),
+                  inheritedBuild=relationship(os.environ.get("CARGO_BUILD_BUILD_DIR"), target),
+                  targetEnv=relationship(effective_env.get("CARGO_TARGET_DIR"), target),
+                  buildEnv=relationship(effective_env.get("CARGO_BUILD_BUILD_DIR"), target),
+                  reportedParent=reported_parent_class(test.parent, target, os.environ), cargoParent="unavailable")
     stack = ExitStack()
     reason = "signed cargo parent unavailable"
     try:
@@ -135,3 +158,36 @@ def bind(test, target):
         if isinstance(error, ValueError) and str(error) == "signed cargo directory divergence":
             reason = "signed cargo directory divergence"
         raise BindingError(reason, layout) from None
+
+
+def receipt(layout, host, source, run_id, attempt, image_sha, post):
+    import re
+    relations = {"unset", "matches", "different", "relative", "unavailable"}
+    if (type(layout) is not dict or set(layout) != {"inheritedTarget", "inheritedBuild", "targetEnv", "buildEnv", "reportedParent", "cargoParent"}
+            or any(type(layout[key]) is not str for key in layout)
+            or any(layout[key] not in relations for key in ("inheritedTarget", "inheritedBuild", "targetEnv", "buildEnv"))
+            or layout["targetEnv"] != "matches" or layout["buildEnv"] != "matches"
+            or layout["reportedParent"] not in {"expected-deps", "separate-build-layout", "other"}
+            or layout["cargoParent"] != "same" or type(host) is not str or host not in {"win32-x64", "win32-arm64"}
+            or type(source) is not str or not re.fullmatch(r"[0-9a-f]{40}", source)
+            or any(type(value) is not str or not re.fullmatch(r"[1-9][0-9]*", value) for value in (run_id, attempt))
+            or type(image_sha) is not str or not re.fullmatch(r"[0-9a-f]{64}", image_sha)
+            or type(post) is not str or post not in {"not-observed", "verified"}):
+        raise ValueError("signed cargo receipt")
+    return dict(qualified=False, scope=host + "-signed-cargo-layout", host=host, testSourceRevision=source,
+                runId=run_id, runAttempt=attempt, testImage=image_sha, layout=layout.copy(), parentAndImageHeld=True, postExecution=post)
+
+
+def write_receipt(path, row):
+    import json
+    expected = receipt(row["layout"], row["host"], row["testSourceRevision"], row["runId"], row["runAttempt"],
+                       row["testImage"], row["postExecution"])
+    if json.dumps(row, sort_keys=True) != json.dumps(expected, sort_keys=True):
+        raise ValueError("signed cargo receipt")
+    path = Path(path)
+    temporary = path.with_suffix(".tmp")
+    with temporary.open("w", encoding="utf-8", newline="\n") as stream:
+        json.dump(row, stream, separators=(",", ":")); stream.flush(); os.fsync(stream.fileno())
+    os.replace(temporary, path)
+    if json.loads(path.read_bytes()) != row:
+        raise ValueError("signed cargo receipt")

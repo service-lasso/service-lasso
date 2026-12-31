@@ -150,9 +150,11 @@ def allow_after_signed_failure(diagnostic):
         return False
     primary, layout = diagnostic["primary"], diagnostic["layout"]
     relation = {"unset", "matches", "different", "relative", "unavailable"}
-    valid_layout = (type(layout) is dict and set(layout) == {"targetEnv", "buildEnv", "cargoParent"}
-                    and all(type(layout[key]) is str for key in ("targetEnv", "buildEnv", "cargoParent"))
-                    and layout["targetEnv"] in relation and layout["buildEnv"] in relation
+    valid_layout = (type(layout) is dict and set(layout) == {"inheritedTarget", "inheritedBuild", "targetEnv", "buildEnv", "reportedParent", "cargoParent"}
+                    and all(type(layout[key]) is str for key in layout)
+                    and all(layout[key] in relation for key in ("inheritedTarget", "inheritedBuild", "targetEnv", "buildEnv"))
+                    and layout["targetEnv"] == "matches" and layout["buildEnv"] == "matches"
+                    and layout["reportedParent"] in {"expected-deps", "separate-build-layout", "other"}
                     and layout["cargoParent"] in {"same", "different", "unavailable"})
     observation = diagnostic["observation"]
     valid_observation = (type(observation) is dict and set(observation) == {"exit", "events", "panic", "result"}

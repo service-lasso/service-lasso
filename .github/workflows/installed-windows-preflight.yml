@@ -31,6 +31,7 @@ on:
       - rust/acceptance/windows_reconnected.py
       - rust/acceptance/test_windows_reconnected.py
       - rust/acceptance/windows_supervised_recovery.py
+      - rust/acceptance/windows_supervised_result.py
       - rust/acceptance/windows_retained_terminal.py
       - rust/acceptance/windows_retained_protocol.py
       - rust/acceptance/test_windows_retained_protocol.py
@@ -87,6 +88,7 @@ on:
       - rust/acceptance/windows_reconnected.py
       - rust/acceptance/test_windows_reconnected.py
       - rust/acceptance/windows_supervised_recovery.py
+      - rust/acceptance/windows_supervised_result.py
       - rust/acceptance/windows_retained_terminal.py
       - rust/acceptance/windows_retained_protocol.py
       - rust/acceptance/test_windows_retained_protocol.py
@@ -271,6 +273,7 @@ jobs:
             ${{ runner.temp }}/packages/signed-diagnostic.json
             ${{ runner.temp }}/packages/keyboard-progress.json
             ${{ runner.temp }}/packages/signed-partial.json
+            ${{ runner.temp }}/packages/signed-build-layout.json
             ${{ runner.temp }}/packages/interrupted-partial.json
             ${{ runner.temp }}/packages/supervised-partial.json
           if-no-files-found: ignore
@@ -282,6 +285,7 @@ jobs:
             ${{ runner.temp }}/packages.json
             ${{ runner.temp }}/packages/keyboard-progress.json
             ${{ runner.temp }}/packages/signed-partial.json
+            ${{ runner.temp }}/packages/signed-build-layout.json
             ${{ runner.temp }}/packages/interrupted-partial.json
             ${{ runner.temp }}/packages/supervised-partial.json
           if-no-files-found: error

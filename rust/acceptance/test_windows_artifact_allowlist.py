@@ -8,10 +8,12 @@ EXPECTED = [
     {"${{ runner.temp }}/packages/package-diagnostic.json", "${{ runner.temp }}/packages/launcher-diagnostic.json",
      "${{ runner.temp }}/packages/keyboard-diagnostic.json", "${{ runner.temp }}/packages/interrupted-diagnostic.json",
      "${{ runner.temp }}/packages/signed-diagnostic.json", "${{ runner.temp }}/packages/keyboard-progress.json",
-     "${{ runner.temp }}/packages/signed-partial.json", "${{ runner.temp }}/packages/interrupted-partial.json",
+     "${{ runner.temp }}/packages/signed-partial.json", "${{ runner.temp }}/packages/signed-build-layout.json",
+     "${{ runner.temp }}/packages/interrupted-partial.json",
      "${{ runner.temp }}/packages/supervised-partial.json"},
     {"${{ runner.temp }}/packages.json", "${{ runner.temp }}/packages/keyboard-progress.json",
-     "${{ runner.temp }}/packages/signed-partial.json", "${{ runner.temp }}/packages/interrupted-partial.json",
+     "${{ runner.temp }}/packages/signed-partial.json", "${{ runner.temp }}/packages/signed-build-layout.json",
+     "${{ runner.temp }}/packages/interrupted-partial.json",
      "${{ runner.temp }}/packages/supervised-partial.json"},
 ]
 

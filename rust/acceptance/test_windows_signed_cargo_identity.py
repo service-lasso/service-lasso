@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
-from windows_signed_cargo_identity import BindingError, HeldPath, bind, relationship
+from windows_signed_cargo_identity import BindingError, HeldPath, bind, receipt, relationship, reported_parent_class, write_receipt
 
 
 class CargoIdentity(unittest.TestCase):
@@ -44,6 +44,19 @@ class CargoIdentity(unittest.TestCase):
                 with self.assertRaises(BindingError) as caught: bind(link / "deps" / test.name, root)
                 self.assertEqual(str(caught.exception), "signed cargo parent unavailable")
 
+    def test_layout_receipt_is_closed_and_path_free(self):
+        layout = dict(inheritedTarget="different", inheritedBuild="unset", targetEnv="matches", buildEnv="matches",
+                                         reportedParent="expected-deps", cargoParent="same")
+        row = receipt(layout, "win32-x64", "a" * 40, "123", "1", "b" * 64, "verified")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "receipt.json"
+            write_receipt(path, row)
+            self.assertNotIn(tmp, path.read_text())
+            for altered in ({**row, "privatePath": tmp}, {**row, "qualified": 0}, {**row, "parentAndImageHeld": 1},
+                            {**row, "postExecution": "passed"},
+                            {**row, "layout": {**layout, "cargoParent": "different"}}):
+                with self.assertRaises(ValueError): write_receipt(path, altered)
+
     def test_environment_relationship_is_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
             expected = Path(tmp).resolve()
@@ -51,6 +64,11 @@ class CargoIdentity(unittest.TestCase):
             self.assertEqual(relationship(str(expected), expected), "matches")
             self.assertEqual(relationship(str(expected / "other"), expected), "different")
             self.assertEqual(relationship("relative", expected), "relative")
+            self.assertEqual(reported_parent_class(expected / "debug/deps", expected, {}), "expected-deps")
+            outside = expected / "inherited"
+            self.assertEqual(reported_parent_class(outside / "debug/deps", expected,
+                                                  {"CARGO_TARGET_DIR": str(outside)}), "separate-build-layout")
+            self.assertEqual(reported_parent_class(outside, expected, {}), "other")
 
 
 if __name__ == "__main__": unittest.main()

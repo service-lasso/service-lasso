@@ -10,7 +10,7 @@ from pathlib import Path
 import subprocess
 
 import windows_signed_diagnostic
-from windows_signed_cargo_identity import BindingError, bind
+from windows_signed_cargo_identity import BindingError, bind, receipt, write_receipt
 from windows_owned_job import OwnedJob
 from windows_process_handles import Held
 
@@ -29,9 +29,9 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def bind_cargo_test(test, target, output):
+def bind_cargo_test(test, target, output, build_env):
     try:
-        return bind(test, target)
+        return bind(test, target, build_env)
     except BindingError as error:
         (output / "signed-diagnostic.json").write_text(json.dumps(dict(
             primary=dict(stage="build-binding", reason=str(error)), cleanup=["no-job-created"],
@@ -43,12 +43,13 @@ def bind_cargo_test(test, target, output):
 def run(home, output, sources, pin, host, inputs):
     core = sources / "core"
     target = output / "drivers"
+    build_env = dict(os.environ, CARGO_TARGET_DIR=str(target), CARGO_BUILD_BUILD_DIR=str(target))
     subprocess.run(["cargo", "build", "--locked", "--manifest-path",
                     str(core / "rust/api/tests/windows_update/Cargo.toml"), "--target-dir", str(target)],
-                   cwd=core, check=True, timeout=1200)
+                   cwd=core, env=build_env, check=True, timeout=1200)
     built = subprocess.run(["cargo", "test", "--locked", "--manifest-path", str(core / "rust/api/Cargo.toml"),
                             "--test", "windows_update", "--no-run", "--message-format=json", "--target-dir", str(target)],
-                           cwd=core, check=True, capture_output=True, timeout=1200)
+                           cwd=core, env=build_env, check=True, capture_output=True, timeout=1200)
     candidates = []
     for line in built.stdout.splitlines():
         try:
@@ -76,10 +77,13 @@ def run(home, output, sources, pin, host, inputs):
     for path in (fixture, recovery):
         require(path.is_file(), "signed fixture missing")
         inputs.native(path.read_bytes(), host)
-    cargo_stack, cargo_held, layout = bind_cargo_test(test, target, output)
+    cargo_stack, cargo_held, layout = bind_cargo_test(test, target, output, build_env)
     try:
         inputs.native(test.read_bytes(), host)
         fixture_sha, recovery_sha, test_sha = digest(fixture), digest(recovery), digest(test)
+        cargo_receipt = receipt(layout, host, os.environ["TEST_SOURCE_SHA"], os.environ["GITHUB_RUN_ID"],
+                                os.environ["GITHUB_RUN_ATTEMPT"], test_sha, "not-observed")
+        write_receipt(output / "signed-build-layout.json", cargo_receipt)
     except BaseException:
         cargo_stack.close()
         raise
@@ -119,6 +123,9 @@ def run(home, output, sources, pin, host, inputs):
             raise ValueError("signed cargo identity unavailable post") from None
         require(digest(fixture) == fixture_sha and digest(recovery) == recovery_sha and digest(test) == test_sha,
                 "changed signed fixture")
+        cargo_receipt = receipt(layout, host, os.environ["TEST_SOURCE_SHA"], os.environ["GITHUB_RUN_ID"],
+                                os.environ["GITHUB_RUN_ATTEMPT"], test_sha, "verified")
+        write_receipt(output / "signed-build-layout.json", cargo_receipt)
         return dict(qualified=False, scope=host + "-packaged-gateway-signed-update", source=pin["core"]["revision"],
                     coreArchive=pin["core"]["sha256"],
                     testPath="drivers/debug/deps/" + test.name, testSha256=test_sha, fixture=fixture_sha,
