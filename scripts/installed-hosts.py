@@ -50,7 +50,7 @@ def build(sources, output, role, host):
     dest = output / role
     cli = role.endswith("cli")
     version = "0.1.0-dev." + rev[:7 if cli else 8]
-    args = ["--output", dest, "--version", version, "--target-dir", output / ("cli-build" if cli else "core-build")]
+    args = ["--output", dest, "--version", version, "--target-dir", output / (role + "-build")]
     if cli:
         args += ["--target", host, "--source-sha", rev]
         script = "scripts/package-rust.py"
@@ -91,7 +91,7 @@ def packages(sources, output, host):
     return {"core": core, "cli": cli, "tui": tui}
 
 
-def install(core, root, host, client, candidate):
+def install(core, root, host, client, candidate, output):
     role = "@" + client
     definition = json.loads((core / "services" / role / "service.json").read_bytes())
     artifact = definition["artifact"]
@@ -117,7 +117,8 @@ def install(core, root, host, client, candidate):
     test = "cold::install_operator"
     # Rust fs::canonicalize uses the verbatim Windows prefix.
     home = str(root) if os.name != "nt" else '\\\\?\\' + str(root)
-    receipt = subprocess.run(["cargo", "test", "--locked", "--manifest-path", "rust/catalog/Cargo.toml",
+    receipt = subprocess.run(["cargo", "test", "--locked", "--target-dir", output / "catalog-build",
+                              "--manifest-path", "rust/catalog/Cargo.toml",
                               "--lib", test, "--", "--ignored", "--exact", "--format", "pretty", "--color", "never"],
                              env=dict(os.environ, LASSO_COLD_HOME=home, LASSO_COLD_OPERATOR=role),
                              cwd=core, timeout=900, check=True, text=True, stdout=subprocess.PIPE)
@@ -251,7 +252,7 @@ def exercise(sources, output, host):
         for client in ("cli", "tui"):
             candidate = pins[client]
             invoke(client, "--version", False)
-            command, archive = install(core, root, host, client, candidate)
+            command, archive = install(core, root, host, client, candidate, output)
             original = command.read_bytes()
             product.native(original, host)
             require(candidate["version"].encode() in invoke(client, "--version", True), "version")
