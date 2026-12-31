@@ -245,11 +245,27 @@ try:
     file.write_bytes(old)
     stop()
     current = ledger.read_bytes()
+    def offline(expected):
+        image = lambda: {str(p.relative_to(work)): (None if p.is_dir() else p.read_bytes()) for p in work.rglob("*")}
+        before = image()
+        inspect_env = {"PATH": ""}
+        inspect_env.update({k: os.environ[k] for k in ("SystemRoot", "WINDIR", "TEMP", "TMP") if k in os.environ})
+        result = subprocess.run([tool("gateway"), "--inspect-workflow-commands", work], env=inspect_env, cwd=root, capture_output=True, timeout=12)
+        assert image() == before
+        assert (result.returncode == 0) == expected, result.stderr
+        if expected:
+            value = json.loads(result.stdout)
+            assert value["scope"] == "operator-workflow-command-v2" and value["selectionAuthorized"] is False
+            assert isinstance(value["generation"], int)
+        else:
+            assert not result.stdout and private.encode() not in result.stderr and str(work).encode() not in result.stderr
+    offline(True)
     for broken in (snapshot, None):
         if broken is None:
             ledger.unlink()
         else:
             ledger.write_bytes(broken)
+        offline(False)
         env = {
             "PATH": "",
             "SERVICE_LASSO_API_TOKEN": admin,
