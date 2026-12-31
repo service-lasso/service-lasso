@@ -24,6 +24,23 @@ class Study(unittest.TestCase):
                 self.assertEqual((state / "journal.json").exists(), phase in ("journal", "restaged", "published", "accepted"))
                 self.assertEqual(json.loads((state / "accepted.json").read_text()).get("minimumReaderVersion"), 3 if phase in ("accepted", "committed") else None)
 
+    @unittest.skipUnless(os.name == "posix", "Linux capability controls")
+    def test_sealed_image_and_parent_capability(self):
+        import linux_study, socket
+        if not hasattr(os, "memfd_create"): self.skipTest("memfd unavailable")
+        fd = linux_study.sealed_image(b"fixture")
+        try:
+            with self.assertRaises(OSError): os.write(fd, b"changed")
+        finally:
+            os.close(fd)
+        with self.assertRaises(ValueError): linux_study.verify_capability(None, None)
+        parent, child = socket.socketpair()
+        try:
+            parent.sendall(b"R")
+            linux_study.verify_capability(child.detach(), os.getpid())
+        finally:
+            parent.close(); child.close()
+
     @unittest.skipUnless(os.name == "posix", "Linux fixture guards")
     def test_linux_requires_fresh_private_generated_root(self):
         import linux_study
