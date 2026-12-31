@@ -310,6 +310,13 @@ try:
         assert check.returncode and b'"ready"' not in check.stdout, check.stderr
         assert ledger.read_bytes() == current
         bin_dir = current_bin
+    if observed:
+        try:
+            os.waitpid(-1, os.WNOHANG)
+        except ChildProcessError:
+            pass
+        else:
+            raise RuntimeError("prior-descendant-still-present")
     launch()
     assert submit("serial", "chain", status=202)["runId"] == first
     lost = submit("abort", "lost", status=202)["runId"]
@@ -330,7 +337,10 @@ try:
                 continue
             children = set()
             for task in Path(f"/proc/{os.getpid()}/task").iterdir():
-                children.update(int(x) for x in (task / "children").read_text().split())
+                try:
+                    children.update(int(x) for x in (task / "children").read_text().split())
+                except FileNotFoundError:
+                    continue
             handles = []
             try:
                 for child in children:
@@ -363,8 +373,8 @@ try:
             parts = Path(path).parts
             if "workflows" in parts: return "workflow"
             if "services" in parts: return "service"
-            if path.startswith(".service-lasso/native-state/"): return "native-state"
-            if path.startswith(".service-lasso/"): return "native-owner"
+            if parts[:2] == (".service-lasso", "native-state"): return "native-state"
+            if parts[:1] == (".service-lasso",): return "native-owner"
             return "other"
         changed = set(before) ^ set(after)
         changed.update(k for k in before.keys() & after.keys() if before[k] != after[k])
