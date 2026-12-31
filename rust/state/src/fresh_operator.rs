@@ -242,14 +242,10 @@ mod tests {
     use super::*;
     #[test]
     fn fresh_binding_refuses_partial_or_conflicting_state() {
-        let parent = tempfile::tempdir().unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(parent.path(), std::fs::Permissions::from_mode(0o700))
-                .unwrap();
-        }
-        let workspace = parent.path().join("workspace");
+        let temp = tempfile::tempdir().unwrap();
+        let parent = temp.path().join("private");
+        io::create_private(&parent).unwrap();
+        let workspace = parent.as_path().join("workspace");
         assert!(resolve_fresh_operator_layout(&workspace).unwrap().is_none());
         initialize_fresh_operator_layout(&workspace).unwrap();
         let cache = resolve_fresh_operator_layout(&workspace).unwrap().unwrap();
@@ -258,14 +254,14 @@ mod tests {
         std::fs::create_dir(workspace.join(".service-lasso-operators")).unwrap();
         assert!(resolve_fresh_operator_layout(&workspace).is_err());
         std::fs::remove_dir(workspace.join(".service-lasso-operators")).unwrap();
-        let parent_dir = io::root(parent.path()).unwrap();
+        let parent_dir = io::root(parent.as_path()).unwrap();
         let n = names(&workspace, &parent_dir).unwrap();
-        let extra = parent.path().join(&n.intent).join("unexpected");
+        let extra = parent.as_path().join(&n.intent).join("unexpected");
         std::fs::write(&extra, b"retained").unwrap();
         assert!(resolve_fresh_operator_layout(&workspace).is_err());
         assert_eq!(std::fs::read(&extra).unwrap(), b"retained");
         std::fs::remove_file(extra).unwrap();
-        std::fs::remove_dir_all(parent.path().join(n.sentinel)).unwrap();
+        std::fs::remove_dir_all(parent.as_path().join(n.sentinel)).unwrap();
         assert!(resolve_fresh_operator_layout(&workspace).is_err());
     }
     #[cfg(unix)]
@@ -347,15 +343,11 @@ mod tests {
 
     #[test]
     fn concurrent_state_entry_is_not_adopted() {
-        let parent = tempfile::tempdir().unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(parent.path(), std::fs::Permissions::from_mode(0o700))
-                .unwrap();
-        }
-        let held = io::root(parent.path()).unwrap();
-        let workspace = parent.path().join("workspace");
+        let temp = tempfile::tempdir().unwrap();
+        let parent = temp.path().join("private");
+        io::create_private(&parent).unwrap();
+        let held = io::root(parent.as_path()).unwrap();
+        let workspace = parent.as_path().join("workspace");
         let result = initialize_using(
             &workspace,
             held,
@@ -398,15 +390,11 @@ mod tests {
     #[test]
     fn interrupted_initialization_never_resolves_or_cleans() {
         for stop in ["intent", "root", "state", "cache", "binding", "sentinel"] {
-            let parent = tempfile::tempdir().unwrap();
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                std::fs::set_permissions(parent.path(), std::fs::Permissions::from_mode(0o700))
-                    .unwrap();
-            }
-            let held = io::root(parent.path()).unwrap();
-            let workspace = parent.path().join("workspace");
+            let temp = tempfile::tempdir().unwrap();
+            let parent = temp.path().join("private");
+            io::create_private(&parent).unwrap();
+            let held = io::root(parent.as_path()).unwrap();
+            let workspace = parent.as_path().join("workspace");
             let result = initialize_using(
                 &workspace,
                 held,
@@ -422,23 +410,19 @@ mod tests {
                 },
             );
             assert!(result.is_err(), "{stop}");
-            let before = tree(parent.path());
+            let before = tree(parent.as_path());
             assert!(!before.is_empty(), "{stop}");
             assert!(resolve_fresh_operator_layout(&workspace).is_err(), "{stop}");
-            assert_eq!(tree(parent.path()), before, "{stop}");
+            assert_eq!(tree(parent.as_path()), before, "{stop}");
         }
     }
 
     #[test]
     fn preexisting_data_is_not_adopted() {
-        let parent = tempfile::tempdir().unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(parent.path(), std::fs::Permissions::from_mode(0o700))
-                .unwrap();
-        }
-        let workspace = parent.path().join("workspace");
+        let temp = tempfile::tempdir().unwrap();
+        let parent = temp.path().join("private");
+        io::create_private(&parent).unwrap();
+        let workspace = parent.as_path().join("workspace");
         std::fs::create_dir(&workspace).unwrap();
         std::fs::write(workspace.join("keep"), b"unchanged").unwrap();
         assert!(initialize_fresh_operator_layout(&workspace).is_err());
