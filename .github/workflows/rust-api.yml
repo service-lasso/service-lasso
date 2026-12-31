@@ -3,7 +3,13 @@ on:
   pull_request:
     branches: [develop]
     paths: &inputs
+      - rust/acceptance/doctor-*.mjs
+      - rust/acceptance/*restart*
       - rust/acceptance/operations.mjs
+      - rust/acceptance/action-forms.mjs
+      - rust/acceptance/selected-*.mjs
+      - rust/acceptance/metrics-*.mjs
+      - rust/acceptance/setup.mjs
       - rust/acceptance/operation-evidence*.mjs
       - rust/acceptance/scheduled-api.mjs
       - rust/acceptance/dagu.mjs
@@ -25,10 +31,17 @@ on:
       - rust/workflows/**
       - rust/broker/**
       - rust/acceptance/dashboard-reads.mjs
+      - rust/acceptance/operator-meta.mjs
       - rust/acceptance/discovery*.mjs
       - rust/acceptance/config*.mjs
       - rust/acceptance/fleet*.mjs
-      - src/runtime/operator/mcp.ts
+      - src/**
+      - services/@secretsbroker/**
+      - packages/**
+      - package.json
+      - package-lock.json
+      - tsconfig.json
+      - scripts/copy-runtime-assets.mjs
       - .github/workflows/rust-api.yml
   push:
     branches: [develop]
@@ -60,6 +73,24 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 22
+      - name: Prove terminal commands, cancellation, owner loss and replay
+        shell: bash
+        run: python -B rust/api/tests/commands.py "$CARGO_TARGET_DIR/debug"
+      - name: Prove cooperative command ownership and retention
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -B rust/api/tests/cooperative.py "$CARGO_TARGET_DIR/debug"
+          python -B rust/api/tests/cooperative_supervised.py "$CARGO_TARGET_DIR/debug"
+          python -B rust/api/tests/cooperative_pressure.py "$CARGO_TARGET_DIR/debug"
+      - name: Observe complete Linux cooperative crash custody
+        if: runner.os == 'Linux'
+        run: |
+          python -B rust/api/tests/cooperative.py "$CARGO_TARGET_DIR/debug" --observe-linux-custody
+          python -B rust/api/tests/cooperative.py "$CARGO_TARGET_DIR/debug" --observe-linux-control
+      - name: Observe complete Windows cooperative crash custody
+        if: runner.os == 'Windows'
+        run: python -B rust/api/tests/cooperative.py "$env:CARGO_TARGET_DIR/debug" --observe-windows-custody
       - name: Load actual typed fleet client proof source
         if: runner.os == 'Linux'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -68,6 +99,39 @@ jobs:
           ref: 21a83223dbbe294a5f7acc42b4e734b4903c233e
           path: .fleet-tui-reference
           persist-credentials: false
+      - name: Load signed consuming Doctor client source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: service-lasso/service-lasso-tui
+          ref: e0305ec529a06b8e885da06928d4dcb6ffc88ac9
+          path: .doctor-tui-reference
+          persist-credentials: false
+      - name: Prove selected forms with native Windows custody
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run build
+          cargo build --locked --manifest-path rust/api/Cargo.toml --bins --examples
+          selected_client_target=$(mktemp -d "$(cygpath -u "$RUNNER_TEMP")/selected-client-target-XXXXXX")
+          selected_client_target_native=$(cygpath -w "$selected_client_target")
+          CARGO_TARGET_DIR="$selected_client_target_native" cargo build --locked --manifest-path .doctor-tui-reference/rust/Cargo.toml -p lasso-core --example contract_probe
+          selected_probe_unix="$selected_client_target/debug/examples/contract_probe.exe"
+          if ! test -f "$selected_probe_unix"; then echo "selected-client-probe-missing" >&2; exit 1; fi
+          export SELECTED_PROBE_SHA256=$(sha256sum < "$selected_probe_unix" | cut -d ' ' -f1)
+          if ! [[ "$SELECTED_PROBE_SHA256" =~ ^[a-f0-9]{64}$ ]]; then echo "selected-client-digest-invalid" >&2; exit 1; fi
+          export SELECTED_PROBE=$(cygpath -w "$selected_probe_unix")
+          node rust/acceptance/action-forms.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/selected-actions.mjs "$CARGO_TARGET_DIR/debug"
+          cp rust/acceptance/reload-client.rs .doctor-tui-reference/rust/crates/lasso-core/examples/reload_client.rs
+          CARGO_TARGET_DIR="$selected_client_target_native" cargo build --locked --manifest-path .doctor-tui-reference/rust/Cargo.toml -p lasso-core --example reload_client
+          reload_probe_unix="$selected_client_target/debug/examples/reload_client.exe"
+          export RELOAD_PROBE_SHA256=$(sha256sum < "$reload_probe_unix" | cut -d ' ' -f1)
+          export RELOAD_PROBE=$(cygpath -w "$reload_probe_unix")
+          node rust/acceptance/service-reload.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/selected-setup-interruption.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/selected-setup-fault.mjs "$CARGO_TARGET_DIR/debug"
       - name: Prove native action scheduling, restart and denials
         shell: bash
         run: node rust/acceptance/scheduled-api.mjs "$CARGO_TARGET_DIR/debug" --native-only
@@ -123,21 +187,167 @@ jobs:
           node rust/api/tests/telemetry.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/dashboard-reads.mjs "$CARGO_TARGET_DIR/debug"
           node --input-type=module -e 'import {referenceDagu} from "./rust/acceptance/dagu.mjs"; await referenceDagu()'
+          node rust/acceptance/operator-meta.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/discovery.mjs "$CARGO_TARGET_DIR/debug"
           node --test rust/acceptance/config-fixture.test.mjs
+          node rust/acceptance/config-scalar.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/operator-patch.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/config.mjs "$CARGO_TARGET_DIR/debug"
           fleet_client_target=$(mktemp -d "$RUNNER_TEMP/fleet-client-target-XXXXXX")
           CARGO_TARGET_DIR="$fleet_client_target" cargo build --locked --manifest-path .fleet-tui-reference/rust/Cargo.toml -p lasso-core --example contract_probe
           export FLEET_RUST_CLIENT_PROBE="$fleet_client_target/debug/examples/contract_probe"
           export FLEET_RUST_CLIENT_SHA256=$(sha256sum "$FLEET_RUST_CLIENT_PROBE" | cut -d ' ' -f1)
           node rust/acceptance/fleet.mjs "$CARGO_TARGET_DIR/debug"
+          doctor_client_target=$(mktemp -d "$RUNNER_TEMP/doctor-client-target-XXXXXX")
+          CARGO_TARGET_DIR="$doctor_client_target" cargo build --locked --manifest-path .doctor-tui-reference/rust/Cargo.toml -p lasso-core --example contract_probe
+          export DOCTOR_RUST_CLIENT_PROBE="$doctor_client_target/debug/examples/contract_probe"
+          export DOCTOR_RUST_CLIENT_SHA256=$(sha256sum "$DOCTOR_RUST_CLIENT_PROBE" | cut -d ' ' -f1)
+          node rust/acceptance/doctor-http.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/doctor-broker.mjs "$CARGO_TARGET_DIR/debug"
+          export SELECTED_PROBE="$DOCTOR_RUST_CLIENT_PROBE"
+          export SELECTED_PROBE_SHA256="$DOCTOR_RUST_CLIENT_SHA256"
+          node rust/acceptance/action-forms.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/selected-actions.mjs "$CARGO_TARGET_DIR/debug"
+          cp rust/acceptance/reload-client.rs .doctor-tui-reference/rust/crates/lasso-core/examples/reload_client.rs
+          CARGO_TARGET_DIR="$doctor_client_target" cargo build --locked --manifest-path .doctor-tui-reference/rust/Cargo.toml -p lasso-core --example reload_client
+          export RELOAD_PROBE="$doctor_client_target/debug/examples/reload_client"
+          export RELOAD_PROBE_SHA256=$(sha256sum "$RELOAD_PROBE" | cut -d ' ' -f1)
+          node rust/acceptance/service-reload.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/selected-setup-interruption.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/selected-setup-fault.mjs "$CARGO_TARGET_DIR/debug"
+
           node rust/api/tests/stdio.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/http-continuity.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/client.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/history-diff.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/history-http.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/drift.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/api/tests/operator-preview.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/queue-reviews.mjs "$CARGO_TARGET_DIR/debug"
+          /usr/bin/python3 rust/api/tests/supervised_http.py "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/guarded.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/action-boundaries.mjs "$CARGO_TARGET_DIR/debug"
           /usr/bin/python3 rust/api/tests/scale.py "$CARGO_TARGET_DIR/debug"
           /usr/bin/python3 rust/api/tests/isolation.py "$CARGO_TARGET_DIR/debug"
           /usr/bin/python3 rust/api/tests/update.py "$CARGO_TARGET_DIR/debug"
           node rust/adoption/portable.mjs "$CARGO_TARGET_DIR/debug"
+
+  metrics-producer-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/rust/api/target
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+      - name: Build generated protected metrics fixtures
+        run: |
+          npm ci
+          npm run build
+          cargo build --locked --manifest-path rust/process/Cargo.toml --bins
+          cargo build --locked --manifest-path rust/api/Cargo.toml --bins --example metrics-inbox --example metrics-stop-race
+      - name: Verify observed effects, refusal, recovery and prior reader
+        shell: bash
+        run: |
+          set -euo pipefail
+          metrics_prior_source=$(mktemp -d "$RUNNER_TEMP/metrics-prior-source-XXXXXX")
+          metrics_prior_target=$(mktemp -d "$RUNNER_TEMP/metrics-prior-target-XXXXXX")
+          cleanup_metrics() {
+            git worktree remove --force "$metrics_prior_source" 2>/dev/null || true
+            rm -rf "$metrics_prior_target"
+          }
+          trap cleanup_metrics EXIT
+          git fetch --no-tags origin bec9ecf842aeb8dfa947bad3a93762b5c250938c
+          git worktree add --detach "$metrics_prior_source" bec9ecf842aeb8dfa947bad3a93762b5c250938c
+          CARGO_TARGET_DIR="$metrics_prior_target" cargo build --locked --manifest-path "$metrics_prior_source/rust/process/Cargo.toml" --bins
+          CARGO_TARGET_DIR="$metrics_prior_target" cargo build --locked --manifest-path "$metrics_prior_source/rust/api/Cargo.toml" --bins
+          node rust/acceptance/metrics-first-proof.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/metrics-claim-capacity.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/metrics-inbox.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/metrics-lifecycle.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/metrics-interruption.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/metrics-stop-race.mjs "$CARGO_TARGET_DIR/debug" "$metrics_prior_target/debug"
+          node rust/acceptance/metrics-rollback.mjs "$CARGO_TARGET_DIR/debug" "$metrics_prior_target/debug"
+
+  metrics-producer-windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/rust/api/target
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+      - name: Build native protected metrics fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run build
+          node --test rust/acceptance/setup-stage.test.mjs
+          cargo build --locked --manifest-path rust/process/Cargo.toml --bins
+          cargo build --locked --manifest-path rust/api/Cargo.toml --bins --example metrics-inbox --example metrics-stop-race
+      - name: Verify native protected producer and frozen previous reader
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Host: $RUNNER_OS $RUNNER_ARCH"
+          echo "Source: $(git rev-parse HEAD)"
+          metrics_prior_source="$RUNNER_TEMP/metrics-prior-source"
+          metrics_prior_target="$RUNNER_TEMP/metrics-prior-target"
+          cleanup_metrics() {
+            git worktree remove --force "$metrics_prior_source" 2>/dev/null || true
+          }
+          trap cleanup_metrics EXIT
+          git fetch --no-tags origin bec9ecf842aeb8dfa947bad3a93762b5c250938c
+          git worktree add --detach "$metrics_prior_source" bec9ecf842aeb8dfa947bad3a93762b5c250938c
+          CARGO_TARGET_DIR="$metrics_prior_target" cargo build --locked --manifest-path "$metrics_prior_source/rust/process/Cargo.toml" --bins
+          CARGO_TARGET_DIR="$metrics_prior_target" cargo build --locked --manifest-path "$metrics_prior_source/rust/api/Cargo.toml" --bins
+          node rust/acceptance/metrics-first-proof.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/metrics-claim-capacity.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/metrics-inbox.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/metrics-lifecycle.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/metrics-interruption.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/metrics-stop-race.mjs "$CARGO_TARGET_DIR/debug" "$metrics_prior_target/debug"
+          node rust/acceptance/metrics-rollback.mjs "$CARGO_TARGET_DIR/debug" "$metrics_prior_target/debug"
+
+  restart-doctor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/rust/api/target
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+      - name: Build isolated restart candidate and actual reference
+        run: |
+          npm ci
+          npm run build
+          cargo build --locked --manifest-path rust/state/Cargo.toml --bins
+          cargo build --locked --manifest-path rust/process/Cargo.toml --bins
+          cargo build --locked --manifest-path rust/core/Cargo.toml --bins
+          cargo build --locked --manifest-path rust/api/Cargo.toml --bins --examples
+      - name: Verify proof admission fails closed
+        run: python3 -B rust/acceptance/test_restart_inputs.py
+      - name: Prove restart authority with pinned clients, previous reader and real Broker
+        run: python3 -B rust/acceptance/restart_inputs.py "$CARGO_TARGET_DIR/debug"

@@ -11,6 +11,9 @@ import sys
 import tempfile
 import suite_receipts
 import migration_evidence
+import store_evidence
+import store_binding
+import restart_inputs
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -39,6 +42,15 @@ def exact_case(crate, suite, name):
 def build(crate, *targets):
     command("cargo", "build", "--locked", "--manifest-path", f"rust/{crate}/Cargo.toml",
             *targets, env=dict(os.environ, CARGO_TARGET_DIR=str(TARGET)))
+
+
+def restart_doctor():
+    # Pin only after all candidate binaries and examples are prepared.
+    build("state", "--bins")
+    build("process", "--bins")
+    build("core", "--bins")
+    build("api", "--bins", "--examples")
+    return restart_inputs.execute(ROOT, BIN)
 
 
 def native():
@@ -78,15 +90,24 @@ def native():
             print(f"Unconfirmed native teardown. Retained evidence at {bundle}", file=sys.stderr)
 
 
-def crypto_trial(script):
+def crypto_trial(script, receipt_name=None):
+    def run(python):
+        if receipt_name:
+            return store_evidence.execute(receipt_name, BIN, ROOT, python)
+        command(python, "-B", script, BIN)
+
     if importlib.util.find_spec("cryptography"):
-        command(sys.executable, "-B", script, BIN)
-        return
+        return run(sys.executable)
     with tempfile.TemporaryDirectory(prefix="lasso-trial-") as directory:
         command(sys.executable, "-m", "venv", directory)
         python = Path(directory) / "bin/python"
         command(python, "-m", "pip", "install", "--only-binary=:all:", "cryptography==46.0.5")
-        command(python, "-B", script, BIN)
+        return run(python)
+
+
+def fail_store_binding(results, exc):
+    for name in ("migration", *store_binding.TRIALS, "store-binding"):
+        results[name] = {"ok": False, "error": type(exc).__name__}
 
 
 def mcp():
@@ -126,6 +147,11 @@ def main():
     def check(name, fn):
         try:
             results[name] = {"ok": True, "evidence": fn()}
+        except restart_inputs.NativeRestartFailure as exc:
+            results[name] = {"ok": False, "error": "NativeRestartFailure", "stage": "native", "substage": "native-suite", "category": exc.category, "nativeFailure": exc.classification}
+        except restart_inputs.RestartProofFailure as exc:
+            results[name] = {"ok": False, "error": "RestartProofFailure", "stage": exc.stage,
+                             "substage": exc.substage, "category": exc.category}
         except (OSError, ValueError, subprocess.SubprocessError, RuntimeError) as exc:
             # Never mirror arbitrary response bodies or command environments.
             results[name] = {"ok": False, "error": type(exc).__name__}
@@ -137,17 +163,23 @@ def main():
         check("reference-build", lambda: command("npm", "run", "build"))
         check("inventory", lambda: command("node", HERE / "inventory.cjs"))
         check("ingress-viewer", lambda: command("node", HERE / "ingress.mjs", BIN))
+        if sys.platform.startswith("linux"):
+            check("echo-listener-readiness", lambda: command(sys.executable, "-B", "rust/adoption/migration/test_echo_listener.py"))
+            check("protected-setup-readiness", lambda: command("node", HERE / "setup.mjs", BIN))
 
         check("embedded", lambda: command("node", HERE / "embedded.mjs", BIN))
         check("mcp", mcp)
         check("update-http-fixture-build", lambda: build("api", "--example", "update-http-fixture"))
         check("update-http", lambda: command("node", HERE / "update-http.mjs", BIN))
         check("fleet-http-client", lambda: command("node", HERE / "fleet.mjs", BIN))
+        if sys.platform == "linux":
+            check("restart-doctor", restart_doctor)
         check("resume", lambda: command("node", HERE / "resume.mjs", BIN))
 
         check("broker", lambda: command("node", "rust/api/tests/management.mjs", BIN))
         if args.scope == "all" or sys.platform.startswith("linux"):
             check("broker-telemetry", broker_telemetry)
+        check("lifecycle-audit-http", lambda: command("node", HERE / "audit-http.mjs", BIN))
         check("dependency-http", lambda: command("node", HERE / "dependency-http.mjs", BIN))
     if args.scope == "all":
         check("packed-embedding", lambda: command("node", HERE / "packed-embedding.mjs", BIN))
@@ -155,6 +187,8 @@ def main():
         check("provider-workspace-build", lambda: build("state", "--bins"))
         check("public-discovery", lambda: command("node", HERE / "discovery.mjs", BIN))
         check("browser", lambda: command("node", "rust/api/tests/browser/run.mjs", BIN))
+        check("catalog-admin", lambda: command("node", HERE / "admin.mjs", BIN))
+        check("command-terminal", lambda: command(sys.executable, "-B", "rust/api/tests/commands.py", BIN))
         check("mcp-stdio", lambda: command("node", "rust/api/tests/stdio.mjs", BIN))
         check("workflow-scheduling", lambda: command(
             "cargo", "test", "--locked", "--manifest-path", "rust/workflows/Cargo.toml",
@@ -165,18 +199,21 @@ def main():
         check("retired-replay", lambda: exact_case(
             "api", "gateway", "native_gateway_ownership_authorization_and_replay"))
         check("migration-build", lambda: build("adoption/migration", "--bins"))
-        try:
-            results["migration"] = migration_evidence.execute(BIN, ROOT)
-        except (OSError, subprocess.SubprocessError) as exc:
-            results["migration"] = {"ok": False, "error": type(exc).__name__}
-        check("startup-handover", lambda: command("node", "rust/adoption/migration/startup.mjs", BIN))
-        check("echo-database", lambda: command(sys.executable, "-B", "rust/adoption/migration/echo.py", BIN))
         check("store-acquisition", lambda: build("catalog", "--example", "migration_store"))
-        check("openobserve-store", lambda: command(
-            sys.executable, "-B", "rust/adoption/migration/openobserve.py", BIN))
+        try:
+            if not importlib.util.find_spec("cryptography"):
+                with tempfile.TemporaryDirectory(prefix="lasso-localcert-") as directory:
+                    command(sys.executable, "-m", "venv", directory)
+                    python = Path(directory) / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+                    command(python, "-m", "pip", "install", "--only-binary=:all:", "cryptography==46.0.5")
+                    results.update(store_binding.execute(ROOT, BIN, python))
+            else:
+                results.update(store_binding.execute(ROOT, BIN))
+        except (OSError, subprocess.SubprocessError) as exc:
+            fail_store_binding(results, exc)
+
         check("portable-rollback", lambda: command("node", "rust/adoption/portable.mjs", BIN))
         check("update", lambda: crypto_trial("rust/api/tests/update.py"))
-        check("localcert-store", lambda: crypto_trial("rust/adoption/migration/localcert.py"))
         for name in ["isolation", "scale"]:
             check(name, lambda: command(sys.executable, f"rust/api/tests/{name}.py", BIN))
         check("calendar-fixture-custody", lambda: command(

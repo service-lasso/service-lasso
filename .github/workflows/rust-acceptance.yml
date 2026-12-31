@@ -4,9 +4,7 @@ on:
     branches: [develop]
     paths: &inputs
       - rust/**
-      - services/@cli/service.json
-      - services/@tui/service.json
-      - services/echo-service/service.json
+      - services/**
       - src/**
       - packages/core/**
       - scripts/publish-package-lib.mjs
@@ -30,6 +28,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Verify installed process observation and custody controls
+        if: runner.os == 'Linux'
+        working-directory: rust/acceptance
+        run: python3 -B -m unittest test_installed_tasks test_installed_rust
       - if: runner.os == 'Linux'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
@@ -53,6 +55,8 @@ jobs:
         run: |
           python3 rust/acceptance/test_controller.py
           python3 rust/acceptance/test_migration_evidence.py
+          python3 -B rust/acceptance/test_store_binding.py
+          python3 -m unittest discover -s rust/acceptance -p test_store_evidence.py
           python3 rust/acceptance/run.py --scope contracts
           node rust/acceptance/packed-embedding.mjs "$GITHUB_WORKSPACE/rust/api/target/debug"
       - if: runner.os == 'Windows'

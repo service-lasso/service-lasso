@@ -2,6 +2,11 @@
 
 - #2193 diagnostic remediation: SPEC-2193 DIAG-1..5; preserve all staging assertions and required gates, expose only closed safe classifications, and investigate genuine isolated/full-suite failures without reviving restricted historical operators.
 
+- [ ] #2300 / SPEC-2300 S1–S4: explicit generated native workspace enrollment,
+  real protected Broker probe, redacted setup status and disposable failure/restart
+  proofs. #2306 supplies metadata inspection; native provisioning and complete
+  packaged Admin journey remain required dependencies, never inferred readiness.
+
 - #1720 test remediation: SPEC-002 AC-4BJ.9c.row-isolation; separate all nine protected crash rows into fresh Node test-file processes without changing original row assertions, cleanup, reset or deadlines. Current Linux baseline and exact row-body move require review/evidence. #1640 positive native removal/reset and #1687 F7 remain unqualified.
 
 Linux #1724/F7 current continuation: ADR-004 records human-approved whole amendment06 selection and the seven byte-identical reviewed canonical documents. SPEC-010/intent/backlog/ONE inventory must remain aligned before code. Next: different entire canonical integration review, original source-owned ROOT creator/header/callsite and actual view/allocator/catalog implementation connected to U1, then complete Linux adapter; no placeholders, guessed budgets or native execution before final review and new actual-input admission. Protected eleven rows/recovered/adversarial/full-suite acceptance remains required. No resource activation, merge or release is inferred.
@@ -1438,3 +1443,8 @@ Recorded from merged `develop` history (tip `dd97fe7`, 2026-11-29); no unchecked
 - Not fixed: #1974 (v2 availability still maps `insufficient_profile` to `dependency_blocked`; `src/server/operator-v2.ts` normalizes only `permission_denied`, `forbidden` and `insufficient_scope`).
 - #1919 Hono audit findings cleared by PR #1932 (2026-11-19); issue left open pending traceability/check records.
 - Failing on the tip: Release Qualification (https://github.com/service-lasso/service-lasso/actions/runs/46203346369) and packaged Admin on macOS (https://github.com/service-lasso/service-lasso/actions/runs/46203346345). No release since `2026.11.4`.
+
+- [ ] #2383 / SPEC-2383 L2383-1..6: staged launcher/distribution integration, explicit command matrix and native proof; coordinate gateway prerequisites before full parity claims.
+- [ ] #2705 / SPEC-2384 Q5: four native launcher candidate hosts, complete same-run receipt validation and negative controls; installed qualification remains #2384.
+- [ ] #2454 / SPEC-2383 L2383-3/L2383-5: qualify explicit baseline bootstrap; actual native fresh-policy and legacy transactional effects differ, so preserve the disclosed parity limit.
+- #2673 / SPEC-2673 T1–T3: repair observed ordinary Darwin fast-task completion; native Intel/ARM gates remain pending.

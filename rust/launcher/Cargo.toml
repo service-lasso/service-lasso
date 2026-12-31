@@ -7,7 +7,16 @@ publish = false
 [dependencies]
 lasso-catalog = { path = "../catalog" }
 lasso-state = { path = "../state" }
+lasso-native = { path = "../core" }
 url = "2"
+sha2 = "0.10"
+serde_json = "1"
+ring = "0.17"
+tempfile = "3"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+signal-hook-registry = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console"] }

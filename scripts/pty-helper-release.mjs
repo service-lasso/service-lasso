@@ -44,6 +44,16 @@ export const PTY_HELPER_RELEASE = {
   ],
 };
 
+// A response status identifies an observation, not the reason for denial.
+function ptyResponseStage(status) {
+  switch (status) {
+    case 403: return "pty_response_403";
+    case 404: return "pty_response_404";
+    case 429: return "pty_response_429";
+    default: return status >= 500 && status < 600 ? "pty_response_5xx" : "pty_response_other";
+  }
+}
+
 function assetUrl(name) {
   return `https://github.com/${PTY_HELPER_RELEASE.repository}/releases/download/${PTY_HELPER_RELEASE.tag}/${name}`;
 }
@@ -68,7 +78,7 @@ export async function stagePtyHelpers({ artifactRoot, token = process.env.SERVIC
       signal: AbortSignal.timeout(60000),
     }));
     if (!response.ok) {
-      throw stagingBoundaryFailure("pty_fetch", new Error(`PTY helper asset ${asset.name} download failed with HTTP ${response.status}`));
+      throw stagingBoundaryFailure(ptyResponseStage(response.status), new Error(`PTY helper asset ${asset.name} download failed with HTTP ${response.status}`));
     }
     const bytes = Buffer.from(await stagingStage("pty_body", () => response.arrayBuffer()));
     const digest = createHash("sha256").update(bytes).digest("hex");

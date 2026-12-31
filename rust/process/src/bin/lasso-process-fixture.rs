@@ -18,6 +18,72 @@ fn sleep() {
 fn main() {
     let args: Vec<_> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
+        Some("direct-read") => loop {
+            let mut line = String::new();
+            let bytes = std::io::stdin().read_line(&mut line).unwrap();
+            if bytes == 0 {
+                break;
+            }
+            assert!(line.ends_with('\n'));
+            println!("length={bytes}");
+        },
+        Some("direct-idle") => sleep(),
+        Some("exit-on-marker") => {
+            // The generated fixture exits itself only when its own isolated data
+            // directory receives the test marker; no numeric PID is signalled.
+            while !std::path::Path::new("data/owner-exit").exists() {
+                thread::sleep(Duration::from_millis(10));
+            }
+            std::fs::write("data/owner-exited", b"observed").unwrap();
+        }
+
+        #[cfg(target_os = "linux")]
+        Some("direct-close") => {
+            unsafe {
+                libc::close(0);
+            }
+            println!("closed");
+            sleep();
+        }
+
+        Some("command-receipt") => {
+            let read = |key: &str| std::env::var(format!("SERVICE_LASSO_{key}")).unwrap();
+            let value = |key: &str| serde_json::from_str::<serde_json::Value>(&read(key)).unwrap();
+            assert_eq!(read("RUN_SOURCE"), "manual");
+            assert_eq!(read("ACTION_ID"), read("TARGET_ACTION_ID"));
+            assert_eq!(value("ACTION_PARAMS")["slot"], 1);
+            assert_eq!(value("ACTION_PAYLOAD")["slot"], 2);
+            assert_eq!(
+                value("ACTION_INLINE_METADATA"),
+                serde_json::json!({"slot":2})
+            );
+            if read("ACTION_PAYLOAD_SOURCE") == "mixed" {
+                assert_eq!(value("ACTION_PAYLOAD")["base"], true);
+                assert_eq!(read("ACTION_PAYLOAD_REF"), "sample");
+            }
+            let mut proof = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open("data/effects")
+                .unwrap();
+            proof.write_all(b"effect\n").unwrap();
+            proof.sync_all().unwrap();
+            println!("PRIVATE_COMMAND_STDOUT");
+            eprintln!("PRIVATE_COMMAND_STDERR");
+            if args.get(2).is_some_and(|s| s == "wait") {
+                sleep();
+            }
+        }
+        Some("workflow-tree") => {
+            let port = args[2].parse::<u16>().unwrap();
+            Command::new(std::env::current_exe().unwrap())
+                .arg("leaf")
+                .arg(format!("127.0.0.1:{port}"))
+                .stdin(Stdio::null())
+                .spawn()
+                .unwrap();
+            sleep();
+        }
         Some("tree" | "tree-delayed") => {
             if args[1] == "tree-delayed" {
                 thread::sleep(Duration::from_millis(250));
@@ -60,20 +126,25 @@ fn main() {
             std::io::stdout().write_all(&[b'x'; 8192]).unwrap();
             std::io::stdout().flush().unwrap();
         }
-        Some("task-output-tree" | "task-owned-tree") => {
+        Some("task-output-tree" | "task-owned-tree" | "task-owned-port") => {
+            let address = if args[1] == "task-owned-port" {
+                format!("127.0.0.1:{}", args[2].parse::<u16>().unwrap())
+            } else {
+                args[2].clone()
+            };
             Command::new(std::env::current_exe().unwrap())
                 .arg("leaf")
-                .arg(&args[2])
+                .arg(&address)
                 .spawn()
                 .unwrap();
             let deadline = Instant::now() + Duration::from_secs(2);
-            while TcpStream::connect(&args[2]).is_err() {
+            while TcpStream::connect(&address).is_err() {
                 assert!(Instant::now() < deadline);
                 thread::sleep(Duration::from_millis(5));
             }
             println!("parent-output");
             std::io::stdout().flush().unwrap();
-            if args[1] == "task-owned-tree" {
+            if args[1] == "task-owned-tree" || args[1] == "task-owned-port" {
                 sleep();
             }
         }
@@ -126,6 +197,23 @@ fn main() {
                 .open("data/effects")
                 .unwrap();
             f.write_all(b"x").unwrap();
+            if args.get(2).is_some_and(|s| s == "hold-after-sync") {
+                f.sync_all().unwrap();
+                sleep();
+            }
+        }
+        Some("metrics-controlled") => {
+            println!("started");
+            let deadline = Instant::now() + Duration::from_secs(60);
+            while Instant::now() < deadline {
+                if let Ok(code) = std::fs::read_to_string("end-run") {
+                    std::fs::remove_file("end-run").unwrap();
+                    eprint!("final fragment");
+                    std::process::exit(code.parse().unwrap());
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+            std::process::exit(9);
         }
         Some("metrics-lines") => {
             for _ in 0..1001 {

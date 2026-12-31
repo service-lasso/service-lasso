@@ -15,3 +15,9 @@ accepts dagu as a source of individual events. It does not install a schedule.
    Use a private fixture and a real process, no Dagu installation or operator
    setup. Record separate gaps for execution modes, payload support and client
    response parity under #2278 and #2280. No production data or deployment.
+
+Integration with current develop preserves the newer cooperative workflow and
+command-owner boundaries, calendar and permission validation, and every existing
+receipt requirement. Dagu remains a single externally delivered occurrence;
+command, handler, payloadRef and unknown-permission modes remain unqualified
+until separately proven. Preserve earlier native Windows startup failure.

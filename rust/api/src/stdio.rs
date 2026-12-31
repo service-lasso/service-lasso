@@ -1,6 +1,6 @@
 //! The process capability is deliberately separate from every HTTP credential.
 //! All protocol work runs through the ordinary supervisor and policy worker.
-use super::{Call, Role};
+use super::{Call, Role, Work};
 use anyhow::{Result, ensure};
 use lasso_api::wire;
 use serde_json::{Value as V, json};
@@ -52,8 +52,13 @@ pub(super) fn configured() -> Result<Option<Profile>> {
     };
     let guarded = match env::var("SERVICE_LASSO_MCP_MODE") {
         Err(env::VarError::NotPresent) => false,
-        Ok(s) if s.trim().eq_ignore_ascii_case("guarded") => true,
-        Ok(s) if s.trim().is_empty() || s.trim().eq_ignore_ascii_case("read-only") => false,
+        Ok(s) if super::http_mcp::normalized(&s).eq_ignore_ascii_case("guarded") => true,
+        Ok(s)
+            if super::http_mcp::normalized(&s).is_empty()
+                || super::http_mcp::normalized(&s).eq_ignore_ascii_case("read-only") =>
+        {
+            false
+        }
         _ => anyhow::bail!("stdio transport unavailable"),
     };
     let mut roles = vec![];
@@ -104,9 +109,9 @@ fn failure(id: &V, code: i32, message: &str) -> V {
 }
 
 impl Profile {
-    fn request(&self, tx: &mpsc::SyncSender<Call>, role: Role, body: &V) -> Result<V> {
+    fn request(&self, tx: &mpsc::SyncSender<Work>, role: Role, body: &V) -> Result<V> {
         let (reply, rx) = oneshot::channel();
-        tx.try_send(Call {
+        tx.try_send(Work::Request(Box::new(Call {
             method: "POST".into(),
             target: "/api/mcp".into(),
             key: None,
@@ -115,7 +120,7 @@ impl Profile {
             actor: self.actor,
             stdio: true,
             reply,
-        })
+        })))
         .map_err(|_| anyhow::anyhow!("owner busy"))?;
         let (status, result) = rx.blocking_recv()?;
         ensure!(
@@ -125,7 +130,7 @@ impl Profile {
         Ok(result)
     }
 
-    fn dispatch(&self, tx: &mpsc::SyncSender<Call>, body: &V) -> Result<V> {
+    fn dispatch(&self, tx: &mpsc::SyncSender<Work>, body: &V) -> Result<V> {
         let method = body["method"].as_str().unwrap_or_default();
         if method == "tools/list" {
             let mut result = self.request(tx, Role::McpReader, body)?;
@@ -168,7 +173,7 @@ impl Profile {
         self.request(tx, role, body)
     }
 
-    pub(super) fn serve(self, tx: mpsc::SyncSender<Call>) -> Result<()> {
+    pub(super) fn serve(self, tx: mpsc::SyncSender<Work>) -> Result<()> {
         let mut input = io::stdin().lock();
         let mut out = io::stdout().lock();
         while let Ok(raw) = wire::read_frame(&mut input, 1_048_577) {
