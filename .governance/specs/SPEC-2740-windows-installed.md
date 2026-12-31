@@ -75,3 +75,13 @@ journey without modifying its retained workspace. Validate each result separatel
 and retain only allowlisted path-free receipts and diagnostics. Persist executable
 fixture identities as strictly validated relative identifiers; never upload runner
 paths, private data, credentials, commands or fixture roots.
+
+A separate supplemental direct-gateway case may exercise the actual packaged
+Core gateway, worker and custodian through the existing private retained-owner
+protocol in a generated workspace. Hold verified image/process handles, retain
+the original owner material only in the controller, and prove the entire prior
+owned Job and observed handles exited before a new owner can resume. Refuse a
+wrong owner unchanged, verify the exact workspace/catalog binding and retained
+data, and perform a clean final shutdown. Record the result as direct-gateway
+only: it does not prove the installed launcher continuation or no-replay unless
+those separate behaviors are actually observed.
