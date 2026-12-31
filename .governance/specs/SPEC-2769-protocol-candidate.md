@@ -322,3 +322,11 @@ It reproduced the same results for the same five sampled state-file names and
 ordinary-open control. These are deliberately constructed phase shapes, not an
 actual process-kill test, and do not qualify Windows, every prior binary,
 complete workspace security metadata, rollback or production v3.
+
+#2770 proposes a separate fresh-cache binding marker under `native-state`.
+For any future combined opt-in, the #2769 incompatible reader floor must first
+be fully settled before that cache marker or any retained binding is created.
+Each feature validates its own marker and physical identity; neither grants
+authority to the other. Include both markers in prior-reader, crash, retention,
+export and rollback proof. Current source inspection found no general state-entry
+allowlist, but this is not proof of compatibility or an approved shared design.
