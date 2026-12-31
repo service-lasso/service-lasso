@@ -47,7 +47,8 @@ def run(home, output, sources, pins, host, inputs):
     root = home / "interrupted-update"
     root.mkdir()
     install, workspace, catalog = root / "installation", root / "workspace", root / "catalog"
-    for path in (install, workspace):
+    client_config = root / "client-config"
+    for path in (install, workspace, client_config):
         subprocess.run([str(state_tool), str(path), "create"], cwd=root, check=True, timeout=30,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     demo = catalog / "demo"; demo.mkdir(parents=True)
@@ -150,7 +151,8 @@ def run(home, output, sources, pins, host, inputs):
         tui_file = Path((home / "services/@tui/installed-path").read_text())
         launcher = bins / "service-lasso.exe"
         replay_file = root / "private-replay.json"
-        env_driver = dict(env, WIN_RELOAD_HOME=str(home), WIN_REPLAY_CAPTURE=str(replay_file), WIN_RELOAD_LAUNCHER=str(launcher),
+        env_driver = dict(env, WIN_RELOAD_HOME=str(home), WIN_RELOAD_CONFIG_HOME=str(client_config),
+                          WIN_REPLAY_CAPTURE=str(replay_file), WIN_RELOAD_LAUNCHER=str(launcher),
                           WIN_RELOAD_TUI=str(tui_file), WIN_RELOAD_LAUNCHER_SHA=digest(launcher),
                           WIN_RELOAD_TUI_SHA=pins["tui"]["binarySha256"], RELOAD_TEST_ORIGIN=ready["api"],
                           RELOAD_TEST_ADMIN_TOKEN=token, RELOAD_TEST_SERVICE="demo", RELOAD_TEST_COLUMNS="80",

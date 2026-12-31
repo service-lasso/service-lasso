@@ -16,6 +16,8 @@ from windows_process_handles import Held, child, parents
 from windows_owned_job import OwnedJob
 import windows_installed_cli
 import windows_diagnostics
+import windows_partial_progress
+import windows_workspace_snapshot
 
 
 def require(value, message):
@@ -28,7 +30,7 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def execute(home, output, sources, pin, host, inputs):
+def execute(home, output, sources, pin, host, inputs, producer, verify_sources):
     core, repo = sources / "core", sources / "tui"
     bins = home / "bin"
     bins.mkdir()
@@ -117,6 +119,9 @@ def execute(home, output, sources, pin, host, inputs):
     lines, errors, thread, error_thread = readers(owner)
     handles = []
     stage, primary = "startup", None
+    progress = None
+    progress_binding = None
+    before_reopen = None
     try:
         line = lines.get(timeout=40)
         require(line is not None, "readiness-eof")
@@ -321,7 +326,30 @@ def execute(home, output, sources, pin, host, inputs):
         handles.clear()
         require((data / "first").read_bytes() == b"ok" and (data / "effects").read_bytes() == b"x",
                 "pre-reopen data")
+        require({str(path.relative_to(client_cache)): digest(path) for path in client_cache.rglob("*") if path.is_file()} == cache_before,
+                "cold client cache changed")
+        require({str(path.relative_to(client_catalog)): digest(path) for path in client_catalog.rglob("*") if path.is_file()} == catalog_before,
+                "cold client catalog changed")
+        results.sort(key=lambda row: row["columns"])
+        progress_binding = verify_sources()
+        progress = dict(qualified=False, scope=host + "-installed-keyboard-partial", host=host,
+                        testSourceRevision=os.environ["TEST_SOURCE_SHA"], runId=os.environ["GITHUB_RUN_ID"],
+                        runAttempt=os.environ["GITHUB_RUN_ATTEMPT"], coreRevision=pin["core"]["revision"],
+                        cliRevision=pin["cli"]["revision"], tuiRevision=pin["tui"]["revision"],
+                        coreArchive=pin["core"]["sha256"], cliArchive=pin["cli"]["sha256"], tuiArchive=pin["tui"]["sha256"],
+                        launcherImage=digest(launcher), gatewayImage=expected_images["lasso-gateway.exe"],
+                        workerImage=expected_images["lasso-api.exe"], cliImage=pin["cli"]["binarySha256"],
+                        tuiImage=pin["tui"]["binarySha256"], fixture=fixture_sha, coldInstalls=2, baseline=baseline,
+                        runs=results, cli=[cli_good, cli_denied], rest=["read", "denied"], mcp=["read", "denied"],
+                        workerReplacement=dict(oldWorkerExited=True, replacement=True, serviceContinuity=True,
+                                               retainedTerminal=True, postRecoveryKeyboard=True),
+                        oldGatewayExited=True, priorJobEmpty=True, retainedData=True, clientCacheUnchanged=True,
+                        clientCatalogUnchanged=True, plainReopen="not-observed", remaining=windows_partial_progress.REMAINING.copy(),
+                        producer=producer.copy())
+        windows_partial_progress.write(output / "keyboard-progress.json", progress, progress_binding)
+        before_reopen = windows_workspace_snapshot.snapshot(workspace)
         # This new launch is deliberately sequenced after the proven empty job.
+        # A fresh launcher has no authority to infer retained-supervisor continuity.
         stage = "reopen"
         job = OwnedJob([str(launcher), "serve", "--noautostart", "--services-root", str(services),
                         "--workspace-root", str(workspace)], cwd=home, env=env, stdin=subprocess.PIPE,
@@ -329,7 +357,13 @@ def execute(home, output, sources, pin, host, inputs):
         owner = job.process
         lines, errors, thread, error_thread = readers(owner)
         line = lines.get(timeout=40)
+        # The current launcher has no retained-supervisor authority. Unexpected
+        # readiness is a refusal-control failure, never successful recovery.
+        if line is not None:
+            raise ValueError("unverified reopen unexpectedly ready")
         require(line is not None, "reopen readiness eof")
+        # The original positive assertions remain below for the future installed
+        # retained-supervisor integration; this ordinary lane cannot reach them.
         require(len(line) <= 8192 and token.encode() not in line, "reopen readiness frame")
         reopened = json.loads(line)
         url = urlsplit(reopened["api"])
@@ -415,6 +449,20 @@ def execute(home, output, sources, pin, host, inputs):
                 handle.close()
             except OSError:
                 cleanup.append("handle-close-failed")
+        if (progress is not None and before_reopen is not None and primary is not None
+                and primary.get("stage") == "reopen" and primary.get("reason") == "reopen readiness eof"
+                and owner_code is not None and owner_code != 0 and cleanup == ["owner-exit-nonzero"]
+                and errors == ["generic-refusal"]):
+            try:
+                if (windows_workspace_snapshot.snapshot(workspace) == before_reopen
+                        and {str(path.relative_to(client_cache)): digest(path) for path in client_cache.rglob("*") if path.is_file()} == cache_before
+                        and {str(path.relative_to(client_catalog)): digest(path) for path in client_catalog.rglob("*") if path.is_file()} == catalog_before):
+                    progress["plainReopen"] = "refused-unchanged"
+                    windows_partial_progress.write(output / "keyboard-progress.json", progress, progress_binding)
+                else:
+                    cleanup.append("snapshot-changed")
+            except (OSError, ValueError):
+                cleanup.append("snapshot-unconfirmed")
         if primary is not None or cleanup:
             diagnostic = windows_diagnostics.receipt(primary, cleanup, owner_code,
                                                      errors[0] if errors else "unavailable")

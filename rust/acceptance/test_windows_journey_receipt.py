@@ -1,8 +1,12 @@
 """Synthetic receipt validator controls, not native qualification."""
 from copy import deepcopy
+import hashlib
+from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import patch
 
-from windows_journey_receipt import REMAINING, validate
+from windows_journey_receipt import REMAINING, validate, signed_identity
 import installed_windows_candidate as candidate
 
 
@@ -51,11 +55,31 @@ class Receipt(unittest.TestCase):
         self.assertEqual(REMAINING, ["remaining-cli-rest-mcp-tui-cases", "prior-current-prior-installed",
                                     "tui-disconnect-reconnect", "signed-channel-operator-continuity",
                                     "remaining-interruption-rollback-matrix", "four-host-single-candidate",
-                                    "current-source-tui-packaging-384-387", "terminal-parity-388"])
+                                    "current-source-tui-packaging-384-387", "terminal-parity-388", "installed-launcher-recovery-2769"])
         self.assertEqual(self.row["remaining"], REMAINING)
 
     def test_closed_result(self):
         self.check(self.row)
+
+    def test_signed_fixture_identity_rejects_absolute_and_traversal_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            deps = root / "drivers/debug/deps"
+            deps.mkdir(parents=True)
+            test = deps / "windows_update-abcdef0123456789.exe"
+            recovery = root / "drivers/debug/update-recovery-worker.exe"
+            test.write_bytes(b"generated test fixture")
+            recovery.write_bytes(b"generated recovery fixture")
+            signed = dict(testPath="drivers/debug/deps/" + test.name,
+                          testSha256=hashlib.sha256(test.read_bytes()).hexdigest(),
+                          recoveryFixture=hashlib.sha256(recovery.read_bytes()).hexdigest())
+            with patch("windows_journey_receipt.inputs.native"):
+                self.assertEqual(signed_identity(signed, root, self.target), signed)
+                for path in (str(test), "../" + signed["testPath"],
+                             "drivers/debug/deps/../" + test.name,
+                             "drivers\\debug\\deps\\" + test.name):
+                    with self.assertRaises(ValueError):
+                        signed_identity({**signed, "testPath": path}, root, self.target)
 
     def test_missing_mixed_and_spoofed_results_refused(self):
         changes = [lambda r: r.pop("keyboardReload"), lambda r: r.update(qualified=0),

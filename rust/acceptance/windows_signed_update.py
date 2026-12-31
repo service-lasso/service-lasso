@@ -91,7 +91,8 @@ def run(home, output, sources, pin, host, inputs):
         require(digest(fixture) == fixture_sha and digest(recovery) == recovery_sha and digest(test) == test_sha,
                 "changed signed fixture")
         return dict(qualified=False, scope=host + "-packaged-gateway-signed-update", source=pin["core"]["revision"],
-                    coreArchive=pin["core"]["sha256"], testPath=str(test), testSha256=test_sha, fixture=fixture_sha,
+                    coreArchive=pin["core"]["sha256"],
+                    testPath="drivers/debug/deps/" + test.name, testSha256=test_sha, fixture=fixture_sha,
                     recoveryFixture=recovery_sha, stages=stages,
                     remaining=["signed-channel-operator-continuity", "interrupted-upgrade", "worker-handle-custody"])
     except BaseException as error:

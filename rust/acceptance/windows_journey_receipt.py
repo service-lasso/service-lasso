@@ -2,6 +2,7 @@
 from copy import deepcopy
 import hashlib
 import json
+import re
 from pathlib import Path
 
 import installed_windows_inputs as inputs
@@ -9,7 +10,7 @@ import installed_windows_candidate as candidate
 
 REMAINING = ["remaining-cli-rest-mcp-tui-cases", "prior-current-prior-installed", "tui-disconnect-reconnect",
              "signed-channel-operator-continuity", "remaining-interruption-rollback-matrix", "four-host-single-candidate",
-             "current-source-tui-packaging-384-387", "terminal-parity-388"]
+             "current-source-tui-packaging-384-387", "terminal-parity-388", "installed-launcher-recovery-2769"]
 
 
 def require(value, reason):
@@ -101,7 +102,13 @@ def validate(row, pins, target, source, run_id, attempt, revisions, identity):
             and same(keyboard["gatewayRecovery"], dict(oldGatewayExited=True, priorJobEmpty=True, reopened=True,
                                                        retainedData=True, noReplay=True, clientCacheUnchanged=True, clientCatalogUnchanged=True,
                                                        cliReconnected=expected_cli[0])), "journey results")
-    signed = row["signedUpdate"]
+    signed_result(row["signedUpdate"], current, target, fixture_hash, signed_files)
+    interrupted_result(row["interruptedUpdate"], current, target, source, worker, interrupted_files)
+    require(type(row["coldInstalls"]) is int and row["coldInstalls"] == 2
+            and row["remaining"] == REMAINING, "remaining scope")
+
+
+def signed_result(signed, current, target, fixture_hash, signed_files):
     require(type(signed) is dict and set(signed) == {"qualified", "scope", "source", "coreArchive", "testPath",
             "testSha256", "fixture", "recoveryFixture", "stages", "remaining"}, "signed evidence fields")
     require(signed["qualified"] is False and signed["scope"] == target + "-packaged-gateway-signed-update"
@@ -112,7 +119,9 @@ def validate(row, pins, target, source, run_id, attempt, revisions, identity):
                                   "activated", "recovered", "recovered", "rolled_back"], "signed stages")
     require(same({k: signed[k] for k in ("testPath", "testSha256", "recoveryFixture")}, signed_files),
             "signed fixture identity")
-    interrupted = row["interruptedUpdate"]
+
+
+def interrupted_result(interrupted, current, target, source, worker, interrupted_files):
     require(type(interrupted) is dict and set(interrupted) == {"qualified", "scope", "coreArchive", "source",
             "testSource", "baseline", "candidate", "holdSource", "stateFixture", "trialRecorded", "candidateOwned",
             "priorJobEmpty", "baselineRestored", "retainedData", "noReplay", "remaining"}, "interruption fields")
@@ -126,14 +135,14 @@ def validate(row, pins, target, source, run_id, attempt, revisions, identity):
                                                   "retainedData", "noReplay")},
                      dict(trialRecorded=True, candidateOwned=True, priorJobEmpty=True, baselineRestored=True,
                           retainedData=True, noReplay=True)), "interruption evidence")
-    require(type(row["coldInstalls"]) is int and row["coldInstalls"] == 2
-            and row["remaining"] == REMAINING, "remaining scope")
 
 
 def signed_identity(signed, output, target):
-    test = Path(signed["testPath"])
-    require(test.parent.samefile(output / "drivers/debug/deps") and test.name.startswith("windows_update-")
-            and test.name.endswith(".exe"), "signed test path")
+    relative = signed["testPath"]
+    require(type(relative) is str and re.fullmatch(r"drivers/debug/deps/windows_update-[0-9a-f]{8,64}\.exe", relative),
+            "signed test path")
+    test = output.joinpath(*relative.split("/"))
+    require(test.parent.samefile(output / "drivers/debug/deps") and not test.is_symlink(), "signed test path")
     for path, expected in ((test, signed["testSha256"]),
                            (output / "drivers/debug/update-recovery-worker.exe", signed["recoveryFixture"])):
         with path.open("rb") as stream:

@@ -4,10 +4,10 @@ import queue
 STAGES = {"startup", "clients", "keyboard-recovery", "gateway-crash", "reopen"}
 REASONS = {"readiness-eof", "readiness frame", "readiness endpoint", "gateway ownership", "HTTP response",
            "terminal recovery readiness", "old worker exit", "worker replacement", "old gateway exit",
-           "prior gateway event reader", "reopen readiness frame", "reopen endpoint", "reopened gateway ownership",
+           "prior gateway event reader", "reopen readiness eof", "unverified reopen unexpectedly ready", "reopen readiness frame", "reopen endpoint", "reopened gateway ownership",
            "reopened health", "reopened data or replay"}
 CLEANUP = {"owner-exit-nonzero", "owner-exit-unconfirmed", "tree-exit-unconfirmed", "forced-job-cleanup",
-           "forced-cleanup-unconfirmed", "reader-exit-unconfirmed", "handle-close-failed"}
+           "forced-cleanup-unconfirmed", "reader-exit-unconfirmed", "handle-close-failed", "snapshot-unconfirmed", "snapshot-changed"}
 STDERR = {"oversize", "other", "generic-refusal", "empty", "unavailable"}
 
 

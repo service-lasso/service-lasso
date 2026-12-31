@@ -21,6 +21,7 @@ import windows_signed_update
 import windows_interrupted_update
 import windows_tui_builder
 import windows_package_diagnostics
+import windows_partial_progress
 from windows_journey_receipt import REMAINING
 
 
@@ -47,12 +48,13 @@ def run(sources, output, host):
                     "source identity")
     sources_unchanged()
     output.mkdir(mode=0o700)
+    causes = []
     def phase(label, operation):
         try:
             return operation()
         except BaseException as error:
-            diagnostic = windows_package_diagnostics.project(label, error)
-            (output / "package-diagnostic.json").write_text(json.dumps(diagnostic), encoding="utf-8")
+            causes.append(windows_package_diagnostics.project(label, error))
+            (output / "package-diagnostic.json").write_text(json.dumps(dict(causes=causes)), encoding="utf-8")
             raise
     def packages():
         core = phase("build-core", lambda: recipe["build"](sources, output, "core", host))
@@ -81,9 +83,64 @@ def run(sources, output, host):
                                      lambda: recipe["install"](sources / "core", home, host, role, current[role]))
             require(hashlib.sha256(command.read_bytes()).hexdigest() == current[role]["binarySha256"]
                     and hashlib.sha256(archive.read_bytes()).hexdigest() == current[role]["sha256"], "cold identity")
-        keyboard = phase("installed-journey", lambda: windows_reload_controller.execute(home, output, sources, current, host, inputs))
-        signed = phase("signed-update", lambda: windows_signed_update.run(home, output, sources, current, host, inputs))
-        interrupted = phase("interrupted-update", lambda: windows_interrupted_update.run(home, output, sources, current, host, inputs))
+        pins = dict(current=current, prior=previous)
+        producer = {**candidate.PRODUCER, "materialization": materialization}
+        def verify_sources():
+            sources_unchanged(); recipe_unchanged()
+            _, observed_materialization = windows_tui_builder.verify_builder(sources / "tui-builder")
+            require(observed_materialization == materialization, "producer source drift")
+            windows_tui_builder.verify_source(sources / "tui", candidate.TUI, candidate.TUI_TREE)
+            require((output / "pins.json").read_bytes() == pins_raw, "pin set drift")
+            for pair in (current, previous):
+                for pin in pair.values():
+                    require(recipe["pin"](Path(pin["path"]))["sha256"] == pin["sha256"], "archive drift")
+            return windows_partial_progress.binding(pins, output, host, source_revision, run_id, attempt, expected, producer)
+        keyboard = signed = interrupted = None
+        signed_verified = interrupted_verified = False
+        keyboard_error = None
+        try:
+            keyboard = phase("installed-journey", lambda: windows_reload_controller.execute(
+                home, output, sources, current, host, inputs, producer, verify_sources))
+        except BaseException as error:
+            # Proceed only after the prior and failed replacement Jobs have both
+            # positively exited; the retained workspace itself is never reused.
+            partial = json.loads((output / "keyboard-progress.json").read_bytes())
+            diag = json.loads((output / "launcher-diagnostic.json").read_bytes())
+            require(windows_partial_progress.allow_independent_after_reopen(partial, diag, verify_sources()),
+                    "independent continuation custody")
+            keyboard_error = error
+        try:
+            signed = phase("signed-update", lambda: windows_signed_update.run(home, output, sources, current, host, inputs))
+            def verify_signed():
+                verify_sources()
+                row = windows_partial_progress.independent(
+                    "signed-update", signed, pins, output, host, source_revision, run_id, attempt, expected, producer)
+                windows_partial_progress.write_independent(output / "signed-partial.json", row)
+                return True
+            signed_verified = phase("signed-update", verify_signed)
+        except BaseException:
+            # If the test did not return successfully, require its own positive
+            # complete-Job cleanup before starting an independent case.
+            if signed is None:
+                diag_path = output / "signed-diagnostic.json"
+                require(diag_path.is_file(), "independent signed custody")
+                diag = json.loads(diag_path.read_bytes())
+                require(windows_partial_progress.allow_after_signed_failure(diag), "independent signed custody")
+        try:
+            interrupted = phase("interrupted-update", lambda: windows_interrupted_update.run(home, output, sources, current, host, inputs))
+            def verify_interrupted():
+                verify_sources()
+                row = windows_partial_progress.independent(
+                    "interrupted-update", interrupted, pins, output, host, source_revision, run_id, attempt, expected, producer)
+                windows_partial_progress.write_independent(output / "interrupted-partial.json", row)
+                return True
+            interrupted_verified = phase("interrupted-update", verify_interrupted)
+        except BaseException:
+            if keyboard_error is None:
+                raise
+        if keyboard_error is not None:
+            raise keyboard_error
+        require(signed_verified and interrupted_verified, "independent evidence incomplete")
         sources_unchanged()
         recipe_unchanged()
         require((output / "pins.json").read_bytes() == pins_raw, "pin set drift")

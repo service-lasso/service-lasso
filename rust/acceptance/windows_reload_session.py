@@ -42,8 +42,11 @@ class Session:
         launcher = Path(os.environ["WIN_RELOAD_LAUNCHER"])
         image = Path(os.environ["WIN_RELOAD_TUI"])
         env = {k: os.environ[k] for k in ("SystemRoot", "WINDIR", "ComSpec", "PATHEXT") if k in os.environ}
-        env.update(PATH="", HOME=str(root), USERPROFILE=str(root), APPDATA=str(root),
-                   LOCALAPPDATA=str(root), TEMP=str(root), TMP=str(root), TERM="xterm-256color",
+        config = Path(os.environ.get("WIN_RELOAD_CONFIG_HOME", str(root)))
+        if not config.is_absolute() or not config.is_dir() or not config.resolve().is_relative_to(root.resolve()):
+            raise ValueError("generated terminal config")
+        env.update(PATH="", HOME=str(root), USERPROFILE=str(root), APPDATA=str(config),
+                   LOCALAPPDATA=str(config), TEMP=str(root), TMP=str(root), TERM="xterm-256color",
                    SERVICE_LASSO_API_TOKEN=token)
         self.proc = PtyProcess.spawn([str(launcher), "tui", "--api", f"http://127.0.0.1:{server.server_port}",
                                       "--no-mouse"], cwd=str(root), env=env,

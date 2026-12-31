@@ -12,6 +12,9 @@ on:
       - scripts/requirements-windows-installed-conpty.txt
       - scripts/installed-hosts.py
       - scripts/test-installed-windows-host.py
+      - rust/acceptance/windows_partial_progress.py
+      - rust/acceptance/windows_workspace_snapshot.py
+      - rust/acceptance/test_windows_partial_progress.py
       - rust/acceptance/test_windows_artifact_allowlist.py
       - rust/acceptance/windows_package_diagnostics.py
       - rust/acceptance/test_windows_package_diagnostics.py
@@ -54,6 +57,9 @@ on:
       - scripts/requirements-windows-installed-conpty.txt
       - scripts/installed-hosts.py
       - scripts/test-installed-windows-host.py
+      - rust/acceptance/windows_partial_progress.py
+      - rust/acceptance/windows_workspace_snapshot.py
+      - rust/acceptance/test_windows_partial_progress.py
       - rust/acceptance/test_windows_artifact_allowlist.py
       - rust/acceptance/windows_package_diagnostics.py
       - rust/acceptance/test_windows_package_diagnostics.py
@@ -112,6 +118,8 @@ jobs:
         run: python -B rust/acceptance/test_windows_tui_builder.py
       - name: Verify closed artifact upload allowlist
         run: python -B rust/acceptance/test_windows_artifact_allowlist.py
+      - name: Exercise closed partial receipt and workspace controls
+        run: python -B rust/acceptance/test_windows_partial_progress.py
       - name: Verify native host and interpreter
         run: python -B scripts/installed-windows-host.py ${{ matrix.target }}
       - name: Exercise closed failure diagnostics
@@ -229,6 +237,9 @@ jobs:
             ${{ runner.temp }}/packages/keyboard-diagnostic.json
             ${{ runner.temp }}/packages/interrupted-diagnostic.json
             ${{ runner.temp }}/packages/signed-diagnostic.json
+            ${{ runner.temp }}/packages/keyboard-progress.json
+            ${{ runner.temp }}/packages/signed-partial.json
+            ${{ runner.temp }}/packages/interrupted-partial.json
           if-no-files-found: ignore
           retention-days: 14
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -236,5 +247,8 @@ jobs:
           name: windows-package-preflight-${{ matrix.target }}
           path: |
             ${{ runner.temp }}/packages.json
+            ${{ runner.temp }}/packages/keyboard-progress.json
+            ${{ runner.temp }}/packages/signed-partial.json
+            ${{ runner.temp }}/packages/interrupted-partial.json
           if-no-files-found: error
           retention-days: 14
