@@ -392,7 +392,7 @@ fn new_file(dir: &Dir, name: &str) -> Result<cap_std::fs::File> {
     }
 }
 
-fn private_owner(file: &std::fs::File) -> Result<()> {
+pub(crate) fn private_owner(file: &std::fs::File) -> Result<()> {
     owner(file)?;
     #[cfg(unix)]
     {
