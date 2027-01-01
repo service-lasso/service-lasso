@@ -15,3 +15,8 @@ do not copy an unmerged dependency. Exercise stock, delayed-retirement and
 uncertain-identity controls on applicable native hosts, retaining original
 failure evidence and reporting Linux and Windows separately. Hosted checks and
 independent exact-head review remain required; no release or promotion claim.
+
+S4. Initialize the fresh generated workspace before either previous-reader or
+current-owner launch. Preserve the existing single state-fixture creation and
+both real reader assertions; absence or preexistence remains a refusal rather
+than a retry. Validate both with-previous and without-previous generated flows.
