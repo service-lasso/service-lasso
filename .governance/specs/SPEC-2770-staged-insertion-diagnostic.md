@@ -84,3 +84,21 @@ identified, keep Windows fresh initialization blocked. ADD_FILE success and
 cooperative #2804 arbitration are not proof of a sealed namespace. Any further
 native execution requires a new explicit scoped specification and distinct
 review; no image, loader, client, installation or release authority follows.
+
+## SI-6 · Two-host result and next feasible boundary
+
+The x64 receipt for run 53069281929 matches ARM64: the ordinary collision was
+refused and revalidated, strict-parent insertion returned access-denied, and the
+ADD_FILE control inserted and refused its final collision; both generated roots
+were verified cleaned. Neither host establishes the denial's cause or a safe
+loader handoff.
+
+The selected near-term architecture is to retain the existing fail-closed
+Windows behavior and keep #2772 draft; do not introduce ADD_FILE, WRITE_DAC,
+privileged tokens, unlocked staging or an unverified path-based execution.
+Pursue #2804 only as an independent preservation prerequisite, subject to its
+own reviewed shared-claim host proof. It does not qualify same-root execution,
+sealed namespace, image identity or loader dependencies. No positive Windows
+fresh initialization is claimed. A future alternative must first identify a
+concrete, independently reviewable primitive that maintains the strict parent
+and existing authority; until then the Windows portion remains blocked.
