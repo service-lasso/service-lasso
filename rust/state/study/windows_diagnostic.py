@@ -7,7 +7,7 @@ NAMES = ('test_hardlink_and_preopened_writer_refuse',
          'test_preopened_security_writer_refuses',
          'test_same_size_replacement_after_enumeration_refuses',
          'test_reparse_point_refuses')
-CLASSES = {'AssertionError','RuntimeError','OSError','FileNotFoundError','PermissionError'}
+CLASSES = {'AssertionError','RuntimeError','ValueError','OSError','FileNotFoundError','PermissionError'}
 
 class Closed(unittest.TestResult):
     def __init__(self):
