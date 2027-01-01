@@ -376,3 +376,21 @@ allow creation, report unavailable without changing privileges or retrying.
 Windows unreadable-root evidence remains separate. This is not a product,
 concurrent-writer, general reparse or ACL-custody claim. Exact code, cleanup,
 closed receipt and native workflow require independent review before execution.
+
+## P26 · Generated atomic directory publication prerequisite
+
+Before any atomic-publication product design is accepted, a separately reviewed
+native generated-only control may test same-volume nonempty-directory publication
+into an absent destination using a platform no-replace primitive, and refusal
+against an existing destination. Bind the generated source and both parent
+identities before/after, verify the published physical identity and complete
+fixed inert contents, and prove collision leaves source and target unchanged.
+Observe separately interrupted preparation before publication and an ambiguous
+or failed publication without adoption or deletion. Use only newly generated
+private fixtures, no host-policy or rights expansion; preserve or remove only
+fixture objects whose ownership and exact identity are verified, otherwise
+report cleanup unverified. A successful syscall alone cannot establish durable
+publication, crash recovery, real lane construction, empty-root identity,
+launcher/gateway handoff, product authority or rollback. Concrete host APIs,
+handle sharing, control code and native workflow require distinct review before
+execution; unavailable or unsupported filesystems remain refusal.
