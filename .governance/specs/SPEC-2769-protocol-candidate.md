@@ -395,3 +395,14 @@ snapshot. Their prior passes therefore do not establish the intended refusals.
 A separately reviewed helper-only diagnostic may report only a closed mapping of
 fixed fixture failure stages and add successful baseline checks before negatives.
 Unknown errors remain unavailable; no reader execution or relaxed check follows.
+
+The subsequent ARM64 positive-baseline diagnostic failed with four named-identity
+and one chain-changed errors; no reader ran. Python 3.13 may represent Windows
+file IDs and volume serials using `FileIdInfo`, while the helper compared them
+with legacy `BY_HANDLE_FILE_INFORMATION` fields. This is a portability hypothesis,
+not an established host cause. Reconcile comparisons using the same native
+held-handle identity representation on both sides, retain separate Python
+before/after identity comparisons, no-follow and sharing checks, and all
+original negative controls. Add ordinary baseline and changed-name controls.
+A distinct review and fresh helper-only native observations are required before
+any prior-reader trial; unavailable native identity still fails closed.
