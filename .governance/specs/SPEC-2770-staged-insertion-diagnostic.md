@@ -120,3 +120,14 @@ prior-reader compatibility and cleanup remain unproven; no access-right change,
 automatic migration, user-data operation or native trial is authorized by this
 note. Compare the partial user-visible behavior with existing fail-closed
 semantics and #2804 before any implementation decision. #2772 remains draft.
+
+## SI-8 · Prior dispatcher skew
+
+A generated #2756 trial observed that a 0dc12d25 dispatcher can create a
+legacy cache lock against a cleanly stopped #2772 fresh root and cause the next
+fresh-owner startup to refuse. An informational version call preserved restart.
+The earlier prior state-reader proof did not exercise that dispatcher. The
+participating-owner proposal in #2804 does not bind old dispatchers, and no
+implicit deletion, migration or rollback repair is authorized. Retain the
+original evidence and keep #2772 draft until a reviewed custody and compatibility
+disposition covers this skew; no native image or loader inference follows.
