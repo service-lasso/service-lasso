@@ -388,3 +388,17 @@ production authority, and an old executable is not required to understand
 it. No automatic rollback, cleanup, migration, installed qualification or
 mixed-version cooperation follows. Exact binary/manifest provenance, bounded
 output and fixture/process isolation require distinct pre-execution review.
+
+## D17 · Generated Windows marker fixture custody
+
+The exact fcee1328 Windows ARM64 job 164549747131 failed the D6 generated
+marker test with `Owner`; the failing case and cause were not reported. Retain
+that result. A separately reviewed test-only follow-up may create its fixture
+children below a freshly generated private parent made by the existing native
+workspace creator. Native owner and no-follow validation remains unchanged.
+Verify the generated children's actual owner acceptance and held/named identity
+on the host; do not assume inherited access-control behavior. Fixed case-stage
+observations may locate a failure without disclosing paths or raw security data.
+The exact fixture, source and host workflow require distinct review before a
+separate generated-only native observation. An unavailable or failed result
+does not establish host support, product admission or the default journey.
