@@ -136,3 +136,38 @@ original and instrumented claim tests, preserving their exact Git bytes and
 existing hash gates. Verify checkout behavior and diagnostic parity with
 controlled LF/CRLF simulations before pushing the exact reviewed workflow
 trigger. The subsequent Windows generated controls remain separate outcomes.
+
+## P10 · Windows ephemeral mutex alternative (architecture review)
+
+The generated Windows ARM64 P9 run 53116098649 passed its source and host
+prerequisites but the parent directory lock returned OS error 87; it did not
+establish a claim. The exact fs2 0.4.3 Windows path was independently traced
+to LockFileEx for that operation. Preserve this result and the still-separate
+x64 outcome; do not treat an error as acquisition or extrapolate all Windows
+filesystem behavior.
+
+A candidate Windows alternative is a named, non-file kernel mutex keyed by the
+held no-follow directory's physical volume and file identity, used by both the
+native owner (including direct gateway) and legacy client before any new state
+is published. Recheck the named path against the held directory under the
+claim and preserve all existing root admission and fresh/historical cache
+precedence. It must create no persistent workspace entry, never grant broader
+filesystem or synchronization-object authority, and fail closed on uncertain
+identity, object type, security descriptor, namespace, wait or release results.
+The global-versus-session namespace, same-principal cross-session access,
+object DACL and identity collision/reuse behavior require concrete review and
+actual supported-host evidence before product code. Existing nonparticipating
+binaries remain outside the claim; no rollback or migration is implied.
+
+Treat an abandoned mutex only as ownership requiring full state/identity
+revalidation; never adopt or repair an ambiguous partial root. Preserve
+thread ownership on release, forbid or correctly account for same-thread
+recursive acquisition, and never release from a different thread. Generated
+controls must cover both native/client winner orders, independently opened
+same-identity handles, different roots, same-thread recursion, wrong-thread
+release refusal, normal exit, forced death/abandonment and uncertain-state
+refusal, including all supported session/security contexts and Windows x64 and
+ARM64. Other supported hosts need their own reviewed claim proof. The concrete
+protocol, Win32 object access policy and test-only implementation require
+distinct architecture and exact-candidate review before any native run or
+product change; unavailable properties block the design without fallback.
