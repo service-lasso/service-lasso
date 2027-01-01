@@ -221,3 +221,22 @@ startup and crash recovery, cross-session/platform support, nonparticipant
 boundary, and existing-cache coexistence require distinct review and real-host
 proof before product wiring. Direct client invocation and synthetic document
 retention do not qualify the requested default journey.
+
+
+## D12 · Generated real-owner lifecycle slice
+
+A separately reviewed generated-only control may exercise the existing actual
+launcher and direct gateway against fresh private scratch workspaces and
+services, in each supported baseline order: absent root for launcher and
+existing empty root for direct gateway. Observe the real native lease while
+the owner is live, a competing owner refusal, complete owned-process exit and
+lease release, then a new owner on the same root and retained generated state.
+Use exact source-built or pinned images, isolated scratch and bounded owned
+process custody; preserve failures and do not touch live instances. Invalid
+launcher-empty and gateway-absent cases retain their existing refusal semantics.
+
+This is a baseline lifecycle slice, not a shared first-use claim, cache
+admission, owner operation, old-dispatcher coordination or default CLI/TUI
+proof. A lease observed after startup does not serialize pre-start mutation by
+nonparticipants. Exact fixture, process-tree cleanup, image/source binding,
+negative controls and host scope require independent review before execution.
