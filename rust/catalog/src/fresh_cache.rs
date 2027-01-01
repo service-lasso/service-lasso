@@ -353,6 +353,14 @@ impl FreshOperatorCache {
         scan(&self.root, None)?;
         self.check_lock()
     }
+    /// Consume the held cache only after validation and an explicit unlock.
+    /// An error never authorizes a subsequent launch; dropping the handle may
+    /// still release its operating-system lock.
+    pub fn release(self) -> Result<()> {
+        self.verify()?;
+        FileExt::unlock(&self._lock)?;
+        Ok(())
+    }
     fn check_lock(&self) -> Result<()> {
         root_check(&self.root)?;
         checked_name(&self.root, LOCK, &self._lock)?;
@@ -538,6 +546,31 @@ mod tests {
                 )
             })
             .collect()
+    }
+    #[test]
+    fn explicit_release_reports_contention_and_refuses_corrupt_cache() {
+        let (dir, root) = fixture();
+        let cache = FreshOperatorCache::initialize(root).unwrap();
+        let busy = FreshOperatorCache::open(File::open(dir.path()).unwrap())
+            .err()
+            .unwrap();
+        assert_eq!(
+            busy.downcast_ref::<std::io::Error>().unwrap().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        let before = tree(dir.path());
+        cache.release().unwrap();
+        assert_eq!(tree(dir.path()), before);
+        let next = FreshOperatorCache::open(File::open(dir.path()).unwrap()).unwrap();
+        next.release().unwrap();
+
+        let (bad_dir, bad_root) = fixture();
+        let bad = FreshOperatorCache::initialize(bad_root).unwrap();
+        fs::write(bad_dir.path().join("unexpected"), b"generated").unwrap();
+        let unchanged = tree(bad_dir.path());
+        assert!(bad.release().is_err());
+        assert_eq!(tree(bad_dir.path()), unchanged);
+        assert!(FreshOperatorCache::open(File::open(bad_dir.path()).unwrap()).is_err());
     }
     #[test]
     fn online_metadata_binds_size_asset_and_catalog_digest() {
