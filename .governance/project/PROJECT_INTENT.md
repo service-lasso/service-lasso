@@ -2104,4 +2104,6 @@ Development #2513: SPEC-2513 O1–O2 governs an explicit linked workflow/command
 
 Development #2464 follow-up: SPEC-2464 C4 requires verified fixture-owned crash custody and closed difference classification before claiming byte-preserving refusal, retaining original tests and deadlines.
 
-Development #2675 / SPEC-2675-R HR1–HR3 reconciles the bounded installed HTTP harness onto current develop, retaining #2685 process observation and unqualified scope.
+Development #2675 / SPEC-2675-R HR1–HR8 reconciles the bounded installed HTTP harness onto current develop, retaining #2685 process observation and unqualified scope.
+SPEC-2782 keeps test certificate fixtures interoperable with independent consumers.
+Development #2787 binds the native rehearsal to separate build outputs per source and a dedicated catalog target under SPEC-2787 B1–B2.
