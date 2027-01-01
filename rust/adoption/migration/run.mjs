@@ -1,3 +1,4 @@
+import {fixture} from '../../acceptance/http-fixtures.mjs';
 // External test controller; accepts trusted binaries, never a source workspace.
 import assert from 'node:assert/strict';
 import {realpath,mkdtemp,mkdir,writeFile,readFile,rm,chmod,symlink,link,unlink} from 'node:fs/promises';
@@ -104,8 +105,8 @@ async function gateway(reopened=false){
     const id='migration-demo', after={favorite:false,dependencyGraphPosition:{x:19,y:-31}};
     const before={favorite:true,dependencyGraphPosition:{x:87,y:-19}};
     const {createServicesMetaResponse,createServiceMetaResponse}=await import('../../../dist/server/routes/service-meta.js');
-    async function metaCall(method,token,status,body,key){
-      const url=api+'/api/services/'+(method==='GET'?'meta':id.replaceAll('-', '%2D')+'/meta')+'?view=detail';
+    async function metaCall(method,token,status,body,key,origin=api){
+      const url=origin+'/api/services/'+(method==='GET'?'meta':id.replaceAll('-', '%2D')+'/meta')+'?view=detail';
       const response=await fetch(url,{method,headers:{'content-type':'application/json',
         ...(token?{authorization:'Bearer '+token}:{}),...(key?{'idempotency-key':key}:{})},
         body:body&&JSON.stringify(body),signal:AbortSignal.timeout(8000)});
@@ -116,11 +117,40 @@ async function gateway(reopened=false){
     }
     const observer=nativeEnv.LASSO_OBSERVER_TOKEN,admin=nativeEnv.SERVICE_LASSO_API_TOKEN;
     const patch={...after,actor:'untrusted-actor',reason:'private-reason'};
+    if(!reopened) {
+      // The reference can mutate only its own generated catalog. It never opens
+      // either the accepted workspace or the return copy.
+      const catalog=join(root,'reference-meta'),folder=join(catalog,id);
+      const work=join(root,'reference-work');
+      await mkdir(folder,{recursive:true,mode:0o700});
+      await mkdir(work,{mode:0o700});
+      await writeFile(join(folder,'service.json'),await readFile(join(root,'catalog',id,'service.json')));
+      await writeServiceMeta(folder,before);
+      const reference=fixture(process.execPath,[fileURLToPath(new URL('../../acceptance/http-reference.mjs',import.meta.url)),work,catalog],
+        {...process.env,SERVICE_LASSO_WORKSPACE_ROOT:work,SERVICE_LASSO_LOCAL_ADMIN_TOKEN:admin,
+          SERVICE_LASSO_INSTANCE_REGISTRY_PATH:join(work,'instances.json'),
+          SERVICE_LASSO_HOST_PORT_REGISTRY_PATH:join(work,'ports.json')});
+      try{
+        const endpoint=await reference.ready;
+        const read=()=>metaCall('GET',admin,200,undefined,undefined,endpoint);
+        const initial=await read();
+        assert.deepEqual(initial,await metaCall('GET',observer,200));
+        await metaCall('PATCH',admin,400,{favorite:'yes'},undefined,endpoint);
+        await metaCall('PATCH',admin,400,{dependencyGraphPosition:{x:1}},undefined,endpoint);
+        assert.deepEqual(await read(),initial);
+        const valid=await metaCall('PATCH',admin,200,patch,'metadata-replay',endpoint);
+        assert.deepEqual(valid,createServiceMetaResponse(id,{id,...after}));
+        assert.deepEqual(await read(),createServicesMetaResponse([{id,...after}]));
+      }finally{assert.equal(await reference.close(),true);}
+      assert.deepEqual((await readServiceMetaRevision(folder)).meta,after);
+      report.checks.push('reference HTTP metadata patch and invalid fields compared against native API and persisted service state');
+    }
     await metaCall('GET',null,401);
     assert.deepEqual(await metaCall('GET',observer,200),createServicesMetaResponse([{id,...(reopened?after:before)}]));
     await metaCall('PATCH',observer,403,patch);
     await metaCall('PATCH',admin,400,{favorite:'yes'});
     await metaCall('PATCH',admin,400,{dependencyGraphPosition:{x:1}});
+    assert.deepEqual(await metaCall('GET',observer,200),createServicesMetaResponse([{id,...(reopened?after:before)}]));
     await metaCall('PATCH',admin,409,{favorite:true,expectedRevision:0});
     assert.deepEqual(await metaCall('PATCH',admin,200,patch,'metadata-replay'),createServiceMetaResponse(id,{id,...after}));
     await metaCall('PATCH',admin,409,{favorite:true},'metadata-replay');
@@ -241,6 +271,7 @@ try{
     assert.ok(Object.keys(accepted.documents).length>2,'gateway must accept real lifecycle writes');
     assert.match(run('restore',1),/unmapped accepted native writes/);
     assert.deepEqual(run('inspect'),accepted,'failed rollback lost accepted writes');
+      report.remainingCases=report.remainingCases.filter(item=>item!=='native API metadata mutation parity');
       report.checks.push('independent generated-root gateway/API/custodian start/stop with empty PATH; rollback refuses unmapped writes and retains exact accepted snapshot; no subsequent old-owner mutation');
     }
     report.checks.push('reference lifecycle and metadata locks held; native lease excludes migration contenders',
@@ -260,6 +291,8 @@ try{
     assert.equal(independent.status,0,independent.stderr);
     report.unmappedTrial=JSON.parse(independent.stdout);
     assert.equal(report.unmappedTrial.scenario,'refusal-only');
+    assert.ok(report.unmappedTrial.checks.includes('reference HTTP metadata patch and invalid fields compared against native API and persisted service state'));
+    report.remainingCases=report.remainingCases.filter(item=>item!=='native API metadata mutation parity');
   }
   console.log(JSON.stringify(report,null,2));ok=true;
 }finally{
