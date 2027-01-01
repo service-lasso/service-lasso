@@ -757,3 +757,20 @@ queries, emit numeric values, change validation or cleanup, or infer a cause.
 Unknown and partial observations remain unavailable. Preserve every prior
 failure, and require exact controls and workflow review before execution; no
 fixture or prior reader may run.
+
+The separate 7c09fe54 ARM identity diagnostic observed the existing image
+identity query succeed with ordinary attributes, nonzero identity and bounded
+size, but link count other than one; the strict image gate refused. Preserve
+that result. Under the exclusive generated hosted-runner premise only, a
+separately reviewed create-only path may hold the exact freshly built output in
+its held generated tree while permitting a positive multi-link count for this
+source alone. The source handle must deny new write/delete sharing, retain and
+recheck physical/named identity and bounded full native bytes before and after
+an exclusive copy; uncertain sharing, identity or close refuses. Bind the
+exclusive writer's identity to a distinct fresh destination and require the
+unchanged strict single-link HeldImage and native PE/digest checks there. The
+copy may then be used only in the generated create comparison under all prior
+source, Job, exit and cleanup gates. This does not establish safety of arbitrary
+multi-link files, exclude preexisting writers, run a prior reader or qualify
+recovery. Exact source and destination custody, controls and workflow require
+independent review before native execution.
