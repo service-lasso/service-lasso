@@ -1,0 +1,37 @@
+name: Generated Linux namespace diagnostic
+on:
+  push:
+    branches: [feature/2769-retained-launcher]
+    paths:
+      - .github/workflows/retained-linux-namespace-diagnostic.yml
+      - rust/state/study/namespace_diagnostic.py
+permissions:
+  contents: read
+jobs:
+  preflight:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, machine: x86_64 }
+          - { os: ubuntu-24.04-arm, machine: aarch64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Probe only namespace setup
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(python3 -c 'import platform; print(platform.machine())')" = '${{ matrix.machine }}'
+          python3 rust/state/study/namespace_diagnostic.py | tee "$RUNNER_TEMP/namespace-diagnostic.json"
+      - name: Preserve closed receipt
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: namespace-diagnostic-${{ matrix.machine }}
+          path: ${{ runner.temp }}/namespace-diagnostic.json
+          if-no-files-found: warn
