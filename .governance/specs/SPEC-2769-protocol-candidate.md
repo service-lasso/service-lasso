@@ -543,3 +543,16 @@ original result, run no fixture or prior reader, and change no build, custody,
 isolation or host-policy gate. Failure or uncertain cleanup stops the diagnostic;
 ephemeral runner teardown is not evidence of process exit. Exact instrumentation,
 controls and native workflow require independent review before execution.
+
+The independently reviewed ARM64 attribution at 23fcaba3 observed the generated
+current build reach its process wait and complete the helper's settlement and
+image-close path; the closed receipt did not distinguish a nonzero exit from a
+wait exception or establish its cause. Preserve that observation and all earlier
+failures. A separately reviewed current-source-only diagnostic may distinguish
+zero, nonzero, timeout and other wait outcomes and report only fixed prerequisite
+and bounded compiler-output categories. It must preserve the exact locked build,
+source isolation, held-image binding, Job and same-runner gates; no raw output,
+paths or arbitrary error text are emitted. Missing, ambiguous or interrupted
+observations remain unavailable, and uncertain cleanup is never called verified.
+No fixture executable or prior reader may run. Exact instrumentation, negative
+controls and native workflow require distinct review before execution.
