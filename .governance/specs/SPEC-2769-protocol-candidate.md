@@ -474,3 +474,12 @@ reclassified: descriptor comparisons do not exclude transient security writes.
 This premise does not claim protection from arbitrary prior or same-account
 writers. Concrete implementation, controls and native hosts require separate
 review before execution; no existing-state, product, rollback or release claim.
+
+For the separate generated Job mechanics control, a failed Job termination,
+active-zero query or held-exit verification is `cleanup-unverified`, never a
+clean exit or custody success. Stop immediately without another case or any
+reader, emit a closed nonzero failure receipt, bound generated child lifetimes,
+and retain the failure. The fresh ephemeral hosted runner is the final disposal
+boundary for this failed control; runner teardown is not evidence of descendant
+exit. Exact controller, timeout, runner lifecycle and workflow require distinct
+review before native execution.
