@@ -114,7 +114,7 @@ try:
     assert submit("plain","again",data=data,status=202)["runId"]==first
     def effects():
         paths=list(state.rglob("declared-effects"))
-        return paths[0].read_text().splitlines() if paths else []
+        return [(name,int(at)) for name,at in (line.split() for line in paths[0].read_text().splitlines())] if paths else []
     ledger=state/"workflows/ledger.json"
     def snapshot(): return json.loads(ledger.read_bytes())
     def family(run): return [row for row in snapshot()["runs"] if row["origin"]==run]
@@ -129,8 +129,19 @@ try:
         retired,remainder=divmod(floor-root["due_at_ms"],step_ms)
         assert not remainder and retired>=0
         assert all(row["status"] in ("succeeded","cancelled") for row in rows)
-        assert effects().count(schedule)==retired+sum(row["tasks"][0]["status"]=="succeeded" for row in rows)
-    until(lambda:effects().count("fast")>=2,timeout=20)
+        expected=set(range(retired+1))
+        for row in rows:
+            if row["id"] != run and row["tasks"][0]["status"]=="succeeded":
+                index,extra=divmod(row["due_at_ms"]-root["due_at_ms"],step_ms)
+                assert not extra and index not in expected
+                expected.add(index)
+        actual=[]
+        for name,at in effects():
+            if name==schedule:
+                assert at>=root["due_at_ms"]
+                actual.append((at-root["due_at_ms"])//step_ms)
+        assert len(actual)==len(set(actual)) and set(actual)==expected
+    until(lambda:sum(name=="fast" for name,_ in effects())>=2,timeout=20)
     request(prefix+first+"/cancel",data=body,status=202)
     until(lambda:stopped(first),timeout=10)
     account(first,"fast",2000)
@@ -140,7 +151,7 @@ try:
     def settled(run,count):
         rows=family(run)
         if any(row["status"]=="failed" for row in rows): raise AssertionError("scheduled effect failed")
-        return effects().count("slow")>=count and rows[-1]["status"]=="pending" and rows[-1]["due_at_ms"]>time.time()*1000+600
+        return sum(name=="slow" for name,_ in effects())>=count and rows[-1]["status"]=="pending" and rows[-1]["due_at_ms"]>time.time()*1000+600
     until(lambda:settled(second,1),timeout=20)
     stop();owner=None
     before=effects()
@@ -153,15 +164,20 @@ try:
     assert check.returncode and b'"ready"' not in check.stdout and ledger.read_bytes()==saved and effects()==before
     launch()
     assert submit("plain","after",data=slow_data,status=202)["runId"]==second
-    until(lambda:settled(second,before.count("slow")+1),timeout=20)
+    until(lambda:settled(second,sum(name=="slow" for name,_ in before)+1),timeout=20)
     request(prefix+second+"/cancel",data=body,status=202)
     until(lambda:stopped(second),timeout=10)
     account(second,"slow",5000)
+    cancelled_due=max(row["due_at_ms"] for row in family(second) if row["status"]=="cancelled")
     stop();owner=None
     final=effects()
-    launch();time.sleep(2.4)
+    launch()
+    assert view(first)["runId"]==first and view(second)["runId"]==second
+    until(lambda:time.time()*1000>cancelled_due+500,timeout=10)
+    assert stopped(first) and stopped(second)
     assert effects()==final
     stop();owner=None
+    assert effects()==final
     passed=True
     print(json.dumps(dict(ok=True,recurrence=True,replay=True,priorRefused=True,restart=True,cancelled=True,observerDenied=True)))
 finally:

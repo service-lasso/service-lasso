@@ -205,7 +205,11 @@ fn main() {
                 .append(true)
                 .open("data/declared-effects")
                 .unwrap();
-            writeln!(file, "{schedule}").unwrap();
+            let observed = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis();
+            writeln!(file, "{schedule} {observed}").unwrap();
             file.sync_all().unwrap();
         }
         Some("task-first") => std::fs::write("data/first", b"ok").unwrap(),
