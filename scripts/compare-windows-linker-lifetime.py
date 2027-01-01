@@ -76,7 +76,7 @@ def run(host, baseline_path, alternative_path, comparison_path):
         PHASE = "comparison"
         for item in provenance["handles"]: item.verify()
         if (file_bytes(provenance["compiler"], host) != provenance["compilerBytes"]
-                or file_bytes(provenance["linker"], host) != provenance["linkerBytes"] or not source_clean()):
+                or file_bytes(provenance["linker"], host, linker=True) != provenance["linkerBytes"] or not source_clean()):
             raise ValueError("tool or source drift")
         if set(baseline_inputs) != {"sourceSha", "output", "environment", "command"} or set(alternate_inputs) != set(baseline_inputs):
             raise ValueError("comparison input unavailable")

@@ -377,3 +377,12 @@ service_reload action and demo target, exactly one successful demo execution,
 and zero preview or execution requests to other targets. Duplicate and
 wrong-target requests fail closed. Preserve the pinned TUI stdout receipt schema,
 all existing gates, and native platform qualification requirements.
+
+Native x64 and ARM64 run 53068620439 independently measured the held linker
+in the closed over-64 through 128 MiB category before fixture creation. The next linker comparison
+may admit at most 128 MiB for the held bundled rust-lld image only; the compiler
+retains its 64 MiB bound. Retain native PE/host validation, full byte identity
+comparisons at both rechecks, directory and file custody, version checks, and
+all timing and cleanup gates. Images above the per-role bounds still fail closed.
+This source-only scope is not a successful comparison or Windows qualification;
+retain both original host outcomes and report the two native rerun results separately.

@@ -11,6 +11,7 @@ import windows_owned_build
 from windows_signed_cargo_identity import HeldPath, hold_directory_chain
 
 LIMIT = 64 * 1024 * 1024
+LINKER_LIMIT = 128 * 1024 * 1024
 
 
 class ProvenanceFailure(ValueError):
@@ -37,12 +38,13 @@ def local_drive(path):
         raise ValueError("tool path admission")
 
 
-def file_bytes(path, host):
+def file_bytes(path, host, *, linker=False):
+    limit = LINKER_LIMIT if linker else LIMIT
     with path.open("rb") as stream:
-        data = stream.read(LIMIT + 1)
+        data = stream.read(limit + 1)
     if not data:
         raise ImageAdmissionFailure("empty-image")
-    if len(data) > LIMIT:
+    if len(data) > limit:
         raise ImageAdmissionFailure("over-limit")
     try:
         inputs.native(data, host)
@@ -99,7 +101,7 @@ def acquire(compiler, host, cwd, env, observe_linker=None):
         if observe_linker is not None:
             observe_linker(linker_file)
         detail = "image-read"
-        linker_bytes = file_bytes(linker, host)
+        linker_bytes = file_bytes(linker, host, linker=True)
         detail = "not-applicable"
         stage = "linker-version"
         version_out, version_err = windows_owned_build.run([str(linker), "-flavor", "link", "--version"],
@@ -107,7 +109,7 @@ def acquire(compiler, host, cwd, env, observe_linker=None):
         lld_version = linker_version(version_out, version_err)
         stage = "post-recheck"
         for item in (*compiler_chain, compiler_file, *linker_chain, linker_file): item.verify()
-        if file_bytes(compiler, host) != compiler_bytes or file_bytes(linker, host) != linker_bytes:
+        if file_bytes(compiler, host) != compiler_bytes or file_bytes(linker, host, linker=True) != linker_bytes:
             raise ValueError("tool image drift")
         return stack, dict(compiler=compiler, compilerSha=hashlib.sha256(compiler_bytes).hexdigest(),
                            release=fields["release"], commit=fields["commit-hash"], host=triple,
