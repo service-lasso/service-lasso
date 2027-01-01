@@ -454,3 +454,15 @@ raw exception or output. Emit only with an existing member-image refusal and
 bind to the exact host, revision, run, attempt and alternative profile. Preserve
 all existing exceptions, acceptance, identity and cleanup gates. The prior
 receipt does not establish why the image query failed.
+
+The installed Windows preflight previously gated both package architectures on
+one combined host matrix. When either host remains queued, the other host's
+successful controls cannot advance to its matching package attempt. The next
+workflow revision may split the same complete host and package steps into
+independent x64 and ARM64 chains, preserving the existing per-architecture check
+names, exact inputs, controls, retention paths and failure semantics. An
+additional aggregate must require successful host and package jobs for both
+architectures; failed, cancelled, skipped or missing results cannot pass. Keep
+all earlier runs and evidence separate. Exercise topology, shared-step identity,
+result refusal and artifact-allowlist controls before triggering the new run;
+no installed or release qualification follows from one architecture alone.

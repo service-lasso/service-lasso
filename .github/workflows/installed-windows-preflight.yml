@@ -12,6 +12,8 @@ on:
       - scripts/requirements-windows-installed-conpty.txt
       - scripts/installed-hosts.py
       - scripts/test-installed-windows-host.py
+      - rust/acceptance/windows_installed_aggregate.py
+      - rust/acceptance/test_windows_installed_aggregate.py
       - rust/acceptance/windows_partial_progress.py
       - rust/acceptance/windows_workspace_snapshot.py
       - rust/acceptance/test_windows_partial_progress.py
@@ -94,6 +96,8 @@ on:
       - scripts/requirements-windows-installed-conpty.txt
       - scripts/installed-hosts.py
       - scripts/test-installed-windows-host.py
+      - rust/acceptance/windows_installed_aggregate.py
+      - rust/acceptance/test_windows_installed_aggregate.py
       - rust/acceptance/windows_partial_progress.py
       - rust/acceptance/windows_workspace_snapshot.py
       - rust/acceptance/test_windows_partial_progress.py
@@ -167,16 +171,16 @@ on:
 permissions:
   contents: read
 jobs:
-  host:
+  host_x64:
+    name: host (${{ matrix.os }}, ${{ matrix.target }}, ${{ matrix.arch }})
     strategy:
       fail-fast: false
       matrix:
         include:
           - {os: windows-latest, target: win32-x64, arch: x64}
-          - {os: windows-11-arm, target: win32-arm64, arch: arm64}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
-    steps:
+    steps: &host_steps
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
           persist-credentials: false
@@ -184,6 +188,8 @@ jobs:
         with:
           python-version: '3.13'
           architecture: ${{ matrix.arch }}
+      - name: Exercise independent-chain aggregate controls
+        run: python -B rust/acceptance/test_windows_installed_aggregate.py
       - name: Exercise parser controls
         run: python -B scripts/test-installed-windows-host.py
       - name: Exercise archive identity controls
@@ -252,20 +258,30 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & "$env:RUNNER_TEMP/conpty/Scripts/python.exe" -B scripts/verify-native-conpty.py ${{ matrix.target }}
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-  packages:
-    needs: host
+  host_arm64:
+    name: host (${{ matrix.os }}, ${{ matrix.target }}, ${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-11-arm, target: win32-arm64, arch: arm64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps: *host_steps
+  packages_x64:
+    name: packages (${{ matrix.os }}, ${{ matrix.target }}, ${{ matrix.arch }})
+    needs: host_x64
     strategy:
       fail-fast: false
       matrix:
         include:
           - {os: windows-latest, target: win32-x64, arch: x64}
-          - {os: windows-11-arm, target: win32-arm64, arch: arm64}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 100
     env:
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
-    steps:
+    steps: &package_steps
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
           path: recipe
@@ -367,3 +383,34 @@ jobs:
             ${{ runner.temp }}/packages/supervised-partial.json
           if-no-files-found: error
           retention-days: 14
+  packages_arm64:
+    name: packages (${{ matrix.os }}, ${{ matrix.target }}, ${{ matrix.arch }})
+    needs: host_arm64
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-11-arm, target: win32-arm64, arch: arm64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 100
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps: *package_steps
+  installed_windows_aggregate:
+    name: Installed Windows both architectures
+    if: always()
+    needs: [host_x64, host_arm64, packages_x64, packages_arm64]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Require both complete native chains
+        env:
+          HOST_X64: ${{ needs.host_x64.result }}
+          HOST_ARM64: ${{ needs.host_arm64.result }}
+          PACKAGES_X64: ${{ needs.packages_x64.result }}
+          PACKAGES_ARM64: ${{ needs.packages_arm64.result }}
+        run: python -B rust/acceptance/windows_installed_aggregate.py
