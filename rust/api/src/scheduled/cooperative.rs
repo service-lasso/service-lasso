@@ -3,7 +3,7 @@ use lasso_native::runtime::{
     CommandInput, CommandOrigin,
     commands::{Coverage, Outcome},
 };
-use lasso_workflows::automation::{Binding, Claim, CooperativeExecutor, Observation};
+use lasso_workflows::automation::{Binding, Claim, CooperativeExecutor, Observation, StoredInput};
 
 fn key(run: &Run, task: usize, attempt: u8) -> String {
     format!(
@@ -24,25 +24,31 @@ fn key(run: &Run, task: usize, attempt: u8) -> String {
         )
     )
 }
-fn input<'a>(service: &V, params: &'a V) -> CommandInput<'a> {
+fn input<'a>(service: &'a V, params: &'a V, direct: bool) -> CommandInput<'a> {
     CommandInput {
         params,
         inline: None,
         reference_id: None,
         confirmed: true,
-        origin: if service["source"] == "manual" {
+        origin: if direct {
+            CommandOrigin::DeclaredSchedule {
+                workflow: service["workflowId"].as_str().unwrap_or(""),
+                schedule: service["scheduleId"].as_str().unwrap_or(""),
+                due_ms: None,
+            }
+        } else if service["source"] == "manual" {
             CommandOrigin::Manual
         } else {
             CommandOrigin::Schedule
         },
     }
 }
-fn check(rt: &Runtime, s: &V, p: &PlannedAction) -> lasso_workflows::Result<()> {
+fn check(rt: &Runtime, s: &V, p: &PlannedAction, direct: bool) -> lasso_workflows::Result<()> {
     let action = &s["manifest"]["actions"][&p.action_id];
     let invalid = || denied("unsupported_action");
     if p.steps.is_empty() {
         let id = s["manifest"]["id"].as_str().ok_or_else(invalid)?;
-        rt.command_action_binding(id, &p.action_id, input(s, &p.parameters))
+        rt.command_action_binding(id, &p.action_id, input(s, &p.parameters, direct))
             .map_err(|_| invalid())?;
     } else if action["mode"] != "workflow"
         || action.as_object().is_none_or(|m| {
@@ -72,10 +78,10 @@ fn check(rt: &Runtime, s: &V, p: &PlannedAction) -> lasso_workflows::Result<()> 
     }
     Ok(())
 }
-fn tree(rt: &Runtime, s: &V, p: &PlannedAction) -> lasso_workflows::Result<()> {
-    check(rt, s, p)?;
+fn tree(rt: &Runtime, s: &V, p: &PlannedAction, direct: bool) -> lasso_workflows::Result<()> {
+    check(rt, s, p, direct)?;
     for child in &p.steps {
-        tree(rt, s, &child.action)?;
+        tree(rt, s, &child.action, false)?;
     }
     Ok(())
 }
@@ -95,7 +101,6 @@ impl Scheduled {
                 .as_object()?
                 .keys()
                 .any(|k| !matches!(k.as_str(), "confirm" | "params" | "scheduleId"))
-            || body.get("params").is_some_and(|p| p != &json!({}))
         {
             return None;
         }
@@ -129,15 +134,17 @@ impl Scheduled {
             .find(|run| {
                 run.is_family_root()
                     && run.key == family
-                    && run
-                        .binding()
-                        .is_some_and(|b| b.owner == owner && b.stored.is_none())
+                    && run.binding().is_some_and(|b| {
+                        b.owner == owner
+                            && (b.stored.is_none()
+                                || b.stored.as_ref().is_some_and(|v| v.reference.is_none()))
+                    })
                     && run.action_id == *action
                     && run.service["manifest"] == *manifest
                     && run.service["ownerBinding"] == q.binding
                     && run.service["scheduleId"]
                         == body.get("scheduleId").cloned().unwrap_or(V::Null)
-                    && run.parameters == json!({})
+                    && run.parameters == body.get("params").cloned().unwrap_or_else(|| json!({}))
             })
             .map(|r| r.id.clone())
     }
@@ -218,13 +225,17 @@ impl Scheduled {
         };
         if q.method != "POST"
             || !identifier(action)
-            || manifest["actions"][*action]["mode"] != "workflow"
+            || !matches!(
+                manifest["actions"][*action]["mode"].as_str(),
+                Some("workflow" | "command")
+            )
+            || (manifest["actions"][*action]["mode"] == "command"
+                && body.get("scheduleId").is_none())
             || body["confirm"] != true
             || body.as_object().is_none_or(|m| {
                 m.keys()
                     .any(|k| !matches!(k.as_str(), "confirm" | "params" | "scheduleId"))
             })
-            || body.get("params").is_some_and(|p| p != &json!({}))
             || body
                 .get("scheduleId")
                 .is_some_and(|v| !v.as_str().is_some_and(identifier))
@@ -238,8 +249,17 @@ impl Scheduled {
         }
         let service = json!({"workflowId":declaration["workflowId"],"manifest":manifest,"ownerBinding":q.binding,"source":if schedule{"scheduler"}else{"manual"},"scheduleId":body["scheduleId"]});
         let admitted = (|| {
-            let p = lasso_workflows::plan_action(&service, action, &json!({}))?;
-            tree(rt, &service, &p)?;
+            let direct = service["manifest"]["actions"][action]["mode"] == "command";
+            let params = body.get("params").cloned().unwrap_or_else(|| json!({}));
+            let p = if direct {
+                lasso_workflows::automation::direct_plan(&service, action, &params)?
+            } else {
+                if params != json!({}) {
+                    return Err(denied("invalid_workflow"));
+                }
+                lasso_workflows::plan_action(&service, action, &params)?
+            };
+            tree(rt, &service, &p, direct)?;
             let (schedule, mut due, policy) = declared_schedule(&service, action, &declaration)?;
             let family = if service["source"] == "manual" {
                 key.into()
@@ -271,7 +291,16 @@ impl Scheduled {
             let binding = Binding {
                 epoch,
                 owner,
-                stored: None,
+                stored: if direct {
+                    Some(StoredInput {
+                        reference: None,
+                        binding: rt
+                            .command_action_binding(&id, action, input(&service, &params, true))
+                            .map_err(|_| denied("unsupported_action"))?,
+                    })
+                } else {
+                    None
+                },
             };
             let run = self.engine.submit_cooperative(
                 &family,
@@ -301,7 +330,9 @@ struct Commands<'a> {
 }
 impl CooperativeExecutor for Commands<'_> {
     fn authorize(&mut self, r: &Run, p: &PlannedAction) -> lasso_workflows::Result<()> {
-        if r.binding().is_some_and(|b| b.stored.is_some())
+        if r.binding()
+            .and_then(|b| b.stored.as_ref())
+            .is_some_and(|v| v.reference.is_some())
             || r.service["ownerBinding"] != self.binding
             || self
                 .rt
@@ -312,11 +343,39 @@ impl CooperativeExecutor for Commands<'_> {
         {
             return Err(denied("authority_changed"));
         }
-        check(self.rt, &r.service, p)
+        let direct = r.binding().is_some_and(|b| b.stored.is_some());
+        check(self.rt, &r.service, p, direct)?;
+        if direct {
+            let expected = &r.binding().unwrap().stored.as_ref().unwrap().binding;
+            let id = r.service["manifest"]["id"]
+                .as_str()
+                .ok_or_else(|| denied("authority_changed"))?;
+            if self
+                .rt
+                .command_action_binding(id, &p.action_id, input(&r.service, &p.parameters, true))
+                .ok()
+                .as_ref()
+                != Some(expected)
+            {
+                return Err(denied("authority_changed"));
+            }
+        }
+        Ok(())
     }
     fn start(&mut self, c: Claim<'_>) -> Observation {
         let t = &c.run.tasks[c.task];
         let s = &c.run.service;
+        let mut command = input(s, &t.parameters, c.binding.stored.is_some());
+        if let CommandOrigin::DeclaredSchedule {
+            workflow, schedule, ..
+        } = command.origin
+        {
+            command.origin = CommandOrigin::DeclaredSchedule {
+                workflow,
+                schedule,
+                due_ms: Some(c.run.due_at_ms),
+            };
+        }
         if self
             .rt
             .claim_workflow(
@@ -325,7 +384,7 @@ impl CooperativeExecutor for Commands<'_> {
                 &key(c.run, c.task, c.attempt),
                 s["manifest"]["id"].as_str().unwrap_or(""),
                 &t.action_id,
-                input(s, &t.parameters),
+                command,
             )
             .is_err()
         {

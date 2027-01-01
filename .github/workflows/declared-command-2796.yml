@@ -1,0 +1,48 @@
+name: Declared command schedule proof
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - rust/api/src/scheduled/**
+      - rust/core/src/runtime/actions.rs
+      - rust/process/src/bin/lasso-process-fixture.rs
+      - rust/api/tests/declared_schedule_2796.py
+      - .github/workflows/declared-command-2796.yml
+permissions:
+  contents: read
+jobs:
+  generated:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: candidate
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: 5668cd225725cb884e755beb0d41793b3624970b
+          path: prior
+      - name: Build exact current and prior sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C prior rev-parse HEAD)" = 5668cd225725cb884e755beb0d41793b3624970b
+          test -z "$(git -C prior status --porcelain)"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/declared-current"
+          cargo build --locked --manifest-path candidate/rust/state/Cargo.toml --bin state-fixture
+          cargo build --locked --manifest-path candidate/rust/api/Cargo.toml --bins
+          cargo build --locked --manifest-path candidate/rust/process/Cargo.toml --bins
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/declared-prior"
+          cargo build --locked --manifest-path prior/rust/api/Cargo.toml --bins
+          cargo build --locked --manifest-path prior/rust/process/Cargo.toml --bins
+      - name: Exercise generated scheduled command
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -B candidate/rust/api/tests/declared_schedule_2796.py "$RUNNER_TEMP/declared-current/debug" "$RUNNER_TEMP/declared-prior/debug"

@@ -188,6 +188,27 @@ fn main() {
             libc::kill(std::process::id() as i32, libc::SIGKILL);
         },
         Some("task-success") => (),
+        Some("declared-schedule") => {
+            let env = |name: &str| std::env::var(name).unwrap_or_default();
+            let schedule = env("SERVICE_LASSO_SCHEDULE_ID");
+            if env("SERVICE_LASSO_ACTION_ID") != "plain"
+                || env("SERVICE_LASSO_RUN_SOURCE") != "scheduler"
+                || !matches!(schedule.as_str(), "fast" | "slow")
+                || env("SERVICE_LASSO_WORKFLOW_ID") != format!("demo.plain.{schedule}")
+                || !env("SERVICE_LASSO_ACTION_PAYLOAD_REF").is_empty()
+                || env("SERVICE_LASSO_ACTION_PARAMS") != r#"{"slot":7}"#
+            {
+                std::process::exit(43);
+            }
+            let mut file = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open("data/declared-effects")
+                .unwrap();
+            let due = env("SERVICE_LASSO_SCHEDULE_DUE_MS").parse::<u64>().unwrap();
+            writeln!(file, "{schedule} {due}").unwrap();
+            file.sync_all().unwrap();
+        }
         Some("task-first") => std::fs::write("data/first", b"ok").unwrap(),
         Some("task-next") => {
             assert_eq!(std::fs::read("data/first").unwrap(), b"ok");
