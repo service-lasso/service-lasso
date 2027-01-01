@@ -345,3 +345,10 @@ not modify libraries, permissions or host settings, weaken isolation, or
 replace the 22.04 GLIBC_2.39 loader failure and 24.04 setgroups denial. No
 connected-client, product, installation or release qualification follows.
 Exact workflow and trigger require distinct review before execution.
+
+The separately recorded 12-image ABI inspection also reports a non-weak
+GLIBC_2.39 need in the pinned ARM64 Rust TUI image, while the inspected Rust
+CLI images require 2.34. Rebuilding only Core for the 22.04 baseline therefore
+cannot establish compatibility of the original ARM64 client path. Preserve the
+exact client and Core artifact identities and verify any supported host or new
+candidate independently; do not substitute libraries or weaken isolation.
