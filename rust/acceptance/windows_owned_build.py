@@ -94,9 +94,12 @@ def run(argv, *, cwd, env, timeout, limit=32 * 1024 * 1024, capture_stderr=False
     member_exit = "not-attempted"
     with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
         try:
-            job = OwnedJob(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr)
-            phase = "owner-bind"
-            owner = Held(job.process.pid, executable, image_sha)
+            def bind(pid):
+                nonlocal phase
+                phase = "owner-bind"
+                return Held(pid, executable, image_sha)
+            job = OwnedJob(argv, before_resume=bind, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr)
+            owner = job.bound
             phase = "root-wait"
             code = job.process.wait(timeout=timeout)
             root_exit = "zero" if code == 0 else "nonzero"

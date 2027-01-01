@@ -53,3 +53,45 @@ finally:
 if owner.returncode != 0:
     raise RuntimeError("owned fixture failed")
 print("Native suspended-start job and complete-tree exit controls passed")
+
+# A short-lived command must be bound before it can execute. Keep a second
+# observed handle on negative paths so cleanup is proved through actual exit.
+from unittest.mock import patch
+import windows_owned_build
+import windows_owned_job
+
+for _ in range(5):
+    if windows_owned_build.run([str(image), '-c', 'pass'], cwd=str(image.parent), env=dict(__import__('os').environ), timeout=30) != b'':
+        raise AssertionError('unexpected short-lived output')
+
+observers = []
+def fail_binding(pid):
+    observers.append(Held(pid, image, image_sha))
+    raise ValueError('generated bind refusal')
+try:
+    OwnedJob([str(image), '-c', 'pass'], before_resume=fail_binding, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+except ValueError:
+    if len(observers) != 1 or not observers[0].exited(10000):
+        raise AssertionError('bind failure did not dispose owned process')
+else:
+    raise AssertionError('bind failure accepted')
+finally:
+    for observed in observers: observed.close()
+
+observers = []
+bound = []
+def bind_before_resume(pid):
+    observers.append(Held(pid, image, image_sha))
+    bound.append(Held(pid, image, image_sha))
+    return bound[-1]
+try:
+    with patch.object(windows_owned_job, 'resume', return_value=0xffffffff):
+        OwnedJob([str(image), '-c', 'pass'], before_resume=bind_before_resume, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+except ValueError:
+    if len(observers) != 1 or not observers[0].exited(10000) or len(bound) != 1 or bound[0].handle is not None:
+        raise AssertionError('resume failure did not dispose held process')
+else:
+    raise AssertionError('resume failure accepted')
+finally:
+    for observed in observers: observed.close()
+print('Native pre-resume identity and failure cleanup controls passed')

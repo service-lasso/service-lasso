@@ -77,11 +77,12 @@ def sole_thread(pid):
 
 
 class OwnedJob:
-    def __init__(self, argv, **kwargs):
+    def __init__(self, argv, *, before_resume=None, **kwargs):
         if "creationflags" in kwargs:
             raise ValueError("unexpected process creation flags")
         self.handle = create(None, None)
         self.process = None
+        self.bound = None
         assigned = False
         if not self.handle:
             failure()
@@ -101,6 +102,10 @@ class OwnedJob:
             try:
                 if thread_pid(thread) != self.process.pid or self.process.poll() is not None:
                     raise ValueError("owner thread identity")
+                if before_resume is not None:
+                    self.bound = before_resume(self.process.pid)
+                    if self.bound is None or self.process.poll() is not None:
+                        raise ValueError("suspended owner binding")
                 if resume(thread) != 1:
                     raise ValueError("unexpected suspend count")
             finally:
@@ -109,15 +114,22 @@ class OwnedJob:
         except BaseException:
             # The job and suspended process were created exclusively by this
             # controller. Preserve failure even if cleanup succeeds.
-            if self.process is not None:
-                if assigned:
-                    if not terminate(self.handle, 1):
+            try:
+                if self.process is not None:
+                    if assigned:
+                        if not terminate(self.handle, 1):
+                            self.process.kill()
+                    else:
                         self.process.kill()
-                else:
-                    self.process.kill()
-                self.process.wait(timeout=10)
-            close(self.handle)
-            self.handle = None
+                    self.process.wait(timeout=10)
+            finally:
+                try:
+                    if self.bound is not None:
+                        self.bound.close()
+                        self.bound = None
+                finally:
+                    close(self.handle)
+                    self.handle = None
             raise
 
     def active(self):

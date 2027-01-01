@@ -403,3 +403,17 @@ pins, prior Core/CLI, TUI and producer pins unchanged. Incorporate the landed
 per-source Cargo target and build-directory isolation before the trial. Preserve
 all historical receipts and qualification limits; these source identities alone
 are not a successful native run or release qualification.
+
+Native linker comparison run 53082277885 on Windows ARM64 refused before
+fixture creation during the owned linker version invocation, with an
+abort-verified Job. Preserve that outcome and the separate x64 observation.
+For a subsequent comparison, the generated owned-build helper may bind its
+existing held process image identity while the exclusively created process is
+still suspended, after verified Job assignment and thread identity and before
+resumption. It must retain the same path, image hash, live-process, whole-Job
+exit and cleanup gates, hold the process identity through observed exit, and
+refuse and dispose the owned process on any bind or resume failure. Existing
+callers without this opt-in retain their previous behavior. Portable sequencing
+and failure controls and native short-lived-process controls must verify the
+ordering and cleanup. This correction does not establish the cause of the
+observed failure or qualify a native comparison.
