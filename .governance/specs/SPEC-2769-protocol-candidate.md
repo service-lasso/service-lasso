@@ -827,3 +827,17 @@ process calls. Preserve the original response admission, timeout, image, Job,
 snapshot and cleanup behavior; unexpected, partial or invalid results remain
 unavailable and no causal claim follows. Exact wrappers, negative controls and
 workflow require separate review before execution; earlier failures stand.
+
+The separate 1183e76b ARM ordinary-phase response diagnostic observed exit
+one and the fixed owner-error category; it did not identify a failed object or
+establish an ACL cause, and overall cleanup remains unverified. Before changing
+fixture construction, a separately reviewed generated control may compare the
+same pinned prior reader's bounded inspect response on two fresh, unseeded roots:
+one created by the current fixture and one by the prior fixture. Require strict
+held source-bound images, suspended owned-Job binding, complete observed tree
+exit and exact before/after held identity/content/security snapshots for both.
+Only fixed opened/owner categories may be emitted; any other response, mutation,
+unknown exit or cleanup failure refuses. No existing workspace is selected.
+This control cannot establish which object caused an earlier owner error,
+prior-reader recovery, arbitrary-writer safety or product qualification. Exact
+controller, negative controls and workflow require independent review first.
