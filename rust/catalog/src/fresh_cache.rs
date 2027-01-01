@@ -12,7 +12,7 @@ use std::{
 };
 
 mod selected_slot;
-pub use selected_slot::SelectedOperatorSlot;
+pub use selected_slot::{RecoveredOperatorSlot, SelectedOperatorSlot};
 
 const LOCK: &str = "cache.lock";
 const MANIFEST_LIMIT: u64 = 4 * 1024 * 1024;

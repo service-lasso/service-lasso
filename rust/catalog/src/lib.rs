@@ -8,7 +8,7 @@ mod fresh_archive;
 mod fresh_cache;
 pub use fresh_archive::{VerifiedOperatorArchive, verify_fresh_operator_archive};
 #[cfg(target_os = "linux")]
-pub use fresh_cache::{FreshOperatorCache, SelectedOperatorSlot};
+pub use fresh_cache::{FreshOperatorCache, RecoveredOperatorSlot, SelectedOperatorSlot};
 mod operator;
 mod selected_key;
 pub use selected_key::{SelectedOperatorKey, selected_operator_key};

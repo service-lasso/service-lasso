@@ -127,7 +127,44 @@ pub struct SelectedOperatorSlot {
     expected: Vec<u8>,
 }
 
+/// A synchronized observation, not workspace or executable authority.
+pub struct RecoveredOperatorSlot {
+    slot: SelectedOperatorSlot,
+}
+
+impl RecoveredOperatorSlot {
+    /// Recheck the held slot. This does not launch or read an operator image.
+    pub fn verify(&self) -> Result<()> {
+        self.slot.verify()
+    }
+}
+
 impl SelectedOperatorSlot {
+    /// Synchronize a previously observed slot before any separately reviewed
+    /// use. This does not establish durability of nested archive bytes.
+    pub fn recover(self) -> Result<RecoveredOperatorSlot> {
+        self.recover_with(|file| {
+            file.sync_all()?;
+            Ok(())
+        })
+    }
+
+    fn recover_with(
+        self,
+        mut sync: impl FnMut(&File) -> Result<()>,
+    ) -> Result<RecoveredOperatorSlot> {
+        self.verify()?;
+        for file in [
+            &self.record,
+            &self.cache_root,
+            &self.bundle,
+            &self.namespace,
+        ] {
+            sync(file)?;
+        }
+        self.verify()?;
+        Ok(RecoveredOperatorSlot { slot: self })
+    }
     /// Create a fresh bundle only under an already authorized held namespace.
     /// Uncertain or losing stages are retained and never automatically adopted.
     pub fn create(namespace: File, key: &SelectedOperatorKey, offline: bool) -> Result<Self> {
@@ -338,6 +375,50 @@ mod tests {
                 .is_none()
         );
         assert_eq!(snapshot(dir.path()), before);
+    }
+
+    #[test]
+    fn recovery_requires_successful_sync_and_unchanged_identity() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let key = key();
+        let slot =
+            SelectedOperatorSlot::create(File::open(dir.path()).unwrap(), &key, false).unwrap();
+        drop(slot);
+        let before = snapshot(dir.path());
+        for failure in 0..4 {
+            let observed = SelectedOperatorSlot::open(File::open(dir.path()).unwrap(), &key)
+                .unwrap()
+                .unwrap();
+            let mut calls = 0;
+            let failed = observed.recover_with(|file| {
+                let current = calls;
+                calls += 1;
+                if current == failure {
+                    return Err(invalid("injected sync failure"));
+                }
+                file.sync_all()?;
+                Ok(())
+            });
+            assert!(failed.is_err());
+            assert_eq!(calls, failure + 1);
+            assert_eq!(snapshot(dir.path()), before);
+        }
+        let observed = SelectedOperatorSlot::open(File::open(dir.path()).unwrap(), &key)
+            .unwrap()
+            .unwrap();
+        let recovered = observed.recover().unwrap();
+        recovered.verify().unwrap();
+        assert_eq!(snapshot(dir.path()), before);
+        drop(recovered);
+
+        let observed = SelectedOperatorSlot::open(File::open(dir.path()).unwrap(), &key)
+            .unwrap()
+            .unwrap();
+        let original = dir.path().join(key.lookup());
+        fs::rename(&original, dir.path().join("retained-original")).unwrap();
+        private_dir(&original);
+        assert!(observed.recover().is_err());
     }
 
     #[test]
