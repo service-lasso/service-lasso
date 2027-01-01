@@ -518,3 +518,15 @@ publication, release a lock early, or authorize execution. Verify exact source
 equivalence, focused cache controls and existing Installer regressions. Any
 early lock release and sealed-image handoff is a separate design and proof;
 this prerequisite does not transfer #2772 ownership or qualify any host.
+
+## D24 · Unwired explicit held-cache release
+
+To support a future sealed-image handoff without holding a cache lock for the
+lifetime of an attached TUI, a separately reviewed Linux cache API may consume
+its held cache and explicitly report verification/unlock failure. It must not
+itself launch an image, weaken cache checks, remove a lock file, adopt a slot or
+install a caller. A failed release cannot authorize launch, even if closing the
+handle subsequently releases the OS lock. Generated controls must distinguish
+contention, successful release/reacquisition and refusal after cache corruption.
+The sealed image, post-release custody and equivalence to #2772's held-through-
+launch behavior remain separate pre-wiring obligations.
