@@ -1,4 +1,4 @@
-# Generated create-only comparison; no historical inspection or product claim.
+# Generated create-only comparison; portable controls and Cargo isolation corrected.
 name: Generated Windows fixture creation comparison
 on:
   push:
@@ -113,6 +113,13 @@ jobs:
           }
           python -B study/rust/state/study/windows_reader_fixture_attest.py --receipt (Join-Path $env:RUNNER_TEMP 'rl5-fixture.json') --source '${{ matrix.reader }}' --current-digest $currentDigest --prior-digest $priorDigest --host '${{ matrix.host.platform }}' | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'rl5-attestation.json')
           if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Record closed unavailable outcome
+        if: failure()
+        shell: pwsh
+        run: |
+          $path = Join-Path $env:RUNNER_TEMP 'rl5-failure.json'
+          if (Test-Path -LiteralPath $path) { throw 'receipt unavailable' }
+          '{"schema":"service-lasso.reader-fixture-failure.v1","qualified":false,"outcome":"unavailable","phase":"unavailable","cleanup":"unverified"}' | Set-Content -LiteralPath $path -NoNewline -Encoding utf8
       - name: Preserve closed receipts only
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -125,5 +132,6 @@ jobs:
             ${{ runner.temp }}/rl5-prior-build.json
             ${{ runner.temp }}/rl5-fixture.json
             ${{ runner.temp }}/rl5-attestation.json
+            ${{ runner.temp }}/rl5-failure.json
           if-no-files-found: warn
           retention-days: 7
