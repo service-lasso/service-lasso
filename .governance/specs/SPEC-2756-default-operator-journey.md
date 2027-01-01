@@ -389,6 +389,17 @@ it. No automatic rollback, cleanup, migration, installed qualification or
 mixed-version cooperation follows. Exact binary/manifest provenance, bounded
 output and fixture/process isolation require distinct pre-execution review.
 
+Generated Linux x64 observation `prior-002` exited successfully at the
+controller and recorded nonzero earlier CLI and TUI exits, changed generated
+workspace snapshots, and an existing cache directory containing no entries
+other than zero-byte `.lock` files. The synthetic claim remained unavailable
+to an independent lock attempt before and after each dispatcher. The receipt
+does not count entries, identify the cause of either nonzero exit, establish
+old-dispatcher participation, or prove any product handoff. The earlier
+`prior-001` stopped before fixture execution because two pinned support-module
+mounts were missing; retain that failed setup separately. Exact fixture and
+receipt require independent verification.
+
 ## D17 · Generated Windows marker fixture custody
 
 The exact fcee1328 Windows ARM64 job 164549747131 failed the D6 generated
