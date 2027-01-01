@@ -870,3 +870,16 @@ close refuses; no existing data or host policy is changed. Actual reader
 acceptance is an observation, not assumed. Later phase mutation, arbitrary
 writers, recovery and product qualification remain separate obligations. Exact
 native API, negative controls and workflow require independent review first.
+
+The separately reviewed ecd40a59 ARM explicit-security seed control observed
+the pinned prior reader open the same current-created root before and after the
+exact two-file seed, with matched seed delta and reader snapshots. This does not
+identify an ACL cause or establish recovery. A distinct reviewed generated-phase
+trial may construct each existing phase's fixed files once using the held-parent
+explicit-security backend, provided every phase's names and bytes—including the
+partial journal and published/accepted generations—match the original seed and
+shape functions exactly. Permit only the four fixed state filenames; retain
+exclusive creation, held/named identities, security/byte rechecks, strict
+reader image, Job, response, snapshot and cleanup gates. No existing workspace,
+arbitrary writer, rollback or product qualification follows. Exact parity,
+negative controls, native APIs and workflow require separate review first.
