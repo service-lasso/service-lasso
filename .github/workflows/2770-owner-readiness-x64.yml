@@ -1,5 +1,5 @@
 # Branch-scoped generated proof; requires independent exact review before push.
-name: SI-18 generated x64 readiness attribution
+name: SI-18 corrected x64 readiness attribution
 on:
   push:
     branches: [feature/2770-staging-insertion]
@@ -72,7 +72,7 @@ jobs:
           for file in sorted(root.iterdir(), key=lambda item:item.name):
               if not file.is_file() or file.is_symlink(): raise ValueError('unexpected diagnostic tree')
               h.update(file.name.encode('ascii')+b'\0'+hashlib.sha256(file.read_bytes()).digest())
-          if h.hexdigest() != '07d4efe5af133a4fd38158a19bc8847c2fd5857d54a09a7ca4df84191464ae03':
+          if h.hexdigest() != '80ed0168c9aac47a17414991a768c23796ff914cd540b18a31aac6c8c2b6640f':
               raise ValueError('diagnostic tree mismatch')
           PYCODE
       - name: Obtain exact hosted candidate ZIP
@@ -133,7 +133,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: si18-${{ matrix.target }}
+          name: si18-corrected-${{ matrix.target }}
           path: |
             ${{ runner.temp }}/si15-receipt.json
             ${{ runner.temp }}/si10-pid-adoption.json

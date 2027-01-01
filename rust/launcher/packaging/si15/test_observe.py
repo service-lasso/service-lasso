@@ -1,6 +1,10 @@
 """Pure SI-15 receipt controls; unrun pending exact review."""
 import errno
 import json
+import os
+import sys
+import tempfile
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
@@ -93,6 +97,44 @@ class ClosedControls(unittest.TestCase):
         self.assertEqual(observe.validate_events((json.dumps(row)+'\n').encode()),[row])
         row['status']='private path'
         with self.assertRaises(ValueError): observe.validate_events((json.dumps(row)+'\n').encode())
+
+    def test_actual_callback_installs_custody_hook_and_reports_readiness_failure(self):
+        # Exercise the real nested callback without launching a process or namespace.
+        class Custody:
+            def __init__(self): self.handles = {'owner': 42}
+            def hold(self, pid, role, image): return 'held'
+        class Runtime:
+            def __init__(self, *args):
+                self.custody = Custody()
+                self.complete_tree = False
+            def start(self):
+                self.custody.hold(1, 'owner', 'fixture')
+                fake_owner.ready()
+            def close(self): raise ValueError('owner_tree_changed')
+        def fail_ready(): raise ValueError('readiness timeout')
+        fake_owner = SimpleNamespace(subprocess=observe.subprocess, ready=fail_ready,
+            request=lambda: None, worker=lambda: None, lifecycle=lambda: None,
+            Custody=Custody, OwnedRuntime=Runtime)
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / 'fixture'
+            fixture.write_bytes(b'fixture')
+            with patch.dict(os.environ, {'RUNNER_TEMP': tmp}), \
+                 patch.dict(sys.modules, {'owner': fake_owner}), \
+                 patch.object(observe, 'verify_tree'), \
+                 patch.object(observe.artifacts, 'pins', return_value={'targets': {'linux-x64': {'core': {'images': {}}}}}), \
+                 patch.object(observe.setup, 'prepare', return_value=Path(tmp)), \
+                 patch.object(observe.subprocess, 'run', return_value=SimpleNamespace(returncode=0)), \
+                 patch.object(observe.subprocess, 'Popen'), \
+                 patch.object(observe.context.BoundContext, 'matches'), \
+                 patch.object(observe.containment, 'run_init', side_effect=lambda callback, timeout: callback(None)), \
+                 patch.object(observe, 'owner_exit_status', return_value='running'):
+                result = observe.observe(Path(tmp), fixture, b'', {}, 'linux-x64')
+        events = result['events']
+        self.assertIn({'stage':'custody-owner','outcome':'passed','category':'none'}, events)
+        self.assertIn({'stage':'owner-ready','outcome':'failed','category':'readiness-timeout'}, events)
+        self.assertIn({'stage':'owner-exit','outcome':'passed','category':'none','status':'running'}, events)
+        self.assertIn({'stage':'cleanup','outcome':'failed','category':'tree-observation-incomplete'}, events)
+        self.assertEqual(result['outcome'], 'partial')
 
     def test_bounded_capture_continues_draining_after_overflow(self):
         chunks=iter([b'a'*4096,b'b'*4096,b'c',b''])

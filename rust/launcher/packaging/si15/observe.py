@@ -316,8 +316,8 @@ def observe(source, fixture, zip_bytes, build_record, target):
         except BaseException as error:
             emit('primary','failed',error)
             if ready_failed[0] and first is not None and first.custody is not None:
-                held=first.custody.handles.get('owner')
-                status=owner_exit_status(held) if held is not None else 'unavailable'
+                owner_handle=first.custody.handles.get('owner')
+                status=owner_exit_status(owner_handle) if owner_handle is not None else 'unavailable'
                 emit('owner-exit','passed',status=status)
                 status=capture.status() if capture is not None else 'unavailable'
                 emit('owner-stderr','passed',status=status)
