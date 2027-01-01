@@ -3,6 +3,8 @@
 //! may be installed, into a caller-selected private cache (never a service root).
 #[cfg(test)]
 mod cold;
+mod fresh_archive;
+pub use fresh_archive::{VerifiedOperatorArchive, verify_fresh_operator_archive};
 mod operator;
 mod qualification;
 mod transport;
