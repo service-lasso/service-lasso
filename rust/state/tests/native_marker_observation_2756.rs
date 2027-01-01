@@ -14,7 +14,75 @@ fn generated_dir(path: impl AsRef<Path>) -> io::Result<()> {
     }
     #[cfg(windows)]
     {
-        fs::create_dir(path)
+        use std::{os::windows::ffi::OsStrExt, os::windows::io::AsRawHandle, ptr};
+        use windows_sys::Win32::{
+            Foundation::LocalFree,
+            Security::Authorization::{GetSecurityInfo, SE_FILE_OBJECT},
+            Security::{
+                DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, SECURITY_ATTRIBUTES,
+            },
+            Storage::FileSystem::CreateDirectoryW,
+        };
+        let path = path.as_ref();
+        let parent = path.parent().ok_or_else(|| io::Error::other("parent"))?;
+        let held = root_handle(parent)?;
+        let parent_id = identity(&held)?;
+        let _ = observe(parent)?;
+        if identity(&root_handle(parent)?)? != parent_id {
+            return Err(io::Error::other("parent-changed"));
+        }
+        let mut owner = ptr::null_mut();
+        let mut dacl = ptr::null_mut();
+        let mut descriptor = ptr::null_mut();
+        let status = unsafe {
+            GetSecurityInfo(
+                held.as_raw_handle(),
+                SE_FILE_OBJECT,
+                OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+                &mut owner,
+                ptr::null_mut(),
+                &mut dacl,
+                ptr::null_mut(),
+                &mut descriptor,
+            )
+        };
+        if status != 0 || owner.is_null() || dacl.is_null() || descriptor.is_null() {
+            if !descriptor.is_null() {
+                unsafe {
+                    LocalFree(descriptor);
+                }
+            }
+            return Err(io::Error::other("descriptor"));
+        }
+        let attributes = SECURITY_ATTRIBUTES {
+            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: descriptor,
+            bInheritHandle: 0,
+        };
+        let name: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let created = unsafe { CreateDirectoryW(name.as_ptr(), &attributes) };
+        let create_error = if created == 0 {
+            Some(io::Error::last_os_error())
+        } else {
+            None
+        };
+        let freed = unsafe { LocalFree(descriptor) };
+        if !freed.is_null() {
+            return Err(io::Error::other("descriptor-release"));
+        }
+        if let Some(error) = create_error {
+            return Err(error);
+        }
+        let child = root_handle(path)?;
+        let child_id = identity(&child)?;
+        if !observe(path)?
+            || identity(&root_handle(path)?)? != child_id
+            || identity(&held)? != parent_id
+            || identity(&root_handle(parent)?)? != parent_id
+        {
+            return Err(io::Error::other("generated-identity"));
+        }
+        Ok(())
     }
 }
 
@@ -211,6 +279,15 @@ fn generated_product_marker_observation() -> io::Result<()> {
     let base = temporary.path().join("private-parent");
     eprintln!("MARKER_2756_STAGE=private-parent");
     let _parent = lasso_state::create_private_workspace(&base).map_err(io::Error::other)?;
+    #[cfg(windows)]
+    let (parent_held, parent_id) = {
+        let held = root_handle(&base)?;
+        let id = identity(&held)?;
+        if observe(&base)? || identity(&root_handle(&base)?)? != id {
+            return Err(io::Error::other("parent-validation"));
+        }
+        (held, id)
+    };
     eprintln!("MARKER_2756_STAGE=absent");
     let absent = base.join("absent");
     if observe(&absent).is_ok() || absent.exists() {
@@ -220,6 +297,10 @@ fn generated_product_marker_observation() -> io::Result<()> {
     let empty = base.join("empty");
     generated_dir(&empty)?;
     unchanged(&empty, true)?;
+    let before_existing = snapshot(&empty)?;
+    if generated_dir(&empty).is_ok() || snapshot(&empty)? != before_existing {
+        return Err(io::Error::other("existing-child-changed"));
+    }
     eprintln!("MARKER_2756_STAGE=legacy");
     let legacy = base.join("legacy");
     generated_dir(&legacy)?;
@@ -295,6 +376,10 @@ fn generated_product_marker_observation() -> io::Result<()> {
         if result.is_ok() {
             println!("unreadable-control=unsupported");
         }
+    }
+    #[cfg(windows)]
+    if identity(&parent_held)? != parent_id || identity(&root_handle(&base)?)? != parent_id {
+        return Err(io::Error::other("parent-changed"));
     }
     Ok(())
 }
