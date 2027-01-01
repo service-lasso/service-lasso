@@ -410,3 +410,9 @@ Keep directory and child-file security descriptor observations separate so
 each unchanged check compares the same held object. The helper-only diagnostic
 retains its five named controls and adds a representation-mismatch baseline
 within the first control.
+The b5a0287b ARM64 helper-only run retained three directory-changed errors,
+one held-root FileNotFoundError and one reparse pass. Split the existing
+unchanged directory identity and security checks into fixed closed diagnostic
+stages, and prevent context cleanup from masking the held-root rename outcome.
+Keep the same five controls, physical checks and no-reader boundary. No native
+cause or compatibility follows without a separately reviewed rerun.
