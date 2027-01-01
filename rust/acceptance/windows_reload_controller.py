@@ -18,6 +18,7 @@ import windows_installed_cli
 import windows_diagnostics
 import windows_partial_progress
 import windows_workspace_snapshot
+from windows_reload_effects import require_effect
 
 
 def require(value, message):
@@ -201,16 +202,15 @@ def execute(home, output, sources, pin, host, inputs, producer, verify_sources):
         run, = [p for p in runs.iterdir() if len(p.name) == 64 and p.is_dir()]
         data = run / "data"
         (data / "first").write_bytes(b"ok")
-        require(not (data / "effects").exists(), "unexpected prior effect")
+        require_effect(data, 0)
         stage = "keyboard-recovery"
         results = []
         relay_results = []
         baseline = None
-        for columns, rows, phase in ((80, 24, "before-replacement"),
+        for index, (columns, rows, phase) in enumerate(((80, 24, "before-replacement"),
                                      (80, 24, "same-terminal-post-replacement"),
-                                     (120, 36, "new-terminal-post-replacement")):
-            if (data / "effects").exists():
-                (data / "effects").unlink()
+                                     (120, 36, "new-terminal-post-replacement"))):
+            require_effect(data, index)
             relay_path = home / ("relay-proof-" + phase + ".json")
             require(not relay_path.exists(), "relay evidence exists")
             terminal_env = dict(env, WIN_RELOAD_HOME=str(home), WIN_RELAY_EVIDENCE=str(relay_path), WIN_RELOAD_LAUNCHER=str(launcher),
@@ -232,6 +232,7 @@ def execute(home, output, sources, pin, host, inputs, producer, verify_sources):
                     require(markers.get(timeout=30) == b"TERMINAL_READY\n", "terminal recovery readiness")
                     marker_reader.join(timeout=5)
                     require(not marker_reader.is_alive(), "terminal marker reader")
+                    require_effect(data, 1)
                     worker.stop_child(gateway)
                     require(worker.exited(10000), "old worker exit")
                     deadline = time.monotonic() + 30
@@ -250,6 +251,7 @@ def execute(home, output, sources, pin, host, inputs, producer, verify_sources):
                     snapshot = request("/api/services")["services"]
                     demo_row, = [row for row in snapshot if row["id"] == "demo"]
                     require(demo_row["lifecycle"]["pid"] == service_pid, "service ownership changed")
+                    require_effect(data, 1)
                     terminal_job.process.stdin.write(b"RESUME\n"); terminal_job.process.stdin.flush()
                 stdout, stderr = terminal_job.process.communicate(timeout=90)
                 if terminal_job.process.returncode != 0:
@@ -304,7 +306,8 @@ def execute(home, output, sources, pin, host, inputs, producer, verify_sources):
                         and all(type(relay[key]) is int for key in ("demoPreview", "reloadAction", "demoTarget", "demoExecute", "otherTarget"))
                         and all(type(value) is int for value in relay["dimensions"]), "relay evidence mismatch")
                 relay_results.append(relay)
-                require((data / "effects").read_bytes() == b"x" and not service.exited(0), "service continuity")
+                require_effect(data, index + 1)
+                require(not service.exited(0), "service continuity")
                 if phase == "before-replacement":
                     baseline = result
                 else:
@@ -316,6 +319,7 @@ def execute(home, output, sources, pin, host, inputs, producer, verify_sources):
             require(digest(bins / name) == expected, "changed staged Core image")
         require(digest(tui_file) == pin["tui"]["binarySha256"] and digest(cli_file) == pin["cli"]["binarySha256"]
                 and digest(fixture) == fixture_sha, "changed test image")
+        require_effect(data, 3)
         require(request("/api/services/demo/stop", {"confirm": True})["state"]["running"] is False,
                 "service stop")
         # Crash only the verified direct gateway while its owned launcher is
@@ -340,8 +344,8 @@ def execute(home, output, sources, pin, host, inputs, producer, verify_sources):
         for handle in reversed(handles):
             handle.close()
         handles.clear()
-        require((data / "first").read_bytes() == b"ok" and (data / "effects").read_bytes() == b"x",
-                "pre-reopen data")
+        require((data / "first").read_bytes() == b"ok", "pre-reopen data")
+        require_effect(data, 3)
         require({str(path.relative_to(client_cache)): digest(path) for path in client_cache.rglob("*") if path.is_file()} == cache_before,
                 "cold client cache changed")
         require({str(path.relative_to(client_catalog)): digest(path) for path in client_catalog.rglob("*") if path.is_file()} == catalog_before,
@@ -445,6 +449,7 @@ def execute(home, output, sources, pin, host, inputs, producer, verify_sources):
                 and owner_code is not None and owner_code != 0 and cleanup == ["owner-exit-nonzero"]
                 and errors == ["generic-refusal"]):
             try:
+                require_effect(data, 3)
                 if (windows_workspace_snapshot.snapshot(workspace) == before_reopen
                         and windows_workspace_snapshot.prior_command_custody(workspace, gateway.pid, prior_locator) == progress["priorLocator"]
                         and {str(path.relative_to(client_cache)): digest(path) for path in client_cache.rglob("*") if path.is_file()} == cache_before

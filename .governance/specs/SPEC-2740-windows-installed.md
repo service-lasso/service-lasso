@@ -386,3 +386,12 @@ comparisons at both rechecks, directory and file custody, version checks, and
 all timing and cleanup gates. Images above the per-role bounds still fail closed.
 This source-only scope is not a successful comparison or Windows qualification;
 retain both original host outcomes and report the two native rerun results separately.
+
+The three installed keyboard phases retain the generated fixture's append-only
+effect file: absent before the first action, then exactly `x`, `xx`, and `xxx`
+after successive actions. Verify the first effect before and after worker
+replacement, the cumulative bytes after each phase and whole-tree exit, and
+again after the refused ordinary reopen. Repeated or late extra effects fail;
+do not delete or reset the file. Keep each relay receipt unchanged and preserve
+all existing ownership, timeout and recovery boundaries. The separate
+single-action supervised proof retains its own one-effect contract.

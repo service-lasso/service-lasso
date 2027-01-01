@@ -28,6 +28,8 @@ on:
       - rust/acceptance/windows_owned_job.py
       - rust/acceptance/test_windows_owned_job.py
       - rust/acceptance/windows_reload_controller.py
+      - rust/acceptance/windows_reload_effects.py
+      - rust/acceptance/test_windows_reload_effects.py
       - rust/acceptance/windows_reconnected.py
       - rust/acceptance/test_windows_reconnected.py
       - rust/acceptance/windows_supervised_recovery.py
@@ -108,6 +110,8 @@ on:
       - rust/acceptance/windows_owned_job.py
       - rust/acceptance/test_windows_owned_job.py
       - rust/acceptance/windows_reload_controller.py
+      - rust/acceptance/windows_reload_effects.py
+      - rust/acceptance/test_windows_reload_effects.py
       - rust/acceptance/windows_reconnected.py
       - rust/acceptance/test_windows_reconnected.py
       - rust/acceptance/windows_supervised_recovery.py
@@ -188,6 +192,8 @@ jobs:
         run: python -B rust/acceptance/test_windows_tui_builder.py
       - name: Verify closed artifact upload allowlist
         run: python -B rust/acceptance/test_windows_artifact_allowlist.py
+      - name: Exercise cumulative reload effect controls
+        run: python -B rust/acceptance/test_windows_reload_effects.py
       - name: Exercise closed relay evidence controls
         run: python -B rust/acceptance/test_windows_reload_relay_evidence.py
       - name: Exercise closed interruption substage controls
