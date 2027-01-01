@@ -425,3 +425,19 @@ the same fixed admission predicates. Report only closed ownership/mode/type
 categories or unavailable; do not emit paths or UID values, modify filesystem
 metadata, change mappings, relax isolation, or assert causation. Preserve all
 prior receipts and run pure predicate/error controls before native execution.
+
+## SI-25 · Closed source-build phase attribution
+
+The separate SI-20 ARM run 53109602480 passed both PID controls but returned
+only unavailable from its source-build observation. Its receipt identifies no
+failing build or ABI phase and provides no cause. Preserve it independently.
+
+A separately reviewed generated-only follow-up may report fixed phase names
+and pass/fail/unavailable categories for host/source checks, toolchain, fixture
+and Core builds, Core archive and ABI checks, canonical Core qualifications,
+TUI build/archive/ABI checks and the existing ordered PID reaping gates. Retain
+an explicit outer containment completion/failure/timeout status. A missing or
+incomplete sequence cannot be success. Do not expose raw paths, logs, errors,
+terminal data or assets; do not change source pins, canonical tests, capability
+drop, UID/mount isolation, PID custody or the original no-release boundary.
+Test partial, timeout and malformed receipts before any hosted execution.
