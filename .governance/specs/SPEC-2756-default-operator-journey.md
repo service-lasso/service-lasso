@@ -261,3 +261,24 @@ unavailable. Receipt SHA-256 is
 Earlier identity and roster attempts remain separate failed evidence. This
 observes the existing post-start native lease, not a pre-start shared claim,
 operator admission, old-dispatcher safety or the default client journey.
+
+
+## D13 · Unwired shared-claim prerequisite
+
+A separately reviewed state-crate prerequisite may prepare a nonauthoritative,
+unwired first-use claim API over an already held, validated directory identity.
+It must not select a workspace, create a lock file, admit a client, initialize
+state, modify cache data or be called by product paths. Unsupported hosts or
+unverified semantics refuse without fallback. The caller's held/named root
+identity and physical security must be revalidated at acquisition and release;
+unknown identity and contention are not success. Exact ownership, recursion,
+deadlines, handoff and failure semantics require review before implementation.
+
+Linux directory-handle controls and Windows mutex mechanics are generated
+observations, not proof of cross-session operation, existing-object security,
+launcher-to-gateway transfer, abandoned-state recovery or old-dispatcher
+participation. Windows must remain unavailable until those gates are met; a
+Linux-only prerequisite does not qualify the default journey. Generated tests
+must cover independent process contention, release, identity changes and
+no persistent root entry, with platform-appropriate custody. Product wiring
+requires the full D3/D5/D8/D11 contract and separate exact review.
