@@ -735,3 +735,14 @@ source, host, held tool, Job, deadline and cleanup checks, emit no image bytes,
 paths or raw errors, and treat failed or ambiguous observation as unavailable.
 It may not run the generated fixture or a prior reader. Exact instrumentation,
 negative controls and workflow require independent review before execution.
+
+The separate 461843ad current-only ARM image diagnostic observed a successful
+bounded read followed by a held-image constructor failure; its cause remains
+unknown. A separately reviewed current-only diagnostic may report fixed
+constructor stage outcomes for the existing held-chain, named metadata,
+native open, physical identity, named identity and native-image validation
+operations. The original constructor, cleanup, size, host, no-follow and
+sharing checks must remain unchanged; missing or ambiguous stages are
+unavailable, no raw paths or error values are emitted, and no fixture or prior
+reader executes. Exact delegation, negative controls and workflow need distinct
+review before execution. Preserve all previous failures and receipts.
