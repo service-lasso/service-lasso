@@ -451,3 +451,11 @@ change runner policy or infer 24.04, Windows, installed or rollback support.
 Unavailable prerequisites or any failed phase remain failures. The earlier
 independent stock-host namespace prerequisite is only a reason to measure this
 separate host; it does not establish these reader results.
+
+Stock 22.04 run 53110904441 at 3afc7aad completed all six native x64/ARM64
+and pinned-reader combinations. Each generated ordinary and pre-journal shape
+opened with the expected comparison; each of five journal-published or committed
+shapes was refused with unchanged snapshot. All 54 comparisons matched, where
+the pre-journal expectation includes candidate removal. This observes generated
+shapes only, not killed-writer timing, 24.04, Windows, rollback or qualification.
+The original 24.04 namespace denials and Windows writer-control failure stand.
