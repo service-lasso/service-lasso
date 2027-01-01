@@ -439,3 +439,15 @@ retain the security-writer control as a failure; neither before/after descriptor
 comparison nor the generated-root premise proves preexisting writer exclusion.
 A custody design or separately scoped observation needs review before any
 Windows prior-reader trial. The x64 job remains a separate pending result.
+
+### Separate stock Linux 22.04 comparison
+
+A distinct generated-only comparison may use stock hosted Ubuntu 22.04 x64
+and ARM64 where the exact pinned study and prior-reader source can satisfy the
+same compiler, interpreter, private user/mount/PID namespace, immutable image,
+fixture custody and phase controls. Use a separately reviewed issue-scoped
+workflow, preserve its own results and all original 24.04 failures, and do not
+change runner policy or infer 24.04, Windows, installed or rollback support.
+Unavailable prerequisites or any failed phase remain failures. The earlier
+independent stock-host namespace prerequisite is only a reason to measure this
+separate host; it does not establish these reader results.
