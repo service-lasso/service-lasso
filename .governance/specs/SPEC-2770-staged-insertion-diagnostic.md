@@ -314,3 +314,34 @@ Exact updated implementation and workflow require distinct review before run.
 When owner cleanup returns `owner_tree_changed` because the complete tree was
 never observed, classify that as incomplete tree observation. Do not call it
 an observed tree mismatch; preserve any earlier primary failure separately.
+
+## SI-18 · Closed x64 readiness attribution
+
+SI-17 run 53104606606 recorded controller glibc 2.35 on both stock 22.04 hosts.
+The ARM64 initialization reported the fixed GLIBC_2.39-missing loader
+classification; x64 initialization, owner spawn and owner custody passed, but
+owner readiness returned other and the complete tree was never observed. Both
+PID controls passed and neither client ran. Preserve both partial receipts and
+all earlier failures.
+
+If separately reviewed, a no-client generated x64 diagnostic may additionally
+classify only the pinned readiness helper's fixed timeout, frame and origin
+errors; observe owner exit non-destructively through its held pidfd as running,
+zero, nonzero, signaled or unavailable; and classify only fixed loader or
+launcher messages from bounded private owner stderr. Do not reap or replace a
+held process to obtain a result, expose raw stderr or paths, alter product
+arguments, environment or host policy, or treat a classification alone as a
+root cause. Primary and cleanup/containment outcomes remain separate and all
+SI-15 custody, source and isolation gates remain mandatory. Exact updated code
+and workflow require distinct review before execution.
+
+## SI-19 · Newer stock ARM64 prerequisite only
+
+GitHub lists standard ubuntu-26.04-arm among supported hosted labels. A
+separately reviewed no-client prerequisite observation may run the pinned
+SI-11 adoption control on that stock ARM64 image with its normal configuration,
+record a closed controller glibc version and retain its own receipt. It must
+not modify libraries, permissions or host settings, weaken isolation, or
+replace the 22.04 GLIBC_2.39 loader failure and 24.04 setgroups denial. No
+connected-client, product, installation or release qualification follows.
+Exact workflow and trigger require distinct review before execution.
