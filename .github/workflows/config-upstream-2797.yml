@@ -1,0 +1,123 @@
+name: Generated upstream configuration-save observation
+on:
+  push:
+    branches: [feature/2797-upstream-repro]
+    paths: [.github/workflows/config-upstream-2797.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  upstream:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      CORE_REVISION: 5fae004d61127b7d7f369d9d27627dcb163950b5
+      TUI_REVISION: 5d4598e3ac3265dd2e471d835c5bf51016c00490
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          path: study
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+        with:
+          repository: service-lasso/service-lasso-tui
+          ref: ${{ env.TUI_REVISION }}
+          path: tui
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+        with:
+          ref: ${{ env.CORE_REVISION }}
+          path: core-input
+          persist-credentials: false
+      - name: Verify exact pinned inputs
+        run: |
+          if ((git -C tui rev-parse HEAD) -ne $env:TUI_REVISION) { throw 'TUI identity unavailable' }
+          if ((git -C core-input rev-parse HEAD) -ne $env:CORE_REVISION) { throw 'Core identity unavailable' }
+          if ((git -C tui status --porcelain --untracked-files=all) -or (git -C core-input status --porcelain --untracked-files=all)) { throw 'Input not clean' }
+          $shallow = git -C core-input rev-parse --is-shallow-repository
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($shallow -eq 'true') { git -C core-input fetch --unshallow --no-tags origin develop }
+          else { git -C core-input fetch --no-tags origin develop }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -C core-input merge-base --is-ancestor $env:CORE_REVISION origin/develop
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.2'
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: tui/go.mod
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Verify receipt parser controls
+        run: python -B -m unittest discover -s study/rust/acceptance/config_upstream_2797 -p 'test_*.py'
+      - name: Prepare verified private tool and cache directories
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import {realpath,appendFile} from 'node:fs/promises';
+          import {tmpdir} from 'node:os';
+          import {randomUUID} from 'node:crypto';
+          import path from 'node:path';
+          import {pathToFileURL} from 'node:url';
+          const privacy=await import(pathToFileURL(path.resolve('core-input/scripts/operator-e2e-fixture-private.mjs')));
+          const temp=await realpath(tmpdir());
+          const prep=path.join(temp,`tui-platform-tools-${randomUUID()}`);
+          await privacy.createPrivateDirectory(prep);
+          const output=path.join(temp,`tui-platform-proof-${randomUUID()}`);
+          const npmCLI=await realpath(path.join(path.dirname(process.execPath),'node_modules/npm/bin/npm-cli.js'));
+          await appendFile(process.env.GITHUB_ENV,`TUI_E2E_PREP=${prep}\nTUI_E2E_OUTPUT=${output}\nTUI_E2E_NPM_CLI=${npmCLI}\n`);
+          JS
+      - name: Install Core dependencies without lifecycle scripts
+        working-directory: core-input
+        env:
+          HOME: ${{ env.TUI_E2E_PREP }}
+          USERPROFILE: ${{ env.TUI_E2E_PREP }}
+          npm_config_cache: ${{ env.TUI_E2E_PREP }}/npm-cache
+        run: |
+          & node $env:TUI_E2E_NPM_CLI ci --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install pinned ConPTY in an owned private virtual environment
+        env:
+          PIP_CACHE_DIR: ${{ env.TUI_E2E_PREP }}/pip-cache
+        run: |
+          $venv = Join-Path $env:TUI_E2E_PREP 'conpty-venv'
+          python -m venv $venv
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $python = Join-Path $venv 'Scripts/python.exe'
+          & $python -m pip install --require-hashes --only-binary=:all: --no-deps -r tui/scripts/requirements-conpty.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "TUI_E2E_PYTHON=$python" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Observe unchanged upstream suite
+        working-directory: tui
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $privateLog = Join-Path $env:TUI_E2E_PREP 'upstream.private.log'
+          node scripts/run-local-e2e.mjs --core-dir (Join-Path $env:GITHUB_WORKSPACE 'core-input') --expected-core-revision $env:CORE_REVISION --suite all --output-dir $env:TUI_E2E_OUTPUT --npm-cli $env:TUI_E2E_NPM_CLI --python $env:TUI_E2E_PYTHON *> $privateLog
+          $suiteExit = $LASTEXITCODE
+          $summary = Join-Path $env:TUI_E2E_OUTPUT 'summary.json'
+          $receipt = Join-Path $env:RUNNER_TEMP 'config-upstream-2797.json'
+          python -B (Join-Path $env:GITHUB_WORKSPACE 'study/rust/acceptance/config_upstream_2797/receipt.py') $summary $suiteExit > $receipt
+          $receiptExit = $LASTEXITCODE
+          Get-Content $receipt
+          if ($suiteExit -ne 0 -or $receiptExit -ne 0) { exit 1 }
+      - name: Retain closed receipt only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: config-upstream-2797-windows
+          path: ${{ runner.temp }}/config-upstream-2797.json
+          if-no-files-found: error
