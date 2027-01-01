@@ -459,3 +459,18 @@ shapes was refused with unchanged snapshot. All 54 comparisons matched, where
 the pre-journal expectation includes candidate removal. This observes generated
 shapes only, not killed-writer timing, 24.04, Windows, rollback or qualification.
 The original 24.04 namespace denials and Windows writer-control failure stand.
+
+### Generated Windows custody proposal
+
+Review a separate generated-only Windows observation under a fresh isolated
+runner with no unrelated fixture writers. Exclusively create the private parent
+and phase roots, retain their original identity, initialize with the current
+private-workspace fixture, and prove the old-reader phase shapes remain exact.
+Bind each pinned reader image and contain its entire tree in a Windows Job
+before resume; require verified tree exhaustion and complete held identity,
+content and security comparisons. Unknown custody, exits or phase shape refuse.
+The existing preopened WRITE_DAC negative remains a failure and cannot be
+reclassified: descriptor comparisons do not exclude transient security writes.
+This premise does not claim protection from arbitrary prior or same-account
+writers. Concrete implementation, controls and native hosts require separate
+review before execution; no existing-state, product, rollback or release claim.
