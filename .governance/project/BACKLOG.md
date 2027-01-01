@@ -2358,3 +2358,5 @@ and #2517 prepared checkout remain separate, unsupported boundaries.
 - #2782 · Development · SPEC-2782 S1–S3 · Correct catalog test certificate KeyUsage encoding.
 
 - #2787 — SPEC-2787 B1–B2 covers current and prior Cargo output separation and catalog probe placement in the installed rehearsal.
+
+- #2572 · SPEC-2572 H1–H2 · Honor declared managed HTTP startup response budgets within the existing owned deadline.
