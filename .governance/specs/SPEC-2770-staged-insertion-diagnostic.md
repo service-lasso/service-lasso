@@ -186,3 +186,24 @@ claiming the same process survived. The TUI proof must directly observe the
 generated service rendered in an attached terminal and a clean terminal exit.
 Distinguish published Node CLI from Rust CLI when selecting public assets. A
 concrete fixture and workflow still require distinct review before execution.
+
+## SI-11 · Closed PID-control phase attribution
+
+The separately reviewed SI-10 run 53100217184 reached the first generated
+PID-adoption control on Linux x64 and ARM64; both reported unavailable. Neither
+parent-death control nor client execution ran. Preserve both closed receipts,
+logs and the earlier setup failures. The outcome alone does not establish a
+runner policy, failing syscall, or product cause.
+
+A separately reviewed test-only diagnostic may run the same exact pinned
+PID-adoption control in new generated native Linux fixtures while recording
+only allowlisted control phases and closed errno categories. Observation hooks
+must preserve the original namespace operations and failure behavior, never
+change host policy or permissions, and must not execute a client. Use fixed
+source hashes, native x64/ARM64 host identification, bounded closed receipts,
+and explicit unavailable outcomes for missing or ambiguous phase data. No raw
+paths, logs, environment, credentials or generated file contents may be emitted.
+The diagnostic is not a replay credit, isolation bypass, product qualification,
+or reason to relax SI-10's whole-tree and network requirements. Preserve each
+failure independently. Exact implementation and workflow require distinct
+review before any execution.
