@@ -60,7 +60,7 @@ fn check(rt: &Runtime, s: &V, p: &PlannedAction) -> lasso_workflows::Result<()> 
                 )
             })
         })
-        || action.get("permissions").is_some_and(|p| p != &json!([]))
+        || !lasso_native::runtime::supported_run_permissions(action.get("permissions"))
         || action
             .get("manualOnly")
             .is_some_and(|v| !v.is_boolean() || *v == true && s["source"] != "manual")

@@ -80,6 +80,9 @@ jobs:
         run: |
           set -euo pipefail
           python -B rust/api/tests/cooperative.py "$CARGO_TARGET_DIR/debug"
+          for case in omitted empty explicit mixed unknown duplicate malformed; do
+            python -B rust/api/tests/cooperative_permissions.py "$CARGO_TARGET_DIR/debug" "$case"
+          done
           python -B rust/api/tests/cooperative_supervised.py "$CARGO_TARGET_DIR/debug"
           python -B rust/api/tests/cooperative_pressure.py "$CARGO_TARGET_DIR/debug"
       - name: Observe complete Linux cooperative crash custody
