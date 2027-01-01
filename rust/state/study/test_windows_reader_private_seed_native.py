@@ -3,6 +3,7 @@ from ctypes import wintypes
 import importlib
 from pathlib import Path
 import sys
+import tempfile
 import types
 import unittest
 from unittest.mock import patch
@@ -73,7 +74,9 @@ class NativeSeed(unittest.TestCase):
         with patch.dict(sys.modules,{'windows_snapshot':snapshot}):
             sys.modules.pop('windows_reader_private_seed_native',None)
             native=importlib.import_module('windows_reader_private_seed_native')
-            try:orchestrator.create(Path('/generated/root'),native.Backend)
+            try:
+                with tempfile.TemporaryDirectory() as temp:
+                    orchestrator.create(Path(temp).resolve(),native.Backend)
             finally:sys.modules.pop('windows_reader_private_seed_native',None)
         return fake
     def test_delegates_expected_native_calls_and_closes(self):
