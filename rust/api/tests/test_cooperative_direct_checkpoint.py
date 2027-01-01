@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from cooperative_direct_checkpoint import ACTIVE, Marker, full_tree, same_tree, validate_creation
 
@@ -52,6 +53,7 @@ class DirectCheckpoint(unittest.TestCase):
                 self.owner.stdin.write(b"x")
                 self.owner.stdin.close()
             self.assertEqual(self.owner.wait(timeout=10), 0)
+            self.owner.stdout.close()
             self.owner = None
 
     def marker(self):
@@ -84,13 +86,21 @@ class DirectCheckpoint(unittest.TestCase):
         replacement = self.root / "replacement"
         replacement.write_bytes(ACTIVE)
         if os.name == "nt":
-            # The active lock prevents replacement. Once the fixture has
-            # retired, exercise replacement against the still-held identity.
+            # Windows denies replacement while the original handle is held,
+            # even after the lock owner retires. Exercise named-identity
+            # mismatch using a distinct, real empty file handle instead.
             with self.assertRaises(PermissionError): os.replace(replacement, self.path)
             self.retire_owner()
             replacement.write_bytes(b"")
-            os.replace(replacement, self.path)
-            with self.assertRaises(RuntimeError): held.verify(b"")
+            with self.assertRaises(PermissionError): os.replace(replacement, self.path)
+            original = held.path
+            try:
+                held.path = replacement
+                different = held._windows_open()
+            finally:
+                held.path = original
+            with patch.object(held, "_windows_open", return_value=different):
+                with self.assertRaises(RuntimeError): held.verify(b"")
         else:
             replacement.chmod(0o600)
             os.replace(replacement, self.path)
