@@ -54,9 +54,9 @@ try{
  }
  assert.equal(await readFile(effect,'utf8'),'x');
  const activeList=sdk.callTool({name:'service_lasso_list_operations',arguments:{}},undefined,{timeout:30000})
-  .then(()=> 'allowed',e=>busy(e)?'busy':'closed');
+  .then(()=> 'allowed',e=>busy(e)?'busy':'error');
  const activeObservation=await Promise.race([activeList,delay(250).then(()=> 'pending')]);
- assert.notEqual(activeObservation,'allowed','live setup must not grant status');
+ assert.ok(['busy','pending'].includes(activeObservation),'live setup must not grant status');
  assert.ok(owner.child.kill('SIGKILL'));const killed=await bounded(owner.closed,10000,null);
  assert.ok(killed && (killed[1]==='SIGKILL'||(process.platform==='win32'&&killed[0]!==0)),'owner exit');
  owner.lines.close();await pending;await sdk.close();await activeList;
