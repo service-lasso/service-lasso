@@ -77,8 +77,20 @@ fn generated_preconditions_preserve_unrelated_state() {
         assert!(Workspace::open_existing(&root).is_err());
         assert!(candidate(&mut ws, 1, prepared, prepared, fenced));
         let after = ws.snapshot().unwrap();
+        assert_eq!(after.generation, 2);
+        assert_eq!(after.minimum_reader_version(), if fenced { 2 } else { 1 });
+        assert_eq!(after.documents.len(), 2);
         assert_eq!(after.documents.get("note"), Some(&json!({"value":"keep"})));
+        assert_eq!(
+            after.documents.get(KEY),
+            Some(
+                &json!({"schema":"generated-only-v1", "pair":"pair-a", "root":"root-a", "sibling":"sibling-a"})
+            )
+        );
         assert!(!candidate(&mut ws, 2, prepared, prepared, fenced));
+        assert_eq!(ws.snapshot().unwrap(), after);
+        let conflict = Some(("pair-new", "root-a", "sibling-new"));
+        assert!(!candidate(&mut ws, 2, conflict, conflict, fenced));
         assert_eq!(ws.snapshot().unwrap(), after);
         drop(ws);
         let reopened = Workspace::open_existing(&root).unwrap();
