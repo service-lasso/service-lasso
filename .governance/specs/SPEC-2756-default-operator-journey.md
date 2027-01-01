@@ -413,3 +413,21 @@ observations may locate a failure without disclosing paths or raw security data.
 The exact fixture, source and host workflow require distinct review before a
 separate generated-only native observation. An unavailable or failed result
 does not establish host support, product admission or the default journey.
+
+The separate cd5222ce ARM64 job 164559356648 created the private parent and
+passed the absent case, then the ordinary empty child failed `Owner`. This does
+not distinguish the child's owner from its DACL. Preserve that result; private
+parent creation alone did not make this fixture acceptable on that runner.
+
+## D18 · Explicit generated Windows child fixture
+
+A separately reviewed test-only fixture may create fresh child directories with
+an explicit descriptor derived from its already verified and held generated
+private parent, rather than relying on inherited ownership or DACL behavior.
+The existing native owner/no-follow/identity checks remain unchanged and must
+validate each child on the actual host. Refuse any unavailable descriptor,
+creation, identity or owner check; never adopt an existing path or change
+permissions on an existing object. Preserve D17 failures and report fixed case
+stages only. Exact Windows API use, generated parent custody, cleanup and host
+workflow require distinct pre-execution review. This is a test fixture, not
+production admission, host qualification or permission to alter user data.
