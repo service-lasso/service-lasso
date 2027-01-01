@@ -74,7 +74,7 @@ jobs:
           for file in sorted(root.iterdir(), key=lambda item:item.name):
               if not file.is_file() or file.is_symlink(): raise ValueError('unexpected diagnostic tree')
               h.update(file.name.encode('ascii')+b'\0'+hashlib.sha256(file.read_bytes()).digest())
-          if h.hexdigest() != '3591ff469b024bff072143161a809af619ec2a9a0ba7a6bf506c87c39aa8a751':
+          if h.hexdigest() != 'bb58a0557b2f5d504326b569a25b926b3e192df35c06ac990d271ad073d75337':
               raise ValueError('diagnostic tree mismatch')
           PYCODE
       - name: Obtain exact hosted candidate ZIP

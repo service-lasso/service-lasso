@@ -4,6 +4,7 @@ import errno
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -18,19 +19,19 @@ import network
 import setup
 
 TREE = 'a7c46e5ab81edde3d30034133317b30e0985fb914086b64a3749c1bf0931bf9f'
-STAGES = {'initialization','spawn','owner-ready','service-start','worker-tree','lifecycle',
+STAGES = {'controller-libc','initialization','spawn','owner-ready','service-start','worker-tree','lifecycle',
           'context','custody-owner','custody-gateway','custody-worker','custody-custodian',
           'custody-service','primary','cleanup','reap'}
 CATEGORIES = {'none','EPERM','EACCES','ENOENT','EEXIST','EINVAL','ENOSPC','timeout',
               'owner-context','owner-tree','service-identity','custody-incomplete',
               'identity-exited','image-changed','context-changed','tree-changed',
-              'tree-context','exit-unverified','launcher-refused','other'}
+              'tree-context','tree-observation-incomplete','exit-unverified','launcher-refused','glibc-version-missing','other'}
 LABELS = {'owner_context':'owner-context','owner_tree':'owner-tree',
           'service_identity':'service-identity','owner_custody_incomplete':'custody-incomplete',
           'owner_identity_exited':'identity-exited','owner_image_changed':'image-changed',
           'owner_context_changed':'context-changed','owner_tree_changed':'tree-changed',
           'owner_tree_context':'tree-context','observed_owner_exit_unverified':'exit-unverified',
-          'initialization_refused':'launcher-refused'}
+          'initialization_refused':'launcher-refused', 'glibc_version_missing':'glibc-version-missing'}
 ERRNOS = {errno.EPERM:'EPERM', errno.EACCES:'EACCES', errno.ENOENT:'ENOENT',
           errno.EEXIST:'EEXIST', errno.EINVAL:'EINVAL', errno.ENOSPC:'ENOSPC'}
 MAX = 8192
@@ -46,19 +47,48 @@ def category(error):
     return 'other'
 
 
+def cleanup_category(error, complete_tree):
+    if (not complete_tree and isinstance(error,ValueError) and
+            str(error)=='owner_tree_changed'):
+        return 'tree-observation-incomplete'
+    return category(error)
+
+
 def validate_events(raw):
     if len(raw) > MAX: raise ValueError('events unavailable')
     result=[]
     for line in raw.splitlines():
         row=json.loads(line)
-        if (not isinstance(row, dict) or set(row) != {'stage','outcome','category'} or
+        expected = {'stage','outcome','category','version'} if isinstance(row,dict) and row.get('stage')=='controller-libc' else {'stage','outcome','category'}
+        if (not isinstance(row, dict) or set(row) != expected or
                 row['stage'] not in STAGES or row['outcome'] not in ('passed','failed') or
                 row['category'] not in CATEGORIES or
                 (row['outcome']=='passed') != (row['category']=='none')):
             raise ValueError('event unavailable')
+        if row['stage']=='controller-libc' and (row['outcome']!='passed' or
+                not isinstance(row['version'],str) or
+                not re.fullmatch(r'(?:[0-9]{1,2}\.[0-9]{1,3}|unavailable)',row['version'])):
+            raise ValueError('libc version unavailable')
         result.append(row)
     if len(result)>64: raise ValueError('events unavailable')
     return result
+
+
+def controller_libc():
+    try:
+        value=os.confstr('CS_GNU_LIBC_VERSION')
+    except (OSError, ValueError):
+        return 'unavailable'
+    match=re.fullmatch(r'glibc ([0-9]{1,2}\.[0-9]{1,3})',value or '')
+    return match.group(1) if match else 'unavailable'
+
+
+def initialization_label(stderr):
+    if re.search(rb"version [`']GLIBC_2\.39['`] not found",stderr):
+        return 'glibc_version_missing'
+    if b'Fresh cache initialization failed.' in stderr:
+        return 'initialization_refused'
+    return 'initialization'
 
 
 def summarize(events, containment_status, target):
@@ -107,9 +137,12 @@ def observe(source, fixture, zip_bytes, build_record, target):
         images=dict(host['core']['images'],fixture=hashlib.file_digest(binary,'sha256').hexdigest())
     reader,writer=os.pipe2(os.O_CLOEXEC|os.O_NONBLOCK)
 
-    def emit(stage,outcome,error=None):
+    def emit(stage,outcome,error=None,version=None,classified=None):
         if stage not in STAGES: return
-        item={'stage':stage,'outcome':outcome,'category':'none' if outcome=='passed' else category(error)}
+        selected='none' if outcome=='passed' else classified or category(error)
+        if selected not in CATEGORIES: return
+        item={'stage':stage,'outcome':outcome,'category':selected}
+        if stage=='controller-libc': item['version']=version
         try: os.write(writer,json.dumps(item,separators=(',',':')).encode()+b'\n')
         except OSError: pass
 
@@ -138,6 +171,7 @@ def observe(source, fixture, zip_bytes, build_record, target):
         return result
 
     def callback(_gate):
+        emit('controller-libc','passed',version=controller_libc())
         first=None
         try:
             try:
@@ -149,9 +183,7 @@ def observe(source, fixture, zip_bytes, build_record, target):
                     closed=diagnostic.read(4097)
                 if len(closed)>4096: raise ValueError('initialization')
                 if init.returncode:
-                    if b'Fresh cache initialization failed.' in closed:
-                        raise ValueError('initialization_refused')
-                    raise ValueError('initialization')
+                    raise ValueError(initialization_label(closed))
             except BaseException as error:
                 emit('initialization','failed',error)
                 raise
@@ -173,7 +205,7 @@ def observe(source, fixture, zip_bytes, build_record, target):
                 try:
                     first.close()
                 except BaseException as error:
-                    emit('cleanup','failed',error)
+                    emit('cleanup','failed',classified=cleanup_category(error,first.complete_tree))
                 else:
                     emit('cleanup','passed')
                     try: containment.reap_to_empty(20)
