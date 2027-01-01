@@ -1,0 +1,154 @@
+# Generated create-only comparison; portable controls and Cargo isolation corrected.
+name: Generated ARM held-linker fixture creation comparison
+on:
+  push:
+    branches: [feature/2769-retained-launcher]
+    paths: [.github/workflows/retained-windows-held-fixture-create.yml]
+permissions:
+  contents: read
+jobs:
+  comparison:
+    strategy:
+      fail-fast: false
+      matrix:
+        reader:
+          - 697d6a4f30e8e8ffcf8ae0cae28eba42a54bcf0c
+          - 0b8449f58bdf9dee7f0f33dd418b26f32de15083
+          - 556058342d112866a3d0154f00b8bfd3f6a742e5
+    runs-on: windows-11-arm
+    timeout-minutes: 45
+    steps:
+      - name: Load reviewed study source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: study
+          persist-credentials: false
+      - name: Load pinned current source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 422a0623f5d19770cecbb1a109f4c0eb5d287edb
+          path: current
+          persist-credentials: false
+      - name: Load pinned previous source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ matrix.reader }}
+          path: prior
+          persist-credentials: false
+      - name: Select native toolchain
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          rustup toolchain install 'stable-aarch64-pc-windows-msvc' --profile minimal
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          "RUSTUP_TOOLCHAIN=stable-aarch64-pc-windows-msvc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Verify source, native host and pure controls
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git -C study rev-parse HEAD).Trim() -ne $env:GITHUB_SHA) { throw 'study source unavailable' }
+          if ((git -C current rev-parse HEAD).Trim() -ne '422a0623f5d19770cecbb1a109f4c0eb5d287edb') { throw 'current source unavailable' }
+          if ((git -C prior rev-parse HEAD).Trim() -ne '${{ matrix.reader }}') { throw 'previous source unavailable' }
+          foreach ($tree in @('study','current','prior')) {
+            $status = git -C $tree status --porcelain --untracked-files=all
+            if ($LASTEXITCODE -ne 0 -or $status) { throw 'source unavailable' }
+          }
+          if ((python -c 'import sysconfig; print(sysconfig.get_platform())').Trim() -ne 'win-arm64') { throw 'host unavailable' }
+          $rustInfo = rustc -vV
+          if ($LASTEXITCODE -ne 0 -or -not ($rustInfo | Where-Object { $_ -ceq 'host: aarch64-pc-windows-msvc' })) { throw 'toolchain unavailable' }
+          foreach ($test in @('test_windows_reader_job_contract.py','test_windows_reader_cleanup.py','test_windows_reader_job_control.py','test_windows_reader_image_policy.py','test_windows_reader_image_control.py','test_windows_reader_fixture_build.py','test_windows_reader_fixture_build_control.py','test_windows_reader_fixture_compare.py','test_windows_reader_fixture_run.py','test_windows_reader_fixture_control.py','test_windows_reader_fixture_attest.py','test_windows_reader_fixture_workflow.py','test_windows_reader_build_attribution_parity.py','test_windows_reader_build_attribution.py','test_windows_reader_wait_attribution.py','test_windows_reader_stderr_capture.py','test_windows_reader_stderr_classify.py','test_windows_reader_stderr_attribution.py','test_windows_reader_cargo_flags.py','test_windows_reader_cargo_observation.py','test_windows_reader_msvc_discovery.py','test_windows_reader_msvc_environment.py','test_windows_reader_msvc_construct.py','test_windows_reader_msvc_selection.py','test_windows_reader_msvc_held.py','test_windows_reader_msvc_bound.py','test_windows_reader_msvc_control.py','test_windows_reader_rust_record.py','test_windows_reader_msvc_stage.py','test_windows_reader_msvc_drain.py','test_windows_reader_msvc_job_detail.py','test_windows_reader_msvc_cleanup_detail.py','test_windows_reader_msvc_linker_compare.py','test_windows_reader_lld_flags.py','test_windows_reader_lld_observation.py','test_windows_reader_lld_copy.py','test_windows_reader_lld_bound.py','test_windows_reader_held_build_image.py')) {
+            python -B -m unittest discover -s study/rust/state/study -p $test
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+      - name: Gate on same-runner generated custody controls
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -B study/rust/state/study/windows_reader_job_control.py | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'rl5-job.json')
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python -B study/rust/state/study/windows_reader_image_control.py | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'rl5-image.json')
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Build exact fixtures and compare generated creation
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $cargo = (rustup which cargo).Trim()
+          if ($LASTEXITCODE -ne 0 -or -not [IO.Path]::IsPathRooted($cargo)) { throw 'cargo unavailable' }
+          $cargoDigest = (Get-FileHash -Algorithm SHA256 -LiteralPath $cargo).Hash.ToLowerInvariant()
+          $rustc = (rustup which rustc).Trim()
+          if ($LASTEXITCODE -ne 0 -or -not [IO.Path]::IsPathRooted($rustc)) { throw 'rustc unavailable' }
+          $rustDigest = (Get-FileHash -Algorithm SHA256 -LiteralPath $rustc).Hash.ToLowerInvariant()
+          $currentRoot = Join-Path $env:RUNNER_TEMP 'rl5-current-generated'
+          $priorRoot = Join-Path $env:RUNNER_TEMP 'rl5-prior-generated'
+          $scratch = Join-Path $env:RUNNER_TEMP 'rl5-fixture-generated'
+          foreach ($p in @($currentRoot,$priorRoot,$scratch)) { if (Test-Path -LiteralPath $p) { throw 'scratch unavailable' } }
+          New-Item -ItemType Directory -Path $currentRoot,$priorRoot,$scratch | Out-Null
+          $currentTarget = Join-Path $currentRoot 'target'
+          $currentBuild = Join-Path $currentRoot 'build'
+          $currentHome = Join-Path $currentRoot 'home'
+          $priorTarget = Join-Path $priorRoot 'target'
+          $priorBuild = Join-Path $priorRoot 'build'
+          $priorHome = Join-Path $priorRoot 'home'
+          New-Item -ItemType Directory -Path $currentHome,$priorHome | Out-Null
+          $currentSource = Join-Path $env:GITHUB_WORKSPACE 'current'
+          $priorSource = Join-Path $env:GITHUB_WORKSPACE 'prior'
+          $control = 'study/rust/state/study/windows_reader_lld_bound.py'
+          python -B $control --source $currentSource --target $currentTarget --build-dir $currentBuild --cargo $cargo --cargo-digest $cargoDigest --rust-digest $rustDigest --cargo-home $currentHome --scratch $currentRoot | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'rl5-current-build.json')
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python -B $control --source $priorSource --target $priorTarget --build-dir $priorBuild --cargo $cargo --cargo-digest $cargoDigest --rust-digest $rustDigest --cargo-home $priorHome --scratch $priorRoot | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'rl5-prior-build.json')
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $currentRecord = Get-Content -Raw (Join-Path $env:RUNNER_TEMP 'rl5-current-build.json') | ConvertFrom-Json
+          $priorRecord = Get-Content -Raw (Join-Path $env:RUNNER_TEMP 'rl5-prior-build.json') | ConvertFrom-Json
+          $currentImage = Join-Path $currentTarget 'debug/state-fixture.exe'
+          $priorImage = Join-Path $priorTarget 'debug/state-fixture.exe'
+          $currentDigest = (Get-FileHash -Algorithm SHA256 -LiteralPath $currentImage).Hash.ToLowerInvariant()
+          $priorDigest = (Get-FileHash -Algorithm SHA256 -LiteralPath $priorImage).Hash.ToLowerInvariant()
+          if ($currentRecord.outcome -ne 'built' -or $priorRecord.outcome -ne 'built' -or $currentRecord.cleanup -ne 'observed' -or $priorRecord.cleanup -ne 'observed' -or $currentRecord.requestedLinker -ne 'held-copy' -or $priorRecord.requestedLinker -ne 'held-copy' -or $currentRecord.requestedLinkerDigest -cne $priorRecord.requestedLinkerDigest) { throw 'build unavailable' }
+          foreach ($tool in @('compiler','linker','rustc','vcArchive','umArchive','ucrtArchive','cargo')) {
+            if (-not $currentRecord.toolDigests.$tool -or $currentRecord.toolDigests.$tool -cne $priorRecord.toolDigests.$tool) { throw 'toolchain unavailable' }
+          }
+          $imageControl = 'study/rust/state/study/windows_reader_held_build_image.py'
+          python -B $imageControl --receipt (Join-Path $env:RUNNER_TEMP 'rl5-current-build.json') --image $currentImage | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'rl5-current-image.json')
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python -B $imageControl --receipt (Join-Path $env:RUNNER_TEMP 'rl5-prior-build.json') --image $priorImage | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'rl5-prior-image.json')
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $currentImageRecord = Get-Content -Raw (Join-Path $env:RUNNER_TEMP 'rl5-current-image.json') | ConvertFrom-Json
+          $priorImageRecord = Get-Content -Raw (Join-Path $env:RUNNER_TEMP 'rl5-prior-image.json') | ConvertFrom-Json
+          if ($currentDigest -cne $currentImageRecord.imageSha256 -or $priorDigest -cne $priorImageRecord.imageSha256) { throw 'image unavailable' }
+          python -B study/rust/state/study/windows_reader_fixture_control.py --scratch $scratch --current $currentImage --current-digest $currentDigest --prior $priorImage --prior-digest $priorDigest --source '${{ matrix.reader }}' | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'rl5-fixture.json')
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $currentImage).Hash.ToLowerInvariant() -ne $currentDigest -or (Get-FileHash -Algorithm SHA256 -LiteralPath $priorImage).Hash.ToLowerInvariant() -ne $priorDigest) { throw 'image unavailable' }
+          $expectedHeads = @{study=$env:GITHUB_SHA; current='422a0623f5d19770cecbb1a109f4c0eb5d287edb'; prior='${{ matrix.reader }}'}
+          foreach ($tree in @('study','current','prior')) {
+            $head = git -C $tree rev-parse HEAD
+            if ($LASTEXITCODE -ne 0 -or $head.Trim() -ne $expectedHeads[$tree]) { throw 'source unavailable' }
+            $status = git -C $tree status --porcelain --untracked-files=all
+            if ($LASTEXITCODE -ne 0 -or $status) { throw 'source unavailable' }
+          }
+          python -B study/rust/state/study/windows_reader_fixture_attest.py --receipt (Join-Path $env:RUNNER_TEMP 'rl5-fixture.json') --source '${{ matrix.reader }}' --current-digest $currentDigest --prior-digest $priorDigest --host 'win-arm64' | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'rl5-attestation.json')
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Record closed unavailable outcome
+        if: failure()
+        shell: pwsh
+        run: |
+          $path = Join-Path $env:RUNNER_TEMP 'rl5-failure.json'
+          if (Test-Path -LiteralPath $path) { throw 'receipt unavailable' }
+          '{"schema":"service-lasso.reader-fixture-failure.v1","qualified":false,"outcome":"unavailable","phase":"unavailable","cleanup":"unverified"}' | Set-Content -LiteralPath $path -NoNewline -Encoding utf8
+      - name: Preserve closed receipts only
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: rl5-held-create-win-arm64-${{ matrix.reader }}
+          path: |
+            ${{ runner.temp }}/rl5-job.json
+            ${{ runner.temp }}/rl5-image.json
+            ${{ runner.temp }}/rl5-current-build.json
+            ${{ runner.temp }}/rl5-prior-build.json
+            ${{ runner.temp }}/rl5-current-image.json
+            ${{ runner.temp }}/rl5-prior-image.json
+            ${{ runner.temp }}/rl5-fixture.json
+            ${{ runner.temp }}/rl5-attestation.json
+            ${{ runner.temp }}/rl5-failure.json
+          if-no-files-found: warn
+          retention-days: 7
