@@ -1376,11 +1376,18 @@ fn actor(
             (matches!(action, "read" | "cancel") && operations.owns_selected(&id))
                 || (action == "execute" && operations.selected_replay(&q, &call.actor, &call.body))
         });
+        let setup_recovery_control = !call.stdio
+            && !doctors.active()
+            && !restart_doctors.active()
+            && !rt.commands_pending()
+            && operations.setup_active()
+            && operations.setup_recovery_control(&q, &call.body);
         if (doctors.active()
             || restart_doctors.active()
             || rt.commands_pending()
             || operations.setup_active())
             && !selected_control
+            && !setup_recovery_control
             && !(rt.commands_pending()
                 && !doctors.active()
                 && !restart_doctors.active()

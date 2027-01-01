@@ -55,6 +55,47 @@ fn public_operation(r: &Record) -> V {
         "cancellationSupported":queued,"outcome":(!queued).then_some(status),"ownership":"own"})
 }
 impl Operations {
+    /// Only an existing MCP setup owner may inspect or replay an unknown setup.
+    /// Replay still goes through the ordinary confirmation and fingerprint checks.
+    pub fn setup_recovery_control(&self, q: &Query, original: &V) -> bool {
+        if q.role != Role::Configuration
+            || q.method != "POST"
+            || q.target != "/api/mcp"
+            || self.setup_run.is_some()
+            || original["jsonrpc"] != "2.0"
+            || original["method"] != "tools/call"
+            || !(original["id"].is_i64()
+                || original["id"].as_str().is_some_and(|id| id.len() <= 128))
+            || !original["params"].is_object()
+        {
+            return false;
+        }
+        let unknown = |r: &Record| {
+            r.queue.is_none()
+                && r.binding == q.binding
+                && r.operation["actionId"] == "setup_step_run"
+                && r.operation["status"] == "unknown_after_crash"
+        };
+        if !self.records.values().any(unknown) {
+            return false;
+        }
+        match original["params"]["name"].as_str() {
+            Some("service_lasso_list_operations" | "service_lasso_operation_status") => true,
+            Some("service_lasso_run_setup_step") => {
+                let args = &original["params"]["arguments"];
+                let Some(key) = args["idempotencyKey"].as_str().filter(|s| key_allowed(s)) else {
+                    return false;
+                };
+                if !args.is_object() || args["execute"] != true {
+                    return false;
+                }
+                let receipt = digest(&json!(["operator", q.binding, digest(&json!(key))]));
+                self.records.get(&receipt).is_some_and(unknown)
+            }
+            _ => false,
+        }
+    }
+
     fn inspect_guarded(&self, q: &Query, tool: &str, args: &V) -> V {
         let now = stamp(0);
         let mut rows: Vec<_> = self
@@ -446,5 +487,78 @@ impl Operations {
         }
         data["preflight"] = json!({"planId":format!("mcp-plan-{plan_id}"),"targets":targets,"effects":[action],"executable":true,"skippedReason":null,"requiredProfile":profile});
         Ok(success(data))
+    }
+}
+
+#[cfg(test)]
+mod setup_recovery_tests {
+    use super::*;
+
+    fn query(role: Role, binding: &str) -> Query {
+        Query {
+            epoch: 1,
+            revision: 1,
+            request_id: "test".into(),
+            role,
+            method: "POST".into(),
+            target: "/api/mcp".into(),
+            body: json!({}),
+            services: vec![],
+            audit: vec![],
+            digest: "revision".into(),
+            binding: binding.into(),
+        }
+    }
+    fn rpc(name: &str, args: V) -> V {
+        json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":args}})
+    }
+    #[test]
+    fn recovery_fence_accepts_only_original_unknown_setup_and_narrow_rpc() {
+        let mut ops = Operations::decode(None).unwrap();
+        let q = query(Role::Configuration, "original");
+        let key = "setup-replay-key";
+        let receipt = digest(&json!(["operator", q.binding, digest(&json!(key))]));
+        ops.records.insert(receipt, Record { queue: None, flags: vec![], binding: q.binding.clone(),
+            fingerprint: "fixture".into(), confirmed_targets: vec!["setup".into()],
+            operation: json!({"actionId":"setup_step_run","serviceId":"setup","status":"unknown_after_crash"}) });
+        let list = rpc("service_lasso_list_operations", json!({}));
+        let status = rpc("service_lasso_operation_status", json!({"operationId":"x"}));
+        let replay = rpc(
+            "service_lasso_run_setup_step",
+            json!({"execute":true,"serviceId":"setup","stepId":"slow","confirmationId":"x","confirmationPhrase":"x","idempotencyKey":key}),
+        );
+        assert!(ops.setup_recovery_control(&q, &list));
+        assert!(ops.setup_recovery_control(&q, &status));
+        assert!(ops.setup_recovery_control(&q, &replay));
+        for body in [
+            rpc("service_lasso_cancel_operation", json!({})),
+            rpc(
+                "service_lasso_run_setup_step",
+                json!({"execute":true,"idempotencyKey":"different-key"}),
+            ),
+            rpc("service_lasso_run_setup_step", json!({"execute":false})),
+            json!({"jsonrpc":"1.0","id":1,"method":"tools/call","params":{"name":"service_lasso_list_operations"}}),
+            json!({"jsonrpc":"2.0","method":"tools/call","params":{"name":"service_lasso_list_operations"}}),
+            json!({"jsonrpc":"2.0","id":null,"method":"tools/call","params":{"name":"service_lasso_list_operations"}}),
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"name":"service_lasso_list_operations"}}),
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":[]}),
+        ] {
+            assert!(!ops.setup_recovery_control(&q, &body));
+        }
+        assert!(!ops.setup_recovery_control(&query(Role::Lifecycle, "original"), &list));
+        assert!(!ops.setup_recovery_control(&query(Role::Configuration, "different"), &list));
+        let mut other_route = q.clone();
+        other_route.target = "/api/other".into();
+        assert!(!ops.setup_recovery_control(&other_route, &list));
+        ops.setup_run = Some("live".into());
+        assert!(!ops.setup_recovery_control(&q, &list));
+        ops.setup_run = None;
+        let record = ops.records.values_mut().next().unwrap();
+        record.operation["status"] = json!("succeeded");
+        assert!(!ops.setup_recovery_control(&q, &list));
+        let record = ops.records.values_mut().next().unwrap();
+        record.operation["status"] = json!("unknown_after_crash");
+        record.operation["actionId"] = json!("declared_action_run");
+        assert!(!ops.setup_recovery_control(&q, &list));
     }
 }
