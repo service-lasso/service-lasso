@@ -185,7 +185,9 @@ class HeldChain:
                 before = path.lstat()
                 if not stat.S_ISDIR(before.st_mode) or getattr(before, "st_file_attributes", 0) & 0x400:
                     raise ValueError("fixture chain type")
-                handle = kernel.CreateFileW(str(path), 0x00020080, 3, None, 3, 0x02200000, None)
+                # FILE_LIST_DIRECTORY makes the held directory participate in
+                # share checks; attribute-only opens do not deny rename.
+                handle = kernel.CreateFileW(str(path), 0x00020081, 3, None, 3, 0x02200000, None)
                 if not handle or handle == INVALID: raise ValueError("fixture chain unavailable")
                 self.held.append((path, handle, self._identity(handle)))
                 self._match(path, self.held[-1][2], before)

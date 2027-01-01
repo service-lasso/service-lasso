@@ -5,6 +5,7 @@ on:
     paths:
       - .github/workflows/retained-windows-custody-errors.yml
       - rust/state/study/windows_diagnostic.py
+      - rust/state/study/windows_snapshot.py
       - rust/state/study/test_windows_diagnostic.py
       - rust/state/study/test_windows_snapshot.py
 permissions:
