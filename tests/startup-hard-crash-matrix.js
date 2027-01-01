@@ -4,7 +4,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:net";
-import { observeHardCrashChildExit, settleHardCrashDirectChild, stopHardCrashDirectChild as stopExactChild } from "./hard-crash-child-exit.js";
+import { observeHardCrashChildExitWithDiagnostic, settleHardCrashDirectChild, stopHardCrashDirectChild as stopExactChild } from "./hard-crash-child-exit.js";
 import { lifecycleFailureDiagnostic } from "./lifecycle-failure-diagnostics.js";
 import { readFile, readdir, rm } from "node:fs/promises";
 import { startApiServer } from "../dist/server/index.js";
@@ -120,8 +120,8 @@ function processIsAlive(pid) {
   }
 }
 
-async function waitForHardExit(child, timeoutMs = 120_000) {
-  const outcome = await observeHardCrashChildExit(child, timeoutMs);
+async function waitForHardExit(child, timeoutMs = 120_000, fixture) {
+  const outcome = await observeHardCrashChildExitWithDiagnostic(child, fixture, timeoutMs);
   if (outcome.kind === "timeout") {
     throw new Error(`Hard-crash fixture did not exit within ${timeoutMs}ms.`);
   }
@@ -193,6 +193,7 @@ async function withMatrixEnvironment(phase, action) {
   fixture.startupPath = undefined;
   fixture.startupPathHook = { serviceId: "matrix-service", observe: record => { fixture.startupPath = record; } };
   fixture.recovery = "unknown";
+  fixture.crashExitObservation = "unavailable";
   fixture.actionStage = "fixture_initialization";
   const evidence = createFixtureEvidenceBoundary(fixture.tempRoot, { disposableFixture: fixture.disposableFixture });
   let enrollmentHookArmed = false;
@@ -235,7 +236,8 @@ async function withMatrixEnvironment(phase, action) {
     },
     reset: () => resetLifecycleState(),
     evidence,
-    report: (summary) => console.error(JSON.stringify({ ...summary, startupPathObservation: fixture.startupPath })),
+    report: (summary) => console.error(JSON.stringify({ ...summary, startupPathObservation: fixture.startupPath,
+      crashExitObservation: fixture.crashExitObservation })),
   });
 }
 
@@ -293,7 +295,7 @@ export function registerStartupCrashPhase(phase) {
         const stdout = collectBoundedOutput(crash.stdout);
         const stderr = collectBoundedOutput(crash.stderr);
 
-        const exit = await waitForHardExit(crash);
+        const exit = await waitForHardExit(crash, 120_000, fixture);
         assert.equal(exit.code, 86, JSON.stringify({ expectedExit: 86, actualExit: exit.code, failureDiagnostic }));
         assert.equal(exit.signal, null);
         assert.ok(stdout.bytes <= 64 * 1024);
@@ -500,7 +502,7 @@ export function registerRecoveredStartupCrashPhase(interruptedPhase) {
       collectBoundedOutput(crash.stderr);
       try {
         fixture.actionStage = "crash_exit";
-        const exit = await waitForHardExit(crash);
+        const exit = await waitForHardExit(crash, 120_000, fixture);
         assert.equal(exit.code, 86);
         assert.equal(exit.signal, null);
         fixture.actionStage = "interrupted_read";

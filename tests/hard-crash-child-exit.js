@@ -1,5 +1,17 @@
 import { once } from "node:events";
 
+// Closed diagnostic only; the caller retains the original outcome and errors.
+export function classifyHardCrashExit(outcome) {
+  if (!outcome || typeof outcome !== "object") return "unavailable";
+  if (outcome.kind === "timeout") return "timeout";
+  if (outcome.kind !== "exit") return "unavailable";
+  if (outcome.code === null && typeof outcome.signal === "string" && outcome.signal) return "signal";
+  if (Number.isInteger(outcome.code) && outcome.signal === null) {
+    return outcome.code === 86 ? "expected-exit" : "other-exit";
+  }
+  return "unavailable";
+}
+
 export async function observeHardCrashChildExit(child, timeoutMs = 120_000) {
   if (child.exitCode !== null || child.signalCode !== null) {
     return { kind: "exit", code: child.exitCode, signal: child.signalCode };
@@ -16,6 +28,17 @@ export async function observeHardCrashChildExit(child, timeoutMs = 120_000) {
   } finally {
     clearTimeout(timer);
     controller.abort();
+  }
+}
+
+export async function observeHardCrashChildExitWithDiagnostic(child, fixture, timeoutMs = 120_000, observe = observeHardCrashChildExit) {
+  try {
+    const outcome = await observe(child, timeoutMs);
+    fixture.crashExitObservation = classifyHardCrashExit(outcome);
+    return outcome;
+  } catch (error) {
+    fixture.crashExitObservation = "observer-failed";
+    throw error;
   }
 }
 
