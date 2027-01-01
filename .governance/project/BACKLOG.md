@@ -2363,3 +2363,5 @@ and #2517 prepared checkout remain separate, unsupported boundaries.
 - #2782 · Development · SPEC-2782 S1–S3 · Correct catalog test certificate KeyUsage encoding.
 
 - #2787 — SPEC-2787 B1–B2 covers current and prior Cargo output separation and catalog probe placement in the installed rehearsal.
+
+- #2756 — SPEC-2756 D1–D30: reconcile actual default operator/native workspace journey, with reviewed admission, custody and installed host proof; D17–D18 and D20 preserve generated Windows marker fixture failures, D19/D26–D30 govern selected-cache publication, recovery and base selection, and D21–D25 permit only unwired catalog prerequisites.

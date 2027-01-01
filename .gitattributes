@@ -33,3 +33,5 @@ scripts/verify-operator-e2e-fixture.mjs text eol=lf
 
 # npm bin linking normalizes the workspace CLI shebang; keep checkout bytes stable.
 packages/core/cli.js text eol=lf
+
+rust/state/tests/native_marker_observation_2756.rs text eol=lf

@@ -2114,3 +2114,5 @@ Development #2464 follow-up: SPEC-2464 C4 requires verified fixture-owned crash 
 
 SPEC-2782 keeps test certificate fixtures interoperable with independent consumers.
 Development #2787 binds the native rehearsal to separate build outputs per source and a dedicated catalog target under SPEC-2787 B1–B2.
+
+Development #2756: SPEC-2756 D1–D30 requires the real default CLI/TUI and native Core journey in both orders, preserving existing data and custody; admission, canonical layout and host evidence remain user-facing wiring gates; D6, D13, D21–D25 and D28–D30 permit only reviewed unwired prerequisites, D17–D18 and D20 confine Windows fixture follow-up to generated observation, and D19/D26–D30 evaluate a workspace-independent selected cache without weakening #2772.

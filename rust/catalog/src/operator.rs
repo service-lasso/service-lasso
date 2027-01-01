@@ -28,36 +28,42 @@ pub(super) fn verify_archive(active: &Path, receipt: &Receipt) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn select_operator(manifest: &Value, id: &str) -> Result<Selection> {
+    let (repo, command) = match id {
+        "@cli" => ("service-lasso/service-lasso-cli", "service-lassoctl"),
+        "@tui" => ("service-lasso/service-lasso-tui", "service-lasso-tui"),
+        _ => return Err(invalid("unknown client")),
+    };
+    let s = resolve(manifest, &Host::current())?;
+    let suffix = std::env::consts::EXE_SUFFIX;
+    let name = format!("{command}{suffix}");
+    if manifest["role"] != "provider"
+        || manifest.get("enabled").is_some_and(|e| e != true)
+        || manifest["artifact"]["source"].get("channel").is_some()
+        || s.service_id != id
+        || s.repo != repo
+        || s.sha256.is_none()
+        || s.version != s.tag
+        || matches!(s.tag.to_ascii_lowercase().as_str(), "latest" | "stable")
+        || !s.args.is_empty()
+        || safe_path(&s.command)? != Path::new(&name)
+        || s.asset_url.as_deref()
+            != Some(&format!(
+                "https://github.com/{repo}/releases/download/{}/{}",
+                s.tag, s.asset_name
+            ))
+    {
+        return Err(invalid("invalid client release binding"));
+    }
+    Ok(s)
+}
+
 impl Installer {
     /// Invoke only on a caller-selected trusted catalog and explicit operator request.
     /// Informational requests must pass offline=true. Use a dedicated private cache.
     pub fn operator_command(&self, manifest: &Value, id: &str, offline: bool) -> Result<PathBuf> {
-        let (repo, command) = match id {
-            "@cli" => ("service-lasso/service-lasso-cli", "service-lassoctl"),
-            "@tui" => ("service-lasso/service-lasso-tui", "service-lasso-tui"),
-            _ => return Err(invalid("unknown client")),
-        };
-        let s = resolve(manifest, &Host::current())?;
+        let s = select_operator(manifest, id)?;
         let suffix = std::env::consts::EXE_SUFFIX;
-        let name = format!("{command}{suffix}");
-        if manifest["role"] != "provider"
-            || manifest.get("enabled").is_some_and(|e| e != true)
-            || manifest["artifact"]["source"].get("channel").is_some()
-            || s.service_id != id
-            || s.repo != repo
-            || s.sha256.is_none()
-            || s.version != s.tag
-            || matches!(s.tag.to_ascii_lowercase().as_str(), "latest" | "stable")
-            || !s.args.is_empty()
-            || safe_path(&s.command)? != Path::new(&name)
-            || s.asset_url.as_deref()
-                != Some(&format!(
-                    "https://github.com/{repo}/releases/download/{}/{}",
-                    s.tag, s.asset_name
-                ))
-        {
-            return Err(invalid("invalid client release binding"));
-        }
         let receipt = self.acquire_inner(&s, true, offline, Acquisition::Operator)?;
         let command = if id == "@tui" {
             let companion = format!("service-lasso-tui-rs{suffix}");
