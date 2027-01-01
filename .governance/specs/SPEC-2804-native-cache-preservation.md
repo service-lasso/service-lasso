@@ -218,3 +218,16 @@ duplicate or out-of-order stage records, and never turn incomplete execution
 into success. The original session-only, generated-root and no-product-claim
 limits remain. Review the exact instrumentation, parser, parity controls and
 workflow before any further native execution.
+
+## P14 · Independent-child stage attribution
+
+The P13 ARM64 run 53118793376 reported the independent-child stage after the
+preceding generated setup. It does not identify a failed handle transfer or
+any other cause. A separately reviewed diagnostic may split this generated
+step into capability duplication, spawn, child capability receipt, directory
+identity/reopen, child mutex creation, acquisition and release, and parent
+signal/exit observations. Child output must be forwarded only as fixed closed
+labels, with missing or malformed sequences unavailable; preserve all prior
+checks, generated custody and failure evidence. A stage reached is not proof
+that its operation succeeded. Exact implementation, parity limits and workflow
+require distinct review before native execution.
