@@ -111,3 +111,14 @@ turn a partial observation into success. A missing, unknown or malformed phase
 is unavailable. Exact test-only instrumentation, workflow and negative parser
 controls require distinct review before execution. Product implementation and
 host portability remain gated on the actual native outcomes and P4/P5 proof.
+
+## P8 · Windows diagnostic prerequisite attribution
+
+The P7 ARM job 164478418382 failed in prerequisite validation before its
+generated control; no cause or control result was recorded. A separate,
+reviewed ARM-only checkout/toolchain probe may report closed exact-commit,
+clean-worktree, native rustc-host and pinned Git-blob/worktree line-ending
+categories. It must not run the claim test, expose raw output, infer a Windows
+claim result or modify runner policy. Preserve P7 and all earlier failures.
+Any correction to exact-byte checks must retain source binding, distinguish
+Git blob from worktree bytes, and receive review before a new control run.
