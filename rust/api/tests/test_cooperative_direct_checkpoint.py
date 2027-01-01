@@ -88,6 +88,7 @@ class DirectCheckpoint(unittest.TestCase):
             # retired, exercise replacement against the still-held identity.
             with self.assertRaises(PermissionError): os.replace(replacement, self.path)
             self.retire_owner()
+            replacement.write_bytes(b"")
             os.replace(replacement, self.path)
             with self.assertRaises(RuntimeError): held.verify(b"")
         else:
