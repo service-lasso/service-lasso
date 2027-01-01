@@ -1450,3 +1450,5 @@ Recorded from merged `develop` history (tip `dd97fe7`, 2026-11-29); no unchecked
 - #2673 / SPEC-2673 T1–T3: repair observed ordinary Darwin fast-task completion; native Intel/ARM gates remain pending.
 
 - #2782: verify interoperable catalog certificate fixtures (SPEC-2782).
+
+- [ ] #2793: deliver and verify generated migration metadata comparison and receipt gate (SPEC-2793).

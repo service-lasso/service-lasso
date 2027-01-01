@@ -55,7 +55,7 @@ root and prints its path. Successful roots are removed by their owner.
 
 This bounded format does not qualify arbitrary service databases, credential
 stores, operator ledgers, all native lifecycle state translation,
-or native API metadata mutation parity. Those gaps remain in #2202/#2209 acceptance.
+or live handover. Those gaps remain in #2202/#2209 acceptance.
 It does not authorize live cutover, publication, deployment or release promotion.
 
 ### Metadata API trial (#2297)
@@ -68,7 +68,7 @@ field names and a scoped replay digest. The harness reopens the gateway,
 replays the original request and reads the newest edit with the previous
 TypeScript reader from an isolated exported copy. The separate general
 rollback check must still reject unmapped native lifecycle writes.
-This only proves the declared metadata format. Numeric coordinates
+An independent generated reference HTTP owner also compares initial state, invalid fields with unchanged state, valid patch and persisted readback against the native API; the receipt requires that comparison. This only proves the declared metadata format. Numeric coordinates
 outside the bounded integer migration schema cannot be exported. The
 runtime API accepts finite coordinates. Ledger capacity is 128 keyed
 mutations before explicit reconciliation. No live state is read.
