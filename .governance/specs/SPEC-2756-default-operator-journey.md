@@ -506,3 +506,15 @@ distinct and invalid or oversized selections refuse. The helper performs no
 filesystem, network, lock, cache or launch action, and has no default caller
 until D19 layout/custody and #2772-compatible execution are proven. Exact
 encoding, collision behavior and focused controls require distinct review.
+
+## D23 · Unwired held operator-cache prerequisite
+
+A separately reviewed Linux catalog slice may introduce the exact held-cache
+implementation and generated controls from #2772 draft 226da3ae, using D21's
+already reviewed archive verifier. It has no launcher/default-layout caller and
+must retain existing closed scanning, archive/manifest verification, held lock
+and failure semantics. It does not adopt a user path, prove selected-slot
+publication, release a lock early, or authorize execution. Verify exact source
+equivalence, focused cache controls and existing Installer regressions. Any
+early lock release and sealed-image handoff is a separate design and proof;
+this prerequisite does not transfer #2772 ownership or qualify any host.
