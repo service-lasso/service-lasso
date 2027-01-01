@@ -188,3 +188,36 @@ touched. Exact test source, fixture custody and controls require independent
 review before execution. The separate historical-reader phase study is not
 replaced. The production owner operation and physical security implementation
 remain subject to a separately reviewed exact design.
+
+
+## D11 · Owner startup and live-operation contract
+
+The normal client, launcher and direct gateway must participate in the same
+reviewed first-use protocol without changing the selected workspace or
+services roots. The services manifests define pinned client releases; they do
+not alone authorize a client image. A separately installed client connecting
+directly is not proof of ordinary launcher acquisition or offline reuse. Keep
+owner/workspace identity distinct from the verified role-specific client and
+cache image identities.
+
+For a live native root, the existing owner retains the lease and any new cache
+binding requires a narrowly typed, authenticated, owner-mediated operation
+with reviewed role checks and held capability transport. A caller-supplied
+path, nonce, receipt or physical identity is not authority. For stopped and
+new roots, define actual owner startup, shared claim, first-client sequencing
+and direct-gateway participation before any client cache mutation. If these
+preconditions cannot be established, refuse without modifying existing data.
+Do not expand existing observer, admin or MCP permissions implicitly.
+
+Historical dispatchers that do not participate in the new protocol cannot be
+made cooperative by the native reader fence alone. Preserve the observed
+legacy lock and older-reader results; do not claim mixed-version safety,
+automatically roll back, or delete/reinterpret a foreign cache or lock. Define
+explicit supported refusal and recovery behavior. A valid historical in-root
+cache remains separately governed and unchanged.
+
+Exact caller authentication, operation schema, capability handoff, owner
+startup and crash recovery, cross-session/platform support, nonparticipant
+boundary, and existing-cache coexistence require distinct review and real-host
+proof before product wiring. Direct client invocation and synthetic document
+retention do not qualify the requested default journey.
