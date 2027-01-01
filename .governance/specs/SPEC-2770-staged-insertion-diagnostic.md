@@ -40,3 +40,27 @@ qualification. Preserve prior failures; no retry until success or inference of a
 historical cause. No separate workspace substitutes for same-root qualification.
 
 References: Microsoft FILE_RENAME_INFO and FILE_RENAME_INFORMATION API documentation.
+
+## SI-4 · Strict-parent native insertion observation
+
+The native held-relative ordinary controls in run 52962659923 completed on
+Windows x64 and ARM64: existing destination returned collision, absent-target
+insertion succeeded and subsequent collision refused, with verified cleanup.
+Win32 calls returned invalid-parameter. Preserve both receipts separately.
+
+A separately reviewed implementation may use the successful native call form in
+new generated-only hosted ephemeral roots to observe the WP-3 protected strict
+Owner Rights parent (`D:P(A;;GRGX;;;OW)`), with a separately generated WP-4
+ADD_FILE parent as a control. Recheck an ordinary no-replace collision in each
+host trial before either strict case. Create parents and inert staged files with
+their final descriptors at creation, retain original held no-follow handles and
+verify protected DACLs and exact held/named identity, bounded bytes, single link
+and expected namespace before and after each operation. No descriptor changes,
+replacement, user data, executable image, process, mapping or host policy change.
+If insertion succeeds, test a separately held colliding staged object against the
+inserted object; if denied, record collision unavailable. Use fixed path-free
+outcomes and verify cleanup only of identified originals by held authority;
+retain uncertain fixtures. Re-review exact implementation and workflow before
+native execution. Results are bounded rename observations only and confer no
+product or loader authority; do not infer a historical cause or repeat failures
+until success.
