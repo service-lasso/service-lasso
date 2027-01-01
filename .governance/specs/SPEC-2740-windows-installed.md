@@ -466,3 +466,23 @@ architectures; failed, cancelled, skipped or missing results cannot pass. Keep
 all earlier runs and evidence separate. Exercise topology, shared-step identity,
 result refusal and artifact-allowlist controls before triggering the new run;
 no installed or release qualification follows from one architecture alone.
+
+The ARM64 installed run 53114160398 exited its Core builder root zero but
+left one observed vctip-class member in the owned Job; abort and held-member
+exit were verified, and no installed qualification follows. The independent
+linker comparison 53109445129 recorded a short naturally empty alternative but
+missed the exact bundled-linker witness. Do not use that alternative in the
+installed build while identity or C/ABI evidence is missing.
+
+A separately reviewed generated comparison may attach a Windows Job completion
+port before the suspended root resumes to improve chances of observing an
+actual short-lived bundled linker. Notifications are best-effort hints, never
+proof of absence or process identity. The existing same-Job membership, live
+held process, exact held image/directory, post-exit handle and whole-Job gates
+remain mandatory; missing, stale, foreign, ambiguous or incomplete notification
+remains unavailable. The default timeout and all earlier receipts remain
+separate, and no abort becomes a successful exit. Test setup ordering, stale or
+missing notifications, identity mismatch, watcher failure and full cleanup.
+Separately observe native C object/archive production and host build-script
+linking with the pinned actual toolchain and identical paired inputs; these
+remain unqualified until source, tool identity, ABI and process exit are proved.

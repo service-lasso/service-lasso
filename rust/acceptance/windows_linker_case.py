@@ -10,6 +10,18 @@ from windows_linker_timing import TimedJob, elapsed_ms
 from windows_signed_cargo_identity import HeldPath, hold_directory_chain
 
 
+def close_all(items):
+    first = None
+    for item in items:
+        try:
+            item.close()
+        except BaseException as error:
+            if first is None:
+                first = error
+    if first is not None:
+        raise first
+
+
 def live_image(item, diagnostic=None):
     """An exited held member cannot become a linker witness."""
     try:
@@ -34,6 +46,8 @@ def run(profile, host, compiler, root, source_revision, run_id, attempt, expecte
         raise ValueError("linker profile")
     original_job, original_collect = lifetime.OwnedJob, lifetime.collect
     witness = []
+    watcher = [None]
+    handoff = [None]
     source_custody = ExitStack()
     timing = {}
     close_failed = []
@@ -63,7 +77,25 @@ def run(profile, host, compiler, root, source_revision, run_id, attempt, expecte
                                environment=dict(kwargs["env"]),
                                command=["@SOURCE" if value == str(source) else "@OUTPUT" if value == str(output) else value
                                         for value in selected])
-        return TimedJob(original_job(selected, **kwargs), timing, lambda: witness, finish_source)
+        if profile == "lld-link":
+            def before_spawn(raw_job):
+                from windows_linker_events import Handoff, attach
+                handoff[0] = Handoff()
+                watcher[0] = attach(raw_job, lambda pid: hinted(raw_job, pid))
+                return watcher[0]
+            kwargs["before_spawn"] = before_spawn
+        def stop_watcher():
+            candidates = handoff[0].close() if handoff[0] is not None else []
+            try:
+                if watcher[0] is not None:
+                    watcher[0].close()
+                if handoff[0] is not None and handoff[0].overflow:
+                    raise ValueError("job hint overflow")
+                if not witness and len(candidates) == 1:
+                    witness.append(candidates.pop())
+            finally:
+                close_all(candidates)
+        return TimedJob(original_job(selected, **kwargs), timing, lambda: witness, finish_source, before_settle=stop_watcher)
     def collect(current_job, classes):
         stage = "member-observe"
         held = []
@@ -103,6 +135,32 @@ def run(profile, host, compiler, root, source_revision, run_id, attempt, expecte
                     try: item.close()
                     except BaseException: close_failed.append(True)
             raise
+    def hinted(current_job, pid):
+        # A notification PID may already be stale or recycled. Only the newly
+        # held, still-live same-Job process can establish a witness.
+        from windows_owned_members import HeldMember
+        from windows_process_handles import open_process, QUERY, SYNCHRONIZE
+        handle = open_process(QUERY | SYNCHRONIZE, False, pid)
+        if not handle:
+            return
+        item = HeldMember(handle)
+        keep = False
+        try:
+            if witness or item.exited(0) or not member(item.handle, current_job):
+                return
+            first = live_image(item)
+            if (first is None or os.path.normcase(os.path.normpath(first)) != os.path.normcase(os.path.normpath(str(expected_linker)))
+                    or item.exited(0) or not member(item.handle, current_job)):
+                return
+            if live_image(item) != first:
+                return
+            expected_handle.verify()
+            if item.exited(0) or not member(item.handle, current_job) or live_image(item) != first:
+                return
+            keep = handoff[0].offer(item)
+        finally:
+            if not keep:
+                item.close()
     try:
         lifetime.OwnedJob = job
         lifetime.collect = collect
@@ -116,6 +174,11 @@ def run(profile, host, compiler, root, source_revision, run_id, attempt, expecte
     finally:
         lifetime.OwnedJob, lifetime.collect = original_job, original_collect
         try:
-            for item in witness: item.close()
+            if watcher[0] is not None:
+                watcher[0].close()
         finally:
-            source_custody.close()
+            try:
+                remaining = handoff[0].close() if handoff[0] is not None else []
+                close_all([*remaining, *witness])
+            finally:
+                source_custody.close()

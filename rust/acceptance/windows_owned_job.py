@@ -77,16 +77,21 @@ def sole_thread(pid):
 
 
 class OwnedJob:
-    def __init__(self, argv, *, before_resume=None, **kwargs):
+    def __init__(self, argv, *, before_resume=None, before_spawn=None, **kwargs):
         if "creationflags" in kwargs:
             raise ValueError("unexpected process creation flags")
         self.handle = create(None, None)
         self.process = None
         self.bound = None
+        self.observer = None
         assigned = False
         if not self.handle:
             failure()
         try:
+            if before_spawn is not None:
+                self.observer = before_spawn(self)
+                if self.observer is None:
+                    raise ValueError("job observer unavailable")
             # No instruction from the child runs until the new, unnamed job owns it.
             self.process = subprocess.Popen(argv, creationflags=0x00000004, **kwargs)
             ph = HANDLE(int(self.process._handle))
@@ -128,8 +133,13 @@ class OwnedJob:
                         self.bound.close()
                         self.bound = None
                 finally:
-                    close(self.handle)
-                    self.handle = None
+                    try:
+                        if self.observer is not None:
+                            self.observer.close()
+                            self.observer = None
+                    finally:
+                        close(self.handle)
+                        self.handle = None
             raise
 
     def active(self):

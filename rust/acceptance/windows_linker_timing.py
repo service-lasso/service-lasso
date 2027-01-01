@@ -18,19 +18,29 @@ class TimedProcess:
 
 
 class TimedJob:
-    def __init__(self, job, timing, extra, after_close=lambda: None, clock=time.monotonic):
+    def __init__(self, job, timing, extra, after_close=lambda: None, clock=time.monotonic, before_settle=lambda: None):
         self.job, self.timing, self.extra, self.after_close, self.clock = job, timing, extra, after_close, clock
+        self.before_settle = before_settle
         self.process = TimedProcess(job.process, timing, clock)
     def __getattr__(self, name): return getattr(self.job, name)
     def wait_empty(self, handles, timeout):
+        self.before_settle()
         self.job.wait_empty([*handles, *self.extra()], timeout)
         self.timing["jobVerified"] = self.clock()
     def close(self):
         self.job.close()
         self.after_close()
     def abort(self, handles):
+        pending = None
+        try:
+            self.before_settle()
+        except BaseException as error:
+            pending = error
+        # A failed observer cannot prevent disposal of the exclusively owned Job.
         self.job.abort([*handles, *self.extra()])
         self.after_close()
+        if pending is not None:
+            raise pending
 
 
 def elapsed_ms(timing):
