@@ -662,3 +662,15 @@ No prior reader, workspace fixture or product claim follows.
 The member lifetime checks may use zero-time handle observations only; they add
 no blocking wait and do not authorize termination or claim a stable process
 identity after the held handle is released.
+
+The post-deadline member-sampling draft was not run: synchronous member queries
+could delay the existing owned-Job cleanup and have no proven execution bound.
+For a separate generated-only comparison, a reviewed ARM64 workflow may run
+one unchanged constructed-environment control and one otherwise identical build
+with Rust's documented `-C linker-flavor=lld-link` option. Use fresh separate
+hosted runners and output/build/home roots, the same source and native toolchain
+checks, 600-second build deadline and owned-Job/capture/cleanup gates in both.
+Report closed per-case outcomes; do not infer a process identity, actual linker
+invocation, causal fix, native reader compatibility or qualification. Different
+hosted machines and failed or unverified cleanup remain explicit limitations.
+The comparison must not alter or retry the original receipt or run a reader.
