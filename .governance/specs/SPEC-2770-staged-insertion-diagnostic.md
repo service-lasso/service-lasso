@@ -245,3 +245,17 @@ requirement. Stop on first unavailable or failed control, retain the result,
 and never treat a generated 22.04 observation as 24.04, ARM64, Windows, old
 client compatibility, installation, or release evidence. Exact workflow and
 trigger require distinct review before execution.
+
+## SI-14 · Fresh connected proof on stock ARM64
+
+SI-12 independently observed the same generated PID-adoption prerequisite on
+stock Ubuntu 22.04 ARM64 (run 53101500185, artifact 18385818567). This remains
+separate from the 24.04 ARM64 setgroups refusal and is not client evidence.
+
+A separately reviewed ARM64-only SI-10 connected-client proof may use the
+normal stock 22.04 ARM64 host after both pure and native PID controls pass in
+that proof job. All SI-10 source, archive, image, terminal, full-tree, network,
+service-data and receipt requirements remain mandatory. Preserve the separate
+x64 proof and all prior failures; this does not establish 24.04, Windows,
+old-dispatcher compatibility, installation or release qualification. Exact
+workflow and trigger require distinct review before execution.
