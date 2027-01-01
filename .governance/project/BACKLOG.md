@@ -2364,4 +2364,4 @@ and #2517 prepared checkout remain separate, unsupported boundaries.
 
 - #2787 — SPEC-2787 B1–B2 covers current and prior Cargo output separation and catalog probe placement in the installed rehearsal.
 
-- #2756 — SPEC-2756 D1–D25: reconcile actual default operator/native workspace journey, with reviewed admission, custody and installed host proof; D17–D18 and D20 preserve generated Windows marker fixture failures, D19 evaluates a workspace-independent selected cache, and D21–D25 permit only unwired catalog prerequisites.
+- #2756 — SPEC-2756 D1–D26: reconcile actual default operator/native workspace journey, with reviewed admission, custody and installed host proof; D17–D18 and D20 preserve generated Windows marker fixture failures, D19 and D26 govern a workspace-independent selected cache and recovery, and D21–D25 permit only unwired catalog prerequisites.

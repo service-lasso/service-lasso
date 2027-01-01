@@ -548,3 +548,19 @@ The caller's namespace authority, named ancestry and platform-root selection
 are not established by this helper. No launcher caller, staging/publication,
 sealed execution or default journey follows. Exact held-file/record custody,
 offline no-write, collisions, concurrency and failure controls require review.
+
+## D26 · Closed final-bundle recovery candidate
+
+An uncertain current publication result must fail without launching or
+claiming completion. A later owner may treat a visible final bundle as candidate
+cache data only after independently re-establishing held namespace and slot
+identity, exact full selection, closed recognized structure and the existing
+cooperative lock; any selected archive and eventual executable must still pass
+all independent verification. Before use, the later owner must successfully
+sync the held recognized bundle and namespace itself; this does not establish
+whether the earlier owner's sync succeeded. This does not prove that an earlier publication
+completed, confer workspace/service authority, or permit adoption, deletion or
+repair of unknown or staging objects. A partial/ambiguous structure, collision,
+replacement, split-lock risk or failed current sync refuses. Exact publication,
+crash boundaries and observed recovery require distinct review and controls
+before code or wiring; old dispatchers remain nonparticipants.
