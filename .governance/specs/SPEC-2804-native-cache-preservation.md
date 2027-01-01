@@ -255,3 +255,13 @@ mutex objects with a duplicated inherited directory handle; it does not prove
 independently reopened directory objects, cross-session access, product
 arbitration or P10 handoff/interruption requirements. Exact implementation,
 negative controls and native workflow require independent review before trial.
+
+## P17 · Inherited-directory mechanics on x64
+
+The P16 ARM64 generated run 53120399363 reported the complete inherited-handle
+mutex mechanics observation. A separately reviewed exact-source Windows x64
+run may use the same control and closed receipt, retaining all original host,
+source, DACL, stage and failure gates. It remains session-local generated test
+evidence; P15 independent reopen denial and all P10 product, cross-session,
+interruption, independently opened-directory and handoff obligations remain
+separate. Exact x64 workflow and trigger require independent review first.
