@@ -48,7 +48,8 @@ cooperative guarantee; preserve the observed skew and do not claim rollback.
 Use actual exact-source installed Rust CLI and attached-terminal TUI, pinned
 catalog archives and extracted images, native Core, REST and MCP on applicable
 Linux and Windows x64/ARM64 hosts. Exercise client-first and runtime-first,
-new and valid existing inputs, stopped/live restart, cache reuse, rejected
+new and valid existing inputs, stopped/live restart and retained-supervisor
+resume after verified prior-tree exit, cache reuse, rejected
 tampering, unrelated entries, identity changes and forced first-use races.
 Prove resulting workspace/service identity and preserved data before/after;
 record host/artifact provenance and separate unavailable observations. Existing
