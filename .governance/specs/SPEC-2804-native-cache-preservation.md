@@ -191,3 +191,16 @@ x64 and ARM64. This control cannot establish native/client integration,
 cross-session scope, crash-safe empty-root history, launcher/gateway handoff,
 old-dispatcher compatibility or product authority. Exact source, DACL policy,
 child custody and workflow require distinct review before any native run.
+
+## P12 · Limits of generated mutex state observations
+
+The P11 mechanics snapshot must distinguish generated directories and files,
+refuse reparse points and multiply linked files, and compare fixed generated
+names, object identities and bytes at both observations while the root handle
+remains bound. Its injected unknown root entry demonstrates refusal of that
+specific generated ambiguity only. Endpoint comparisons do not prove the
+absence of transient changes or establish complete physical/security custody
+of descendants; do not label them as such. Product-state/ACL validation and
+all P10 interruption, handoff and cross-session obligations remain separate
+blockers even if the generated mechanics pass. Exact test code and workflow
+still require review before native execution.
