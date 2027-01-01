@@ -531,3 +531,15 @@ Refuse Cargo configuration files or redirected `.cargo` directories along
 the source checkout's ancestor chain before and after each build; use a fresh
 generated Cargo home and never load an existing user configuration. These are
 source-isolation checks, not authorization to alter any existing configuration.
+
+The retained ARM64 create-only run 53122472894 stopped at the current build
+with an unavailable result and unverified process-tree exit after its generated
+Job and image prerequisites passed. A separate, reviewed current-source-only
+build diagnostic may identify its first unavailable stage using fixed labels for
+configuration, image acquisition, spawn, process wait, Job-empty observation,
+and settlement. Record entered/completed stages and a closed cleanup status;
+missing, malformed or interrupted observations remain unavailable. Preserve the
+original result, run no fixture or prior reader, and change no build, custody,
+isolation or host-policy gate. Failure or uncertain cleanup stops the diagnostic;
+ephemeral runner teardown is not evidence of process exit. Exact instrumentation,
+controls and native workflow require independent review before execution.
