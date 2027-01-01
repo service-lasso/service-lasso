@@ -317,3 +317,16 @@ cache ownership, authorize workspace data, exclude nonparticipating writers,
 or establish safe behavior if the parent or an ancestor can be replaced. It
 is not a product claim or permission change and does not provide Windows,
 per-workspace isolation, owner handoff or default journey qualification.
+
+
+## D14 evidence · Shared-parent interference
+
+On a generated isolated Linux x64 parent owned by the caller with mode 0775,
+independent attempts for two distinct absent workspace names each observed
+WouldBlock while the same parent directory was locked; both acquired after
+release. The held/named parent identity, selected owner/mode/timestamp metadata
+and empty contents matched at both endpoints. The reviewed test stdout SHA-256
+is `f7f35b3940d7e83e165db52beb61594d3d219e43ae5ec8b8fe5bbc77723c74d7`.
+This shows cross-workspace advisory interference under the generated exclusive
+runner premise. It does not establish authority, transient mutation exclusion,
+per-workspace isolation, Windows behavior or default-journey qualification.
