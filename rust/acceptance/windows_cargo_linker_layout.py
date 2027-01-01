@@ -104,3 +104,38 @@ def paired(check, build, fixture, build_root, target_root, triple):
     second, second_path = project(build, fixture, build_root, target_root, triple)
     same = 'unavailable' if first_path is None or second_path is None else 'yes' if first_path == second_path else 'no'
     return dict(check=first, build=second, sameDirectory=same)
+
+
+def bound_output(check, build, fixture, build_root):
+    """Resolve only the generated package's identical, explicitly linked OUT_DIR."""
+    outputs = []
+    expected_id = 'path+' + fixture.as_uri() + '#native_archive_observation@0.0.0'
+    for raw in (check, build):
+        if type(raw) is not bytes or len(raw) > MAX: raise ValueError('generated output unavailable')
+        rows = []
+        for line in raw.splitlines():
+            row = json.loads(line, object_pairs_hook=unique)
+            if type(row) is not dict: raise ValueError('generated output unavailable')
+            package = row.get('package_id')
+            if (row.get('reason') == 'build-script-executed' and type(package) is str
+                    and package.endswith('#native_archive_observation@0.0.0')):
+                rows.append(row)
+        if len(rows) != 1 or rows[0]['package_id'] != expected_id: raise ValueError('generated output unavailable')
+        row = rows[0]; raw_path = row.get('out_dir'); paths = row.get('linked_paths')
+        if (type(raw_path) is not str or not raw_path or len(raw_path) > 4096
+                or row.get('linked_libs') != ['static=generated_probe'] or type(paths) is not list
+                or len(paths) > 64 or not all(type(p) is str and p.startswith('native=') and 7 < len(p) <= 4096 for p in paths)
+                or paths.count('native=' + raw_path) != 1):
+            raise ValueError('generated output unavailable')
+        normalized = ntpath.normcase(ntpath.normpath(raw_path))
+        if sum(ntpath.normcase(ntpath.normpath(p[7:])) == normalized for p in paths) != 1:
+            raise ValueError('generated output unavailable')
+        output = Path(raw_path)
+        if not output.is_absolute() or '..' in output.parts or output.name.casefold() != 'out':
+            raise ValueError('generated output unavailable')
+        try: relative = output.relative_to(build_root)
+        except ValueError: raise ValueError('generated output unavailable') from None
+        if not relative.parts: raise ValueError('generated output unavailable')
+        outputs.append(output)
+    if outputs[0] != outputs[1]: raise ValueError('generated output unavailable')
+    return outputs[0]

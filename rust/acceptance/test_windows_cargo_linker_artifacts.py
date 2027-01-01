@@ -19,6 +19,8 @@ class Artifacts(unittest.TestCase):
             (out / 'helper.o').write_bytes(member)
             row = artifacts.inspect(root, 'win32-x64')
             self.assertTrue(row['objectInArchive'])
+            self.assertTrue(artifacts.inspect(root, 'win32-x64', out)['objectInArchive'])
+            with self.assertRaises(artifacts.ArtifactFailure): artifacts.inspect(root / 'other', 'win32-x64', out)
             with self.assertRaises(ValueError): artifacts.inspect(root, 'win32-arm64')
             (out / 'duplicate.o').write_bytes(member)
             with self.assertRaises(ValueError): artifacts.inspect(root, 'win32-x64')

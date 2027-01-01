@@ -121,7 +121,8 @@ def run(host, receipt_path, detail_path, layout_path):
                 if not messages.paired(*projections): raise ValueError('cargo phase mismatch')
                 current['stage'] = 'artifacts'
                 try:
-                    artifact = artifacts.inspect(build_root / triple, host)
+                    output_dir = layout.bound_output(raw_phases[0], raw_phases[1], fixture_root, build_root)
+                    artifact = artifacts.inspect(build_root, host, output_dir)
                 except artifacts.ArtifactFailure as error:
                     artifact_observations[name] = ('archive-' + error.stage, error.archive_glob)
                     if error.stage == 'archive-discovery':

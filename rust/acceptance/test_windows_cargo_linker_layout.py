@@ -89,5 +89,30 @@ class Layout(unittest.TestCase):
             self.assertEqual((result['libExpected'], result['libOther']), ('one', 'one'))
             self.assertEqual((result['pathExact'], result['pathNormalized'], result['pathOther']), ('zero', 'one', 'one'))
 
+    def test_bound_output_requires_unique_same_owned_package_and_link(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp); fixture = root / 'fixture'; fixture.mkdir()
+            build = root / 'build'; build.mkdir()
+            out = build / 'distinct' / 'nested' / 'out'; out.mkdir(parents=True)
+            row = dict(reason='build-script-executed', package_id='path+' + fixture.as_uri() + '#native_archive_observation@0.0.0',
+                       out_dir=str(out), linked_libs=['static=generated_probe'],
+                       linked_paths=['native=' + str(out), 'native=' + str(root / 'extra')])
+            raw = lambda item: (json.dumps(item) + '\n').encode()
+            self.assertEqual(layout.bound_output(raw(row), raw(row), fixture, build), out)
+            for key, value in (
+                ('package_id', 'path+file:///other#native_archive_observation@0.0.0'),
+                ('out_dir', str(root / 'outside' / 'out')),
+                ('out_dir', str(build / '..' / 'out')),
+                ('linked_libs', ['static=other']),
+                ('linked_paths', ['native=' + str(root / 'extra')]),
+                ('linked_paths', ['native=' + str(out), 'native=' + str(out)]),
+                ('linked_paths', ['native=' + str(out), 'private']),
+            ):
+                changed = dict(row, **{key: value})
+                with self.assertRaises(ValueError): layout.bound_output(raw(changed), raw(changed), fixture, build)
+            with self.assertRaises(ValueError): layout.bound_output(raw(row) + raw(row), raw(row), fixture, build)
+            other = dict(row, out_dir=str(build / 'other' / 'out'), linked_paths=['native=' + str(build / 'other' / 'out')])
+            with self.assertRaises(ValueError): layout.bound_output(raw(row), raw(other), fixture, build)
+
 
 if __name__ == '__main__': unittest.main()

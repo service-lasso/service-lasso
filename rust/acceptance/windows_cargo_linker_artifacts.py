@@ -26,14 +26,22 @@ def read_bounded(path):
     return value
 
 
-def inspect(root, host):
+def inspect(root, host, output=None):
     stage = 'input'
     archive_glob = 'unavailable'
     try:
         root = Path(root)
         if not root.is_absolute(): raise ValueError('generated artifact unavailable')
         stage = 'archive-discovery'
-        archives = list(root.glob('*/build/native_archive_observation-*/out/generated_probe.lib'))
+        if output is None:
+            archives = list(root.glob('*/build/native_archive_observation-*/out/generated_probe.lib'))
+        else:
+            output = Path(output)
+            if not output.is_absolute() or '..' in output.parts or output.name.casefold() != 'out':
+                raise ValueError('generated artifact unavailable')
+            try: output.relative_to(root)
+            except ValueError: raise ValueError('generated artifact unavailable') from None
+            archives = [output / 'generated_probe.lib']
         if len(archives) != 1:
             # pathlib wildcard traversal can suppress directory scan errors;
             # no observed matches therefore cannot establish absence.
