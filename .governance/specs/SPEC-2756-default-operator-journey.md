@@ -330,3 +330,26 @@ is `f7f35b3940d7e83e165db52beb61594d3d219e43ae5ec8b8fe5bbc77723c74d7`.
 This shows cross-workspace advisory interference under the generated exclusive
 runner premise. It does not establish authority, transient mutation exclusion,
 per-workspace isolation, Windows behavior or default-journey qualification.
+
+
+## D15 · Generated per-workspace runtime-claim candidate
+
+A separately reviewed generated-only Linux control may evaluate two private
+coordination objects addressed by a bounded versioned encoding of held parent
+identity and exact final component. A digest may index an object only if the
+full encoded key is retained and compared exactly, with collision/mismatch
+refusal. No caller-selected digest grants authority. Use an exclusively created
+private generated runtime namespace and generated records; no real user runtime
+directory, workspace or existing object may be touched. Observe that same key
+contends, distinct names under one parent can hold concurrently, and a killed
+holder releases its kernel lock without deleting or changing the coordination
+object. Verify held/named identities, file type, owner, permissions, link count,
+exact bytes, no workspace creation and unchanged unrelated entries.
+
+This control does not establish trusted discovery or provenance of a real OS
+runtime namespace, coherent mount identity, atomic initialization, absence of
+cleanup-induced split locks, historical dispatcher participation, Windows or
+owner/client handoff. Unknown/pre-existing data and unsupported hosts remain
+fail-closed. Exact code, bounded child cleanup and isolated wrapper require
+independent review before execution; old-dispatcher compatibility is a separate
+actual-binary observation, not inferred from this generated control.
