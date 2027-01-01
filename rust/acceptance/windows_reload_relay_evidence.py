@@ -72,7 +72,9 @@ class RelayEvidence:
     def project(self, phase, dimensions, plans, pinned_calls, submissions):
         phases = {"before-replacement": [80, 24], "same-terminal-post-replacement": [80, 24],
                   "new-terminal-post-replacement": [120, 36]}
-        if phase not in phases or dimensions != phases[phase]: raise ValueError("relay evidence binding")
+        if (phase not in phases or type(dimensions) is not list or len(dimensions) != 2
+                or any(type(value) is not int for value in dimensions) or dimensions != phases[phase]):
+            raise ValueError("relay evidence binding")
         with self.lock: calls, pending = list(self.calls), self.pending
         try:
             observed = [(kind(method, path), status) for method, path, status in pinned_calls if kind(method, path) is not None]
@@ -101,11 +103,13 @@ def validate_receipt(row, keyboard):
                      demoTarget=1, demoExecute=1, otherTarget=0) for phase, dimensions in phases]
     if (type(row["phases"]) is not list or row["phases"] != expected
             or any(type(item[k]) is not int for item in row["phases"] for k in
-                   ("demoPreview", "reloadAction", "demoTarget", "demoExecute", "otherTarget"))):
+                   ("demoPreview", "reloadAction", "demoTarget", "demoExecute", "otherTarget"))
+            or any(type(value) is not int for item in row["phases"] for value in item["dimensions"])):
         raise ValueError("relay receipt phases")
     try:
         native = [keyboard["baseline"], *keyboard["runs"]]
-        if len(native) != 3 or any((item["columns"], item["rows"]) != tuple(dimensions)
+        if len(native) != 3 or any(type(item["columns"]) is not int or type(item["rows"]) is not int
+                                   or (item["columns"], item["rows"]) != tuple(dimensions)
                                    or item["action"] != "service_reload" or item["status"] != "succeeded"
                                    or type(item["executePosts"]) is not int or item["executePosts"] != 1
                                    for item, (_, dimensions) in zip(native, phases)):

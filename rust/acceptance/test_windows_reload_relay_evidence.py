@@ -51,6 +51,7 @@ class Evidence(unittest.TestCase):
         with self.assertRaises(ValueError): project(recorded(GOOD), plans=[{'targets':['other']}])
         with self.assertRaises(ValueError): project(recorded(GOOD), submissions=[{'operation':{'actionId':'other'}}])
         with self.assertRaises(ValueError): project(recorded(GOOD), phase='new-terminal-post-replacement')
+        with self.assertRaises(ValueError): project(recorded(GOOD), dimensions=[80.0,24])
         with self.assertRaises(ValueError): project(recorded(GOOD), rows=list(reversed(GOOD)))
         evidence = recorded(GOOD); evidence.begin('GET','/other',None)
         with self.assertRaises(ValueError): project(evidence)
@@ -68,11 +69,37 @@ class Evidence(unittest.TestCase):
                                       ("new-terminal-post-replacement",[120,36]))])
         validate_receipt(row, keyboard)
         for mutate in (lambda r:r.update(coreArchive="other"), lambda r:r["phases"][0].update(otherTarget=1),
-                       lambda r:r["phases"].reverse(), lambda r:r["phases"][0].update(demoExecute=True)):
+                       lambda r:r["phases"].reverse(), lambda r:r["phases"][0].update(demoExecute=True),
+                       lambda r:r["phases"][0].update(dimensions=[80.0,24])):
             altered=copy.deepcopy(row); mutate(altered)
             with self.assertRaises(ValueError): validate_receipt(altered, keyboard)
         changed=copy.deepcopy(keyboard); changed["runs"][1]["columns"]=80
         with self.assertRaises(ValueError): validate_receipt(row, changed)
+
+    def test_final_verifier_reads_and_binds_artifacts(self):
+        import copy, json, runpy, tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        verify = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/verify-windows-installed.py"))["verify_relay_artifacts"]
+        keys = ("host", "testSourceRevision", "runId", "runAttempt", "coreRevision", "coreArchive",
+                "gatewayImage", "workerImage", "tuiRevision", "tuiArchive", "tuiImage")
+        binding = {key:"fixed" for key in keys}
+        native = lambda w,h: dict(columns=w, rows=h, action="service_reload", status="succeeded", executePosts=1)
+        keyboard = dict(binding, baseline=native(80,24), runs=[native(80,24),native(120,36)])
+        relay = dict(binding, qualified=False, scope="fixed-relay-proof", phases=[
+            dict(phase=phase, dimensions=dimensions, demoPreview=1, reloadAction=1, demoTarget=1, demoExecute=1, otherTarget=0)
+            for phase,dimensions in (("before-replacement",[80,24]), ("same-terminal-post-replacement",[80,24]),
+                                     ("new-terminal-post-replacement",[120,36]))])
+        final = {"keyboardReload":{"baseline":keyboard["baseline"],"runs":keyboard["runs"]}}
+        with tempfile.TemporaryDirectory() as root, patch("windows_partial_progress.validate") as validate:
+            output=Path(root); (output/"keyboard-progress.json").write_text(json.dumps(keyboard))
+            (output/"relay-proof.json").write_text(json.dumps(relay))
+            verify(output, final, binding); validate.assert_called_once_with(keyboard,binding)
+            altered=copy.deepcopy(relay); altered["coreArchive"]="other"
+            (output/"relay-proof.json").write_text(json.dumps(altered))
+            with self.assertRaises(ValueError): verify(output,final,binding)
+            (output/"relay-proof.json").unlink()
+            with self.assertRaises(FileNotFoundError): verify(output,final,binding)
 
     def test_joined_relay_waits_for_delayed_handler(self):
         started, release, completed = threading.Event(), threading.Event(), threading.Event()

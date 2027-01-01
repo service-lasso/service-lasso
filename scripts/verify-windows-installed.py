@@ -11,6 +11,8 @@ sys.path.insert(0, str(RECIPE / "rust/acceptance"))
 import installed_windows_candidate as candidate
 candidate.apply(recipe)
 from windows_journey_receipt import controls
+import windows_partial_progress
+import windows_reload_relay_evidence
 
 
 def decode(path, limit):
@@ -26,6 +28,19 @@ def decode(path, limit):
                       parse_constant=lambda _: (_ for _ in ()).throw(ValueError("invalid constant")))
 
 
+def verify_relay_artifacts(output, row, binding):
+    keyboard_path, relay_path = output / "keyboard-progress.json", output / "relay-proof.json"
+    keyboard_raw, relay_raw = keyboard_path.read_bytes(), relay_path.read_bytes()
+    keyboard, relay = decode(keyboard_path, 131072), decode(relay_path, 131072)
+    windows_partial_progress.validate(keyboard, binding)
+    windows_reload_relay_evidence.validate_receipt(relay, keyboard)
+    if (json.dumps(keyboard["baseline"], sort_keys=True) != json.dumps(row["keyboardReload"]["baseline"], sort_keys=True)
+            or json.dumps(keyboard["runs"], sort_keys=True) != json.dumps(row["keyboardReload"]["runs"], sort_keys=True)):
+        raise ValueError("relay keyboard result mismatch")
+    if keyboard_path.read_bytes() != keyboard_raw or relay_path.read_bytes() != relay_raw:
+        raise ValueError("receipt changed")
+
+
 if __name__ == "__main__":
     if len(sys.argv) != 4 or sys.flags.optimize:
         raise SystemExit("receipt, output and native host required")
@@ -35,6 +50,9 @@ if __name__ == "__main__":
     revisions = {**recipe["REVISIONS"], **recipe["PREVIOUS"], "tui-builder": candidate.BUILDER}
     count = controls(row, pins, output, target, os.environ["TEST_SOURCE_SHA"], os.environ["GITHUB_RUN_ID"],
                      os.environ["GITHUB_RUN_ATTEMPT"], revisions)
+    binding = windows_partial_progress.binding(pins, output, target, os.environ["TEST_SOURCE_SHA"],
+                    os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_RUN_ATTEMPT"], revisions, row["producer"])
+    verify_relay_artifacts(output, row, binding)
     if receipt.read_bytes() != raw:
         raise ValueError("receipt changed")
     print(f"Checked native development receipt and rejected {count} altered receipts")
