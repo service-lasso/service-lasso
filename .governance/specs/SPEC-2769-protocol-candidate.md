@@ -582,3 +582,12 @@ was invoked. Unknown toolchain discovery, image/SDK binding or cleanup refuses;
 no system configuration, host policy, user workspace, fixture execution or prior
 reader may be changed or invoked. Exact initialization, bounded controls and
 workflow require distinct review before native execution.
+The generated environment may instead be constructed directly from uniquely
+selected, held stock VC and SDK inputs without running VsDevCmd, provided native
+ARM64 compiler/linker images and target library/include directories are bound
+and the allowed PATH/INCLUDE/LIB values are derived solely from those held
+inputs and held system/Rust directories. This is a constructed environment, not
+an observation of VsDevCmd or proof Cargo invoked a selected tool. Unknown
+selection, alias, dependency, custody or cleanup remains unavailable; the same
+exact source, host and process gates apply. Concrete derivation, controls and
+workflow require independent review before native execution.
