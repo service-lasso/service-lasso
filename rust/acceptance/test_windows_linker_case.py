@@ -64,6 +64,39 @@ class LinkerCase(unittest.TestCase):
                 with patch.object(module, "observe", return_value=([], dict(state="complete", count="zero", basenameClasses=[]))):
                     _, missed, _, _ = module.run("lld-link", "win32-x64", compiler, root / "missed", "a"*40, "123", "1", linker, Expected())
                 self.assertEqual(missed, "unavailable")
+                class Vanished(Item):
+                    def __init__(self): self.calls = 0
+                    def exited(self, timeout):
+                        self.calls += 1
+                        return self.calls > 1
+                state["exited"] = False
+                vanished = Vanished()
+                with patch.object(module, "observe", return_value=([vanished], dict(state="partial", count="one", basenameClasses=["unknown"]))), \
+                     patch.object(module, "image", side_effect=ValueError("private")):
+                    _, missed, _, _ = module.run("lld-link", "win32-x64", compiler, root / "vanished", "a"*40, "123", "1", linker, Expected())
+                    self.assertEqual(missed, "unavailable")
+                    self.assertIsNone(vanished.handle)
+                class VanishedOnRecheck(Item):
+                    def __init__(self): self.calls = 0
+                    def exited(self, timeout):
+                        self.calls += 1
+                        return self.calls > 2
+                state["exited"] = False
+                vanished_recheck = VanishedOnRecheck()
+                with patch.object(module, "observe", return_value=([vanished_recheck], dict(state="partial", count="one", basenameClasses=["unknown"]))), \
+                     patch.object(module, "image", side_effect=[str(linker), ValueError("private")]):
+                    _, missed, _, _ = module.run("lld-link", "win32-x64", compiler, root / "vanished-recheck", "a"*40, "123", "1", linker, Expected())
+                    self.assertEqual(missed, "unavailable")
+                    self.assertIsNone(vanished_recheck.handle)
+                class Live:
+                    handle=12
+                    def exited(self, timeout): return False
+                class Unknown:
+                    handle=13
+                    def exited(self, timeout): raise OSError("private")
+                with patch.object(module, "image", side_effect=ValueError("private")):
+                    with self.assertRaises(ValueError): module.live_image(Live())
+                    with self.assertRaises(OSError): module.live_image(Unknown())
                 sys.modules.pop("windows_linker_case", None)
 
 

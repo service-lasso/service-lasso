@@ -432,3 +432,14 @@ the comparison, receipt, timing, custody or cleanup gates or report paths,
 identifiers of observed processes, raw errors or tool output. Validate the
 closed values and bind the attribution only to an existing observation failure;
 retain independent controls for successful sampling and injected failures.
+
+The ARM64 alternative in run 53107740506 reported the closed member-image
+observation boundary after the default case again exceeded its natural-exit
+window. A later generated comparison may continue sampling after an image query
+refuses only if the same held member handle positively proves that member has
+already exited. Such a member is not a linker witness; a missed witness remains
+unavailable. A live member, unknown exit status, other image error, changed
+identity or uncertain cleanup must still refuse. Preserve all existing Job,
+image, timing and witness gates; exercise exited, live, unknown and successful
+held-witness controls. The earlier failure remains separate evidence and its
+cause is not established by the boundary alone.

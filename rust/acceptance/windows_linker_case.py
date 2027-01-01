@@ -10,6 +10,16 @@ from windows_linker_timing import TimedJob, elapsed_ms
 from windows_signed_cargo_identity import HeldPath, hold_directory_chain
 
 
+def live_image(item):
+    """An exited held member cannot become a linker witness."""
+    try:
+        return image(item.handle)
+    except ValueError:
+        if item.exited(0):
+            return None
+        raise
+
+
 def run(profile, host, compiler, root, source_revision, run_id, attempt, expected_linker, expected_handle, diagnostic=None):
     if profile not in {"default", "lld-link"}:
         raise ValueError("linker profile")
@@ -57,12 +67,12 @@ def run(profile, host, compiler, root, source_revision, run_id, attempt, expecte
                     stage = "member-check"
                     if profile == "lld-link" and not witness and not item.exited(0) and member(item.handle, current_job):
                         stage = "member-image"
-                        first = image(item.handle)
+                        first = live_image(item)
                         stage = "member-check"
-                        if (os.path.normcase(os.path.normpath(first)) == os.path.normcase(os.path.normpath(str(expected_linker)))
+                        if (first is not None and os.path.normcase(os.path.normpath(first)) == os.path.normcase(os.path.normpath(str(expected_linker)))
                                 and not item.exited(0) and member(item.handle, current_job)):
                             stage = "member-image"
-                            if image(item.handle) == first:
+                            if live_image(item) == first:
                                 stage = "linker-identity"
                                 expected_handle.verify()
                                 witness.append(item); keep = True
