@@ -46,6 +46,8 @@ on:
       - rust/acceptance/test_windows_retained_terminal.py
       - rust/acceptance/windows_signed_diagnostic.py
       - rust/acceptance/test_windows_signed_diagnostic.py
+      - rust/acceptance/windows_signed_build_diagnostic.py
+      - rust/acceptance/test_windows_signed_build_diagnostic.py
       - rust/acceptance/windows_diagnostics.py
       - rust/acceptance/test_windows_diagnostics.py
       - rust/acceptance/windows_installed_cli.py
@@ -144,6 +146,8 @@ on:
       - rust/acceptance/test_windows_retained_terminal.py
       - rust/acceptance/windows_signed_diagnostic.py
       - rust/acceptance/test_windows_signed_diagnostic.py
+      - rust/acceptance/windows_signed_build_diagnostic.py
+      - rust/acceptance/test_windows_signed_build_diagnostic.py
       - rust/acceptance/windows_diagnostics.py
       - rust/acceptance/test_windows_diagnostics.py
       - rust/acceptance/windows_installed_cli.py
@@ -273,6 +277,8 @@ jobs:
         run: python -B rust/acceptance/test_windows_cargo_messages.py
       - name: Exercise signed observation privacy
         run: python -B rust/acceptance/test_windows_signed_observation.py
+      - name: Exercise signed build failure attribution
+        run: python -B rust/acceptance/test_windows_signed_build_diagnostic.py
       - name: Exercise signed fixture staging
         run: python -B rust/acceptance/test_windows_signed_release.py
       - name: Exercise Cargo compiler witness
@@ -407,6 +413,7 @@ jobs:
             ${{ runner.temp }}/packages/interrupted-substage.json
             ${{ runner.temp }}/packages/relay-proof.json
             ${{ runner.temp }}/packages/signed-diagnostic.json
+            ${{ runner.temp }}/packages/signed-build-substage.json
             ${{ runner.temp }}/packages/keyboard-progress.json
             ${{ runner.temp }}/packages/signed-partial.json
             ${{ runner.temp }}/packages/signed-build-layout.json

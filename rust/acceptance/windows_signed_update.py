@@ -10,6 +10,7 @@ from pathlib import Path
 import subprocess
 
 import windows_signed_diagnostic
+import windows_signed_build_diagnostic
 import windows_signed_release
 import windows_signed_result
 import windows_job_images
@@ -36,10 +37,18 @@ def run(home, output, sources, pin, host, inputs, core_handles):
     try:
         stack, prepared = windows_signed_release.prepare(output, sources, pin["core"], host, inputs, core_handles)
     except BindingError as error:
-        (output / "signed-diagnostic.json").write_text(json.dumps(dict(
+        diagnostic = dict(
             primary=dict(stage="build-binding", reason=str(error)), cleanup=error.cleanup,
             observation=windows_signed_diagnostic.project(b"", b"", None), layout=error.layout,
-            fixtureDisposition="ephemeral-not-exported")), encoding="utf-8")
+            fixtureDisposition="ephemeral-not-exported")
+        (output / "signed-diagnostic.json").write_text(json.dumps(diagnostic), encoding="utf-8")
+        if hasattr(error, 'owned_build'):
+            try:
+                windows_signed_build_diagnostic.write(output / 'signed-build-substage.json', diagnostic,
+                    error.owned_build, error.owned_stage, host, os.environ['TEST_SOURCE_SHA'],
+                    os.environ['GITHUB_RUN_ID'], os.environ['GITHUB_RUN_ATTEMPT'])
+            except BaseException as observation_error:
+                raise ValueError(str(error)) from observation_error
         raise ValueError(str(error)) from None
     try:
         staged = windows_signed_release.stage(output, prepared, stack, host, inputs)

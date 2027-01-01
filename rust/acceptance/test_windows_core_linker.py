@@ -60,6 +60,15 @@ class CoreLinker(unittest.TestCase):
                 self.assertEqual(selection.env[linker.ENV_KEY], str(root / 'copy/lld-link.exe'))
                 self.assertNotIn('rustc', selection.env); self.assertNotIn(linker.ENV_KEY.lower(), selection.env)
                 self.assertEqual(selection.env['PATH'], 'fixed')
+                reused = linker.apply_existing({'PATH':'other', 'rustc':'foreign', linker.ENV_KEY.lower():'foreign'},
+                                                'win32-arm64', [selection])
+                self.assertEqual(reused['RUSTC'], str(compiler))
+                self.assertEqual(reused[linker.ENV_KEY], str(root / 'copy/lld-link.exe'))
+                self.assertEqual(reused['PATH'], 'other')
+                with self.assertRaises(ValueError): linker.apply_existing({}, 'win32-arm64', [])
+                with self.assertRaises(ValueError): linker.apply_existing({}, 'win32-arm64', [selection, selection])
+                unchanged = {'PATH':'original'}
+                self.assertIs(linker.apply_existing(unchanged, 'win32-x64', []), unchanged)
                 selection.verify()
                 read_compiler.return_value = b'changed'
                 with self.assertRaises(ValueError): selection.verify()

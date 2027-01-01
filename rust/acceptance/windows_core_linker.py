@@ -70,6 +70,17 @@ class Selection:
     def close(self): self.stack.close()
 
 
+def apply_existing(env, host, handles):
+    """Reuse only the already-held ARM producer selection for a later build."""
+    if host != 'win32-arm64': return env
+    matches = [item for item in handles if isinstance(item, Selection)]
+    if len(matches) != 1: raise ValueError('Core linker selection unavailable')
+    selection = matches[0]; selection.verify()
+    result = {key: value for key, value in env.items() if key.upper() not in {'RUSTC', ENV_KEY}}
+    result.update(RUSTC=str(selection.compiler), **{ENV_KEY: str(selection.linked.path)})
+    return result
+
+
 def write(path, row):
     raw = json.dumps(row, sort_keys=True, separators=(',', ':')).encode()
     with Path(path).open('xb') as stream:

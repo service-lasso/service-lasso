@@ -10,6 +10,8 @@ import windows_cargo_messages
 import windows_owned_build
 import windows_compiler_witness
 import windows_build_environment
+import windows_core_linker
+import windows_package_diagnostics
 import windows_signed_observation
 
 # Native observation and separate profile review must precede changing this gate.
@@ -40,6 +42,7 @@ def prepare(output, sources, pin, host, inputs, core_handles):
     try:
         for held in core_handles:
             held.verify()
+        env = windows_core_linker.apply_existing(env, host, core_handles)
         hashes = inputs.core(pin, host)
         archive = Path(pin["path"]).read_bytes()
         if hashlib.sha256(archive).hexdigest() != pin["sha256"]:
@@ -81,15 +84,25 @@ def prepare(output, sources, pin, host, inputs, core_handles):
                                       cwd=core, env=env, timeout=1200, capture_stderr=True)
         completed_builds += 1
         phase = "artifact-selection"
+        for held in core_handles:
+            held.verify()
         selected = windows_cargo_messages.select(raw, package_id, target_sources)
         source_test = selected["windows_update"]
         layout["testName"] = test_image_name_class(source_test)
     except windows_owned_build.BuildFailure as error:
         stack.close()
+        try:
+            for held in core_handles:
+                held.verify()
+        except BaseException as verification:
+            raise verification from error
         if error.disposition not in {"no-job-created", "verified-job-empty", "abort-verified"}:
             raise
         prior = "prior-build-jobs-empty" if completed_builds else "no-prior-build-jobs"
-        raise BindingError("signed " + phase + " refused", layout, [prior, error.disposition]) from None
+        failure = BindingError("signed " + phase + " refused", layout, [prior, error.disposition])
+        failure.owned_build = windows_package_diagnostics.project('build-core', error)
+        failure.owned_stage = phase
+        raise failure from None
     except (OSError, ValueError, KeyError, TypeError):
         stack.close()
         prior = "prior-build-jobs-empty" if completed_builds else "no-prior-build-jobs"
