@@ -408,4 +408,5 @@ A distinct review and fresh helper-only native observations are required before
 any prior-reader trial; unavailable native identity still fails closed.
 Keep directory and child-file security descriptor observations separate so
 each unchanged check compares the same held object. The helper-only diagnostic
-retains the original five controls and adds one representation-mismatch control.
+retains its five named controls and adds a representation-mismatch baseline
+within the first control.
