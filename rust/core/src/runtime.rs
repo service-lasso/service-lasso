@@ -655,6 +655,45 @@ impl Runtime {
         self.revision = next?;
         Ok(())
     }
+    /// Reads the fixed trust document under the native owner lease. Its schema
+    /// and authority must be validated by the caller before any use.
+    pub fn trust_document(&self) -> Result<Option<V>> {
+        ensure!(!self.blocked, "reopen required");
+        Ok(self.workspace.read("trust-state-v1")?)
+    }
+    /// Replaces only the fixed trust document at the current owner generation.
+    /// In-process callers must supply a validated document; this is not an
+    /// approval decision or a general workspace write API.
+    pub fn commit_trust_document(&mut self, expected: u64, value: V) -> Result<()> {
+        self.broker_effect_allowed()?;
+        ensure!(
+            !self.blocked && expected == self.revision,
+            "stale trust generation"
+        );
+        ensure!(
+            value.is_object() && serde_json::to_vec(&value)?.len() <= 128 * 1024,
+            "invalid trust document"
+        );
+        let mut snapshot = self.workspace.snapshot()?;
+        ensure!(snapshot.generation == expected, "stale trust generation");
+        snapshot.generation = u64::MAX;
+        snapshot
+            .documents
+            .insert("trust-state-v1".into(), value.clone());
+        ensure!(
+            snapshot.documents.len() <= 128
+                && serde_json::to_vec(&snapshot)?.len() <= lasso_state::MAX_NATIVE_BYTES,
+            "trust document exceeds workspace quota"
+        );
+        let next = self
+            .workspace
+            .commit(expected, vec![Change::put("trust-state-v1", value)]);
+        if next.is_err() {
+            self.blocked = true;
+        }
+        self.revision = next?;
+        Ok(())
+    }
     pub fn running(&self, id: &str) -> bool {
         self.live.contains_key(id)
     }

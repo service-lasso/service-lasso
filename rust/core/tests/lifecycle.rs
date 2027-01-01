@@ -689,6 +689,33 @@ fn operator_state_shares_lease_and_survives_reopen() {
 }
 
 #[test]
+fn trust_document_is_fixed_generation_bound_and_preserves_other_state() {
+    let s = Stack::new();
+    let mut rt = s.open().unwrap();
+    assert!(rt.trust_document().unwrap().is_none());
+    let operations = json!({"operations": []});
+    rt.commit_operations(rt.revision(), operations.clone())
+        .unwrap();
+    let previous = rt.revision();
+    let trust = json!({"schema": "generated-only", "state": {}});
+    rt.commit_trust_document(previous, trust.clone()).unwrap();
+    assert!(rt.commit_trust_document(previous, json!({})).is_err());
+    assert!(rt.commit_trust_document(rt.revision(), json!([])).is_err());
+    assert!(
+        rt.commit_trust_document(rt.revision(), json!({"large": "x".repeat(128 * 1024)}))
+            .is_err()
+    );
+    assert_eq!(rt.trust_document().unwrap(), Some(trust.clone()));
+    assert_eq!(rt.operations().unwrap(), Some(operations.clone()));
+    assert!(s.open().is_err());
+    rt.shutdown().unwrap();
+    drop(rt);
+    let reopened = s.open().unwrap();
+    assert_eq!(reopened.trust_document().unwrap(), Some(trust));
+    assert_eq!(reopened.operations().unwrap(), Some(operations));
+}
+
+#[test]
 fn unsupported_launch_requirements_block_before_dependency_effects() {
     let s = Stack::new();
     for field in [
