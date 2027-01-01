@@ -6,6 +6,7 @@ import json
 import os
 import re
 import signal
+import stat
 from pathlib import Path
 import subprocess
 import sys
@@ -21,7 +22,7 @@ import network
 import setup
 
 TREE = 'a7c46e5ab81edde3d30034133317b30e0985fb914086b64a3749c1bf0931bf9f'
-STAGES = {'controller-libc','owner-exit','owner-stderr','initialization','spawn','owner-ready','service-start','worker-tree','lifecycle',
+STAGES = {'controller-libc','owner-ancestor','owner-exit','owner-stderr','initialization','spawn','owner-ready','service-start','worker-tree','lifecycle',
           'context','custody-owner','custody-gateway','custody-worker','custody-custodian',
           'custody-service','primary','cleanup','reap'}
 CATEGORIES = {'none','EPERM','EACCES','ENOENT','EEXIST','EINVAL','ENOSPC','timeout',
@@ -66,7 +67,7 @@ def validate_events(raw):
         row=json.loads(line)
         stage = row.get('stage') if isinstance(row,dict) else None
         expected = ({'stage','outcome','category','version'} if stage=='controller-libc' else
-                    {'stage','outcome','category','status'} if stage in ('owner-exit','owner-stderr') else
+                    {'stage','outcome','category','status'} if stage in ('owner-ancestor','owner-exit','owner-stderr') else
                     {'stage','outcome','category'})
         if (not isinstance(row, dict) or set(row) != expected or
                 row['stage'] not in STAGES or row['outcome'] not in ('passed','failed') or
@@ -77,13 +78,27 @@ def validate_events(raw):
                 not isinstance(row['version'],str) or
                 not re.fullmatch(r'(?:[0-9]{1,2}\.[0-9]{1,3}|unavailable)',row['version'])):
             raise ValueError('libc version unavailable')
-        statuses={'owner-exit':{'running','exit-zero','exit-nonzero','signaled','unavailable'},
+        statuses={'owner-ancestor':{'admitted','owner-mismatch','write-permission','symlink','unavailable'},
+                  'owner-exit':{'running','exit-zero','exit-nonzero','signaled','unavailable'},
                   'owner-stderr':{'glibc-version-missing','loader-refused','launcher-refused','glibc-weak-warning','unavailable'}}
         if row['stage'] in statuses and (row['outcome']!='passed' or row['status'] not in statuses[row['stage']]):
             raise ValueError('owner status unavailable')
         result.append(row)
     if len(result)>64: raise ValueError('events unavailable')
     return result
+
+
+def ancestor_status(path):
+    """Closed observation of the pinned launcher's no-follow ancestor predicates."""
+    try:
+        for part in (path, *path.parents):
+            metadata=part.lstat()
+            if stat.S_ISLNK(metadata.st_mode): return 'symlink'
+            if metadata.st_mode & 0o022: return 'write-permission'
+            if metadata.st_uid not in (0,os.geteuid()): return 'owner-mismatch'
+    except OSError:
+        return 'unavailable'
+    return 'admitted'
 
 
 def controller_libc():
@@ -231,7 +246,7 @@ def observe(source, fixture, zip_bytes, build_record, target):
         if selected not in CATEGORIES: return
         item={'stage':stage,'outcome':outcome,'category':selected}
         if stage=='controller-libc': item['version']=version
-        if stage in ('owner-exit','owner-stderr'): item['status']=status
+        if stage in ('owner-ancestor','owner-exit','owner-stderr'): item['status']=status
         try: os.write(writer,json.dumps(item,separators=(',',':')).encode()+b'\n')
         except OSError: pass
 
@@ -261,6 +276,7 @@ def observe(source, fixture, zip_bytes, build_record, target):
 
     def callback(_gate):
         emit('controller-libc','passed',version=controller_libc())
+        emit('owner-ancestor','passed',status=ancestor_status(home))
         first=None
         capture=None
         owner_pidfd=None

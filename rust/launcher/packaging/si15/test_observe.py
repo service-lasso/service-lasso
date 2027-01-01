@@ -2,6 +2,7 @@
 import errno
 import json
 import os
+import stat
 import sys
 import tempfile
 from pathlib import Path
@@ -100,6 +101,24 @@ class ClosedControls(unittest.TestCase):
         self.assertEqual(observe.owner_stderr_status(b'private path'),'unavailable')
         self.assertEqual(observe.owner_stderr_status(b'x'*4097),'unavailable')
         row={'stage':'owner-exit','outcome':'passed','category':'none','status':'exit-nonzero'}
+        self.assertEqual(observe.validate_events((json.dumps(row)+'\n').encode()),[row])
+        row['status']='private path'
+        with self.assertRaises(ValueError): observe.validate_events((json.dumps(row)+'\n').encode())
+
+    def test_ancestor_predicates_and_missing_metadata_are_closed(self):
+        path=Path('/fixture/home')
+        safe=SimpleNamespace(st_mode=stat.S_IFDIR | 0o700,st_uid=123)
+        cases=[(safe,'admitted'),
+               (SimpleNamespace(st_mode=stat.S_IFLNK | 0o777,st_uid=123),'symlink'),
+               (SimpleNamespace(st_mode=stat.S_IFDIR | 0o722,st_uid=123),'write-permission'),
+               (SimpleNamespace(st_mode=stat.S_IFDIR | 0o700,st_uid=65534),'owner-mismatch')]
+        for metadata,expected in cases:
+            with patch.object(observe.os,'geteuid',return_value=123), \
+                 patch.object(Path,'lstat',return_value=metadata):
+                self.assertEqual(observe.ancestor_status(path),expected)
+        with patch.object(Path,'lstat',side_effect=OSError('private')):
+            self.assertEqual(observe.ancestor_status(path),'unavailable')
+        row={'stage':'owner-ancestor','outcome':'passed','category':'none','status':'owner-mismatch'}
         self.assertEqual(observe.validate_events((json.dumps(row)+'\n').encode()),[row])
         row['status']='private path'
         with self.assertRaises(ValueError): observe.validate_events((json.dumps(row)+'\n').encode())

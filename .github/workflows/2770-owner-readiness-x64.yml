@@ -1,5 +1,5 @@
 # Branch-scoped generated proof; requires independent exact review before push.
-name: SI-22 x64 owner custody attribution
+name: SI-23 x64 ancestor metadata observation
 on:
   push:
     branches: [feature/2770-staging-insertion]
@@ -72,7 +72,7 @@ jobs:
           for file in sorted(root.iterdir(), key=lambda item:item.name):
               if not file.is_file() or file.is_symlink(): raise ValueError('unexpected diagnostic tree')
               h.update(file.name.encode('ascii')+b'\0'+hashlib.sha256(file.read_bytes()).digest())
-          if h.hexdigest() != '2c7c88c714c2b3945b704e70ff32414907fbe58391e6d3fba5615c126c93ee21':
+          if h.hexdigest() != 'b1bb10660b65aa08a4773ae61129d4ab7be123c3f28e69c7b86e583135190031':
               raise ValueError('diagnostic tree mismatch')
           PYCODE
       - name: Obtain exact hosted candidate ZIP
@@ -133,7 +133,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: si22-${{ matrix.target }}
+          name: si23-${{ matrix.target }}
           path: |
             ${{ runner.temp }}/si15-receipt.json
             ${{ runner.temp }}/si10-pid-adoption.json
