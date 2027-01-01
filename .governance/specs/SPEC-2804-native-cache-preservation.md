@@ -296,3 +296,12 @@ All mutex and cleanup controls, closed outcomes and failure evidence remain.
 This is not product arbitration, cross-session, crash history or handoff proof.
 Concrete path/capability transport, negative controls and workflow require
 independent architecture and exact implementation review before native trial.
+
+## P20 · Generated named-open mechanics on x64
+
+The P19 ARM64 generated run 53121341494 reported complete named-open mutex
+mechanics. A separately reviewed exact-source Windows x64 run may repeat that
+control with the same source, identity, no-follow, host and failure gates.
+Both results remain exclusive generated-runner observations; prior ReOpenFile
+failures, cross-session, product arbitration and interruption/handoff limits
+remain distinct. Exact x64 workflow and trigger require independent review.
