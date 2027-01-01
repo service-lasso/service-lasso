@@ -1,0 +1,82 @@
+"""Project generated Cargo OUT_DIR layout without exporting paths or names."""
+from contextlib import ExitStack
+import json
+import os
+from pathlib import Path
+
+from windows_cargo_linker_messages import MAX, unique
+from windows_signed_cargo_identity import hold_directory_chain
+
+CARDINALITY = {'zero', 'one', 'multiple', 'unavailable'}
+LAYOUTS = {'build-full', 'build-short', 'build-other', 'target-full', 'target-short',
+           'target-other', 'outside-owned', 'unavailable'}
+
+
+def cardinality(value):
+    return 'zero' if value == 0 else 'one' if value == 1 else 'multiple'
+
+
+def location(path, build, target, triple):
+    if not path.is_absolute() or '..' in path.parts: return 'outside-owned'
+    for label, root in (('build', build), ('target', target)):
+        try: parts = path.relative_to(root).parts
+        except ValueError: continue
+        folded = tuple(part.casefold() for part in parts)
+        def matches(values):
+            return (len(values) == 4 and values[0:2] == ('release', 'build')
+                    and values[2].startswith('native_archive_observation-') and values[3] == 'out')
+        if len(folded) == 5 and folded[0] == triple.casefold() and matches(folded[1:]): return label + '-full'
+        if matches(folded): return label + '-short'
+        return label + '-other'
+    return 'outside-owned'
+
+
+def project(raw, fixture, build, target, triple):
+    result = dict(rows='unavailable', package='unavailable', links='unavailable', layout='unavailable',
+                  lib='unavailable', archive='unavailable', objectO='unavailable', objectObj='unavailable')
+    if type(raw) is not bytes or len(raw) > MAX: return result, None
+    try:
+        rows = []
+        for line in raw.splitlines():
+            row = json.loads(line, object_pairs_hook=unique)
+            if type(row) is not dict: raise ValueError('layout unavailable')
+            package = row.get('package_id')
+            if (row.get('reason') == 'build-script-executed' and type(package) is str
+                    and package.endswith('#native_archive_observation@0.0.0')):
+                rows.append(row)
+        result['rows'] = cardinality(len(rows))
+        if len(rows) != 1: return result, None
+        row = rows[0]
+        exact_id = 'path+' + fixture.as_uri() + '#native_archive_observation@0.0.0'
+        result['package'] = 'matched' if row['package_id'] == exact_id else 'mismatch'
+        raw_path = row.get('out_dir')
+        if type(raw_path) is not str or not raw_path: return result, None
+        links = row.get('linked_libs') == ['static=generated_probe'] and row.get('linked_paths') == ['native=' + raw_path]
+        result['links'] = 'matched' if links else 'mismatch'
+        if result['package'] != 'matched' or not links: return result, None
+        path = Path(raw_path)
+        result['layout'] = location(path, build, target, triple)
+        if result['layout'] in {'outside-owned', 'unavailable'}: return result, None
+        with ExitStack() as stack:
+            _, chain = hold_directory_chain(stack, path)
+            entries = []
+            with os.scandir(path) as directory:
+                for entry in directory:
+                    entries.append(entry.name.casefold())
+                    if len(entries) > 512: raise ValueError('layout unavailable')
+            result['lib'] = cardinality(sum(name == 'generated_probe.lib' for name in entries))
+            result['archive'] = cardinality(sum(name == 'libgenerated_probe.a' for name in entries))
+            result['objectO'] = cardinality(sum(name.endswith('.o') for name in entries))
+            result['objectObj'] = cardinality(sum(name.endswith('.obj') for name in entries))
+            for item in chain: item.verify()
+        return result, os.path.normcase(os.path.normpath(raw_path))
+    except (OSError, ValueError, TypeError, KeyError):
+        return dict(rows='unavailable', package='unavailable', links='unavailable', layout='unavailable',
+                    lib='unavailable', archive='unavailable', objectO='unavailable', objectObj='unavailable'), None
+
+
+def paired(check, build, fixture, build_root, target_root, triple):
+    first, first_path = project(check, fixture, build_root, target_root, triple)
+    second, second_path = project(build, fixture, build_root, target_root, triple)
+    same = 'unavailable' if first_path is None or second_path is None else 'yes' if first_path == second_path else 'no'
+    return dict(check=first, build=second, sameDirectory=same)

@@ -30,7 +30,7 @@ jobs:
       - name: Exercise generated comparison controls
         shell: pwsh
         run: |
-          $tests = @('fixture', 'messages', 'coff', 'copy', 'env', 'witness', 'capture', 'phase', 'artifacts', 'artifact_diagnostic', 'sequence', 'receipt', 'workflow')
+          $tests = @('fixture', 'messages', 'coff', 'copy', 'env', 'witness', 'capture', 'phase', 'artifacts', 'artifact_diagnostic', 'layout', 'layout_receipt', 'sequence', 'receipt', 'workflow')
           foreach ($test in $tests) {
             python -B "rust/acceptance/test_windows_cargo_linker_$test.py"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -40,7 +40,7 @@ jobs:
       - name: Compare generated Cargo phases
         env:
           TEST_SOURCE_SHA: ${{ github.sha }}
-        run: python -B scripts/compare-windows-cargo-linker.py ${{ matrix.target }} "$env:RUNNER_TEMP/cargo-linker.json" "$env:RUNNER_TEMP/cargo-linker-diagnostic.json" "$env:RUNNER_TEMP/cargo-artifact-detail.json"
+        run: python -B scripts/compare-windows-cargo-linker.py ${{ matrix.target }} "$env:RUNNER_TEMP/cargo-linker.json" "$env:RUNNER_TEMP/cargo-linker-diagnostic.json" "$env:RUNNER_TEMP/cargo-artifact-detail.json" "$env:RUNNER_TEMP/cargo-layout.json"
       - name: Retain closed generated receipts
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -50,5 +50,6 @@ jobs:
             ${{ runner.temp }}/cargo-linker.json
             ${{ runner.temp }}/cargo-linker-diagnostic.json
             ${{ runner.temp }}/cargo-artifact-detail.json
+            ${{ runner.temp }}/cargo-layout.json
           if-no-files-found: ignore
           retention-days: 14

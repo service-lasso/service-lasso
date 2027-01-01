@@ -550,6 +550,13 @@ closed artifact substage for discovery, held identity, bounded reads, member
 matching and recheck, including separate generated-executable identity, native
 image and held recheck boundaries; it must not reveal paths, names beyond fixed categories,
 or raw errors, or treat the failed observation as a successful comparison.
+ARM64 run 53126656497 localized the failure to archive discovery; it did not
+inspect an object or execute the output. A separate, diagnostic-only projection
+may bind Cargo's generated-package build-script output directory from both phase
+messages to the held generated fixture, then report only fixed layout classes
+and bounded archive/object cardinalities within the isolated case roots. Reject
+ambiguous identity, unsafe or unheld paths and unknown observations. This must
+not widen artifact admission or start the alternative after an uncertain case.
 
 The installed keyboard fixture must establish that its generated Windows
 APPDATA parent and `service-lasso-tui` leaf are available to the actual client,

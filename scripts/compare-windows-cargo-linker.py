@@ -14,7 +14,7 @@ sys.path.insert(0, str(RECIPE / 'rust/acceptance'))
 PHASE = 'setup'
 
 
-def run(host, receipt_path, detail_path):
+def run(host, receipt_path, detail_path, layout_path):
     global PHASE
     import installed_windows_inputs as inputs
     import windows_cargo_linker_artifacts as artifacts
@@ -22,6 +22,8 @@ def run(host, receipt_path, detail_path):
     import windows_cargo_linker_copy as copy_module
     import windows_cargo_linker_env as environment
     import windows_cargo_linker_fixture as fixture
+    import windows_cargo_linker_layout as layout
+    import windows_cargo_linker_layout_receipt as layout_receipt
     import windows_cargo_linker_messages as messages
     import windows_cargo_linker_phase as phase
     import windows_cargo_linker_receipt as receipt
@@ -48,6 +50,7 @@ def run(host, receipt_path, detail_path):
     env = environment.build(os.environ, root, compiler)
     details = {}
     artifact_observations = {}
+    layout_observations = {}
     with ExitStack() as stack:
         _, cargo_chain = hold_directory_chain(stack, cargo.parent)
         cargo_file = stack.enter_context(HeldPath(cargo, False))
@@ -92,6 +95,7 @@ def run(host, receipt_path, detail_path):
                 if name == 'triple-linker':
                     case_env['CARGO_TARGET_' + triple.upper().replace('-', '_') + '_LINKER'] = str(linked.path)
                 projections = []
+                raw_phases = []
                 for operation in ('check', 'build'):
                     current['stage'] = 'verify-' + operation
                     disposition = 'unknown'
@@ -112,6 +116,7 @@ def run(host, receipt_path, detail_path):
                     current['stage'] = operation + '-projection'
                     current[operation + 'Witness'] = ('observed' if witness else 'unavailable') if name == 'triple-linker' else 'not-applicable'
                     projections.append(messages.project(out, operation))
+                    raw_phases.append(out)
                     if name == 'triple-linker' and not witness: raise ValueError('linker witness unavailable')
                 if not messages.paired(*projections): raise ValueError('cargo phase mismatch')
                 current['stage'] = 'artifacts'
@@ -119,6 +124,14 @@ def run(host, receipt_path, detail_path):
                     artifact = artifacts.inspect(build_root / triple, host)
                 except artifacts.ArtifactFailure as error:
                     artifact_observations[name] = 'archive-' + error.stage
+                    if error.stage == 'archive-discovery':
+                        try:
+                            verify_inputs()
+                            observation = layout.paired(raw_phases[0], raw_phases[1], fixture_root, build_root, target, triple)
+                            verify_inputs()
+                            layout_observations[name] = observation
+                        except Exception:
+                            pass
                     raise
                 executable = target / triple / 'release/native_archive_observation.exe'
                 artifact_stage = 'executable-chain'
@@ -178,6 +191,9 @@ def run(host, receipt_path, detail_path):
         if len(artifact_observations) != 1: raise ValueError('artifact diagnostic unavailable')
         case, stage = next(iter(artifact_observations.items()))
         artifact_diagnostic.write(detail_path, output, case, stage)
+        if case in layout_observations:
+            detail = artifact_diagnostic.make(output, case, stage)
+            layout_receipt.write(layout_path, output, detail, layout_observations[case])
     PHASE = 'gate'
     if len(cases) != 2 or any(row['status'] != 'passed' for row in cases):
         raise ValueError('generated comparison incomplete')
@@ -185,12 +201,12 @@ def run(host, receipt_path, detail_path):
 
 if __name__ == '__main__':
     try:
-        if len(sys.argv) != 5: raise ValueError('arguments unavailable')
+        if len(sys.argv) != 6: raise ValueError('arguments unavailable')
         temp = Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
         paths = [Path(value) for value in sys.argv[2:]]
         if any(not path.is_absolute() or path.parent.resolve(strict=True) != temp or path.exists() for path in paths) or len(set(paths)) != len(paths):
             raise ValueError('receipt paths unavailable')
-        run(sys.argv[1], paths[0], paths[2])
+        run(sys.argv[1], paths[0], paths[2], paths[3])
     except BaseException:
         try:
             import re
@@ -201,7 +217,7 @@ if __name__ == '__main__':
                               testSourceRevision=source if re.fullmatch('[0-9a-f]{40}', source) else 'unavailable',
                               runId=run_id if re.fullmatch('[1-9][0-9]*', run_id) else 'unavailable',
                               runAttempt=attempt if re.fullmatch('[1-9][0-9]*', attempt) else 'unavailable')
-            if len(sys.argv) == 5 and paths[1].is_absolute() and paths[1].parent.resolve(strict=True) == temp:
+            if len(sys.argv) == 6 and paths[1].is_absolute() and paths[1].parent.resolve(strict=True) == temp:
                 with paths[1].open('x', encoding='utf-8', newline='\n') as stream:
                     json.dump(diagnostic, stream, separators=(',', ':'), sort_keys=True)
                     stream.flush(); os.fsync(stream.fileno())
