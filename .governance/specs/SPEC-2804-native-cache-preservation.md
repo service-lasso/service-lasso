@@ -122,3 +122,17 @@ categories. It must not run the claim test, expose raw output, infer a Windows
 claim result or modify runner policy. Preserve P7 and all earlier failures.
 Any correction to exact-byte checks must retain source binding, distinguish
 Git blob from worktree bytes, and receive review before a new control run.
+
+## P9 · Exact LF checkout for claim controls
+
+The separate P8 ARM run 53115849208 reported matching pinned Git blobs,
+clean checkout and expected native rustc host, while both checked-out test
+files used CRLF. The exact-byte P7 prerequisite therefore could not accept
+those worktree bytes. Preserve that observation separately; it did not execute
+or qualify the claim.
+
+A reviewed correction may set scoped `text eol=lf` attributes only for the
+original and instrumented claim tests, preserving their exact Git bytes and
+existing hash gates. Verify checkout behavior and diagnostic parity with
+controlled LF/CRLF simulations before pushing the exact reviewed workflow
+trigger. The subsequent Windows generated controls remain separate outcomes.
