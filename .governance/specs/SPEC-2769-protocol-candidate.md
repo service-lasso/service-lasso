@@ -646,3 +646,16 @@ closed outcomes. It must not enumerate, open or identify unknown processes,
 add another wait, extend the deadline, or count forced cleanup as success.
 Previous observations remain separate; no prior reader or workspace fixture is
 permitted by this diagnostic.
+
+The ARM64 run at 8cb51f97 observed the diagnostic controller outside its
+owned Job, a nonzero active count after Cargo returned zero, and returned forced
+abort/close calls; the overall result and cleanup remained unverified. A
+separately reviewed generated-only follow-up may query only that unnamed owned
+Job's bounded member list immediately after its existing wait fails and before
+cleanup. Report fixed count and executable-basename classes only when each
+member is held, live and checked against the same Job and image twice; missing,
+changed or inaccessible observations remain partial/unavailable. No raw PIDs,
+paths or process output, arbitrary process discovery, new waits, deadline
+extension, process termination or inferred natural exit is permitted. Preserve
+all prior receipts and cleanup behavior; forced cleanup cannot become success.
+No prior reader, workspace fixture or product claim follows.
