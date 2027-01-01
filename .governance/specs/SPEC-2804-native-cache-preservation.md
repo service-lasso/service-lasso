@@ -278,3 +278,21 @@ host policy changes, access retry, fallback or product authority follow. The
 result is limited to this requested access and generated fixture, and does not
 resolve cross-session, interruption or owner handoff requirements. Source,
 negative controls and both host workflows require distinct review before trial.
+
+## P19 · Generated named independent directory open
+
+P18 ARM64 also observed access denied for attribute-only ReOpenFile. This is a
+result for that API and fixture, not proof that independent directory handles
+are unavailable. A separate generated-only candidate may open the exclusive
+fixture's named root with the existing no-follow directory flags and unchanged
+sharing while retaining the original root and parent directory handles. The
+child must receive the generated path and held root/parent capabilities, bind
+named and held parent identities before and after the open, and bind the newly
+opened root to the original held root identity before and after mutex use.
+Reject reparse, non-directory, identity, access, sharing or uncertain custody
+results; never substitute user paths, broaden rights or adopt existing state.
+Compare only under an exclusive generated-runner/no-unmanaged-writer premise.
+All mutex and cleanup controls, closed outcomes and failure evidence remain.
+This is not product arbitration, cross-session, crash history or handoff proof.
+Concrete path/capability transport, negative controls and workflow require
+independent architecture and exact implementation review before native trial.
