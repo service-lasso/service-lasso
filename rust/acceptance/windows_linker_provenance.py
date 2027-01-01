@@ -69,7 +69,7 @@ def linker_version(stdout, stderr):
     return matches[0].decode("ascii")
 
 
-def acquire(compiler, host, cwd, env):
+def acquire(compiler, host, cwd, env, observe_linker=None):
     compiler = Path(compiler)
     triple = {"win32-x64": "x86_64-pc-windows-msvc", "win32-arm64": "aarch64-pc-windows-msvc"}[host]
     stack = ExitStack()
@@ -96,6 +96,8 @@ def acquire(compiler, host, cwd, env):
         _, linker_chain = hold_directory_chain(stack, linker.parent)
         detail = "file"
         linker_file = stack.enter_context(HeldPath(linker, False))
+        if observe_linker is not None:
+            observe_linker(linker_file)
         detail = "image-read"
         linker_bytes = file_bytes(linker, host)
         detail = "not-applicable"

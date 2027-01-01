@@ -352,3 +352,12 @@ native validation, cleanup and acceptance gates. It must not emit paths, raw
 exception text, byte counts, or secrets; invalid receipt categories are rejected.
 Unit controls cover each attribution and invalid receipts. This attribution is
 not successful provenance, execution, or installed qualification.
+
+The subsequent native over-limit observations permit a separate, closed size
+category measurement of the exact held linker file before existing image
+admission. Measure only metadata through its held handle, recheck identity and
+emit a bounded category without path, exact byte count or image contents. This
+measurement does not execute the linker, change the 64 MiB admission cap,
+accept an image, or qualify a comparison. Unknown measurement or identity
+failure remains unavailable. Cover bucket boundaries and invalid values, and
+retain each native host's receipt independently.

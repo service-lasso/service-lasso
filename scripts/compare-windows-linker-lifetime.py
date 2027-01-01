@@ -10,11 +10,12 @@ RECIPE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RECIPE / "rust/acceptance"))
 PHASE = "input"
 CAUSES = []
+LINKER_SIZE = None
 FIXTURE = "not-created"
 
 
 def run(host, baseline_path, alternative_path, comparison_path):
-    global PHASE, FIXTURE
+    global PHASE, FIXTURE, LINKER_SIZE
     import windows_linker_case
     import windows_linker_provenance
     import windows_linker_diagnostic
@@ -38,7 +39,11 @@ def run(host, baseline_path, alternative_path, comparison_path):
     tool_env = {key: value for key, value in os.environ.items()
                 if not key.upper().startswith(("SERVICE_LASSO_", "LASSO_", "CARGO_BIN_EXE_"))}
     PHASE = "tool-provenance"
-    tools, provenance = windows_linker_provenance.acquire(compiler, host, RECIPE, tool_env)
+    import windows_linker_size
+    def observe(linker):
+        global LINKER_SIZE
+        LINKER_SIZE = windows_linker_size.measure(linker)
+    tools, provenance = windows_linker_provenance.acquire(compiler, host, RECIPE, tool_env, observe)
     pending = None; failed = False
     try:
         root = Path(tempfile.mkdtemp(prefix="linker-comparison-", dir=os.environ["RUNNER_TEMP"])).resolve()
@@ -123,6 +128,12 @@ if __name__ == "__main__":
             row = diagnostic.project(sys.argv[1], os.environ["TEST_SOURCE_SHA"], os.environ["GITHUB_RUN_ID"],
                                      os.environ["GITHUB_RUN_ATTEMPT"], CAUSES, FIXTURE)
             diagnostic.write(Path(sys.argv[5]), row)
+            if (len(CAUSES) == 1 and CAUSES[0].get("toolStage") == "linker-chain"
+                    and CAUSES[0].get("toolDetail") == "over-limit" and LINKER_SIZE is not None):
+                import windows_linker_size
+                windows_linker_size.write(Path(os.environ["RUNNER_TEMP"]) / "linker-size.json",
+                    sys.argv[1], os.environ["TEST_SOURCE_SHA"], os.environ["GITHUB_RUN_ID"],
+                    os.environ["GITHUB_RUN_ATTEMPT"], LINKER_SIZE)
         except BaseException:
             pass
         print("Generated native linker comparison incomplete; see closed receipts.", file=sys.stderr)
