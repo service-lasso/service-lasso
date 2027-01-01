@@ -58,9 +58,24 @@ publication, deployment or promotion authority follows.
 
 ## D5 · Current implementation gate
 
-Before product code, a concrete design must resolve supported input
+Before user-facing admission or default-journey wiring, a concrete design must resolve supported input
 classification, native/client winner protocol, root-bound canonical layout,
 existing-cache and new-cache custody, interruption/orphan disposition,
 cross-host/cross-session behavior and launcher/direct-gateway handoff, with
 distinct architecture review. Work may continue on reviewed test-only
 prerequisites without claiming default journey completion.
+
+
+## D6 · Unwired read-only native-marker observation
+
+A separately reviewed state-crate prerequisite may expose a read-only,
+non-authoritative observation of the existing native-marker refusal baseline.
+Use existing owner-validated no-follow root traversal, reject unavailable or
+zero identity, bind held/named root and ordinary namespace identities before
+and after fixed marker-presence checks, and return unavailable on errors or
+changes. Marker contents are not parsed; no lock, file, cache, recovery or
+cleanup is created. A negative observation does not establish legacy validity,
+exclude concurrent changes, authorize mutation, or replace the #2804 shared
+claim. It must have no product admission caller until D3/D5 are satisfied.
+Generated no-write tests and real per-host semantics remain required; exact API,
+implementation and evidence receive distinct review before delivery.
