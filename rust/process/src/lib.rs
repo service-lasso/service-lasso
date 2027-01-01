@@ -32,6 +32,19 @@ pub struct TcpHealth {
     pub address: SocketAddr,
     pub expected: Vec<u8>,
 }
+
+fn validate_reservations(ports: &[SocketAddr], held: &[TcpListener]) -> io::Result<()> {
+    if ports.len() != held.len() {
+        return Err(failure("endpoint reservation mismatch"));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for (expected, listener) in ports.iter().zip(held) {
+        if !seen.insert(*expected) || listener.local_addr()? != *expected {
+            return Err(failure("endpoint reservation mismatch"));
+        }
+    }
+    Ok(())
+}
 /// Distinguishes an owned Windows job termination from ordinary exit code 1.
 pub const WINDOWS_STOP_EXIT_CODE: u32 = 0x4c53_4f50;
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -300,16 +313,31 @@ impl OwnedService {
         deadline: Instant,
         request: Request,
     ) -> io::Result<Self> {
+        Self::launch_request_with_reservations(custodian, spec, deadline, request, None)
+    }
+    fn launch_request_with_reservations(
+        custodian: &Path,
+        spec: &LaunchSpec,
+        deadline: Instant,
+        request: Request,
+        held: Option<Vec<TcpListener>>,
+    ) -> io::Result<Self> {
         spec.validate()?;
         if !custodian.is_absolute() {
             return Err(failure("absolute trusted custodian required"));
         }
         // Keep all successful reservations until the collision check is complete.
-        let reservations: Vec<_> = spec
-            .ports
-            .iter()
-            .map(TcpListener::bind)
-            .collect::<io::Result<_>>()?;
+        let reservations: Vec<_> = match held {
+            Some(held) => {
+                validate_reservations(&spec.ports, &held)?;
+                held
+            }
+            None => spec
+                .ports
+                .iter()
+                .map(TcpListener::bind)
+                .collect::<io::Result<_>>()?,
+        };
         let deadline =
             deadline.min(Instant::now() + Duration::from_millis(spec.startup_timeout_ms));
         let mut command = Command::new(custodian);
@@ -358,6 +386,16 @@ impl OwnedService {
         Self::start_request(custodian, spec, request)
     }
 
+    /// Start with exact, already-held endpoint reservations from a trusted in-process owner.
+    pub fn start_with_reservations(
+        custodian: &Path,
+        spec: LaunchSpec,
+        reservations: Vec<TcpListener>,
+    ) -> io::Result<Self> {
+        let request = Request::Launch(Box::new(spec.clone()));
+        Self::start_request_with_reservations(custodian, spec, request, Some(reservations))
+    }
+
     #[cfg(target_os = "linux")]
     pub fn start_direct(custodian: &Path, spec: LaunchSpec) -> io::Result<Self> {
         let request = Request::LaunchDirect(Box::new(spec.clone()));
@@ -375,9 +413,23 @@ impl OwnedService {
     }
 
     fn start_request(custodian: &Path, spec: LaunchSpec, request: Request) -> io::Result<Self> {
+        Self::start_request_with_reservations(custodian, spec, request, None)
+    }
+    fn start_request_with_reservations(
+        custodian: &Path,
+        spec: LaunchSpec,
+        request: Request,
+        reservations: Option<Vec<TcpListener>>,
+    ) -> io::Result<Self> {
         spec.validate()?;
         let deadline = Instant::now() + Duration::from_millis(spec.startup_timeout_ms);
-        let mut owner = Self::launch_request(custodian, &spec, deadline, request)?;
+        let mut owner = Self::launch_request_with_reservations(
+            custodian,
+            &spec,
+            deadline,
+            request,
+            reservations,
+        )?;
         loop {
             let status = owner.request_before(Request::Status, deadline)?;
             if !status.running {
