@@ -1,6 +1,6 @@
 //! The extracted selection gate stays shared by existing and new callers.
 #![cfg(target_os = "linux")]
-use lasso_catalog::{Installer, verify_fresh_operator_archive};
+use lasso_catalog::{Installer, selected_operator_key, verify_fresh_operator_archive};
 use serde_json::{Value, json};
 
 fn manifest() -> Value {
@@ -35,6 +35,8 @@ fn invalid_client_selections_refuse_before_offline_cache_mutation() {
             .err()
             .unwrap();
         assert_eq!(existing.to_string(), verifier.to_string());
+        let key_error = selected_operator_key(&candidate, "@cli").err().unwrap();
+        assert_eq!(existing.to_string(), key_error.to_string());
         assert!(
             std::fs::read_dir(directory.path())
                 .unwrap()
@@ -42,4 +44,20 @@ fn invalid_client_selections_refuse_before_offline_cache_mutation() {
                 .is_none()
         );
     }
+}
+
+#[test]
+fn validated_pin_changes_exact_key() {
+    let first = manifest();
+    let mut second = first.clone();
+    second["artifact"]["platforms"]["default"]["sha256"] = json!("1".repeat(64));
+    let a = selected_operator_key(&first, "@cli").unwrap();
+    let b = selected_operator_key(&second, "@cli").unwrap();
+    assert_ne!(a.record(), b.record());
+    assert_ne!(a.lookup(), b.lookup());
+    assert_eq!(
+        a.record(),
+        selected_operator_key(&first, "@cli").unwrap().record()
+    );
+    assert!(selected_operator_key(&first, "@tui").is_err());
 }
