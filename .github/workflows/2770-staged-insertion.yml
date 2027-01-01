@@ -2,6 +2,7 @@ name: Generated inert insertion API comparison
 on:
   push:
     branches: [feature/2770-staging-insertion]
+    paths: [rust/state/tests/windows_staged_insertion.rs]
   workflow_dispatch:
 permissions:
   contents: read
