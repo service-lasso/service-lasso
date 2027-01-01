@@ -310,3 +310,7 @@ loaded the controller's libc. Preserve earlier receipts and every source,
 namespace, custody and no-client boundary. This is not permission to modify
 host libraries or settings, relax isolation, or infer platform/release readiness.
 Exact updated implementation and workflow require distinct review before run.
+
+When owner cleanup returns `owner_tree_changed` because the complete tree was
+never observed, classify that as incomplete tree observation. Do not call it
+an observed tree mismatch; preserve any earlier primary failure separately.
