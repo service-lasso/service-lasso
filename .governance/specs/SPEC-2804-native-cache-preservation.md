@@ -338,3 +338,18 @@ historical, empty, absent, partial and uncertain roots, plus real dispatcher
 and native admission behavior. No existing root, service data or old dispatcher
 may be repaired, reinterpreted or silently cleaned. Exact architecture and
 implementation require distinct review; no unresolved mutex evidence is waived.
+
+## P23 · Generated read-only native-marker baseline
+
+As a test-only prerequisite, a reviewed generated fixture may exercise a Rust
+read-only native-marker observation matching the existing legacy JS refusal
+baseline: a redirected or non-directory `.service-lasso` refuses, as does the
+presence of `native-state`, `native-instance.json`, or
+`native-instance.pending.json` without parsing those entries. Compare held
+identity and complete generated fixture contents before and after observation;
+include actual generated native workspaces, empty roots, legacy-shaped roots,
+malformed markers, and redirected/partial cases. An absent or unreadable root
+must remain unmodified. This is no product classifier, existing-cache validity,
+shared claim, concurrent initialization, old-dispatcher, handoff or cross-host
+qualification. Exact implementation, native controls and workflow require
+distinct review; never point this generated-only control at user data.
