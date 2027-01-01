@@ -515,3 +515,12 @@ stop before further cases on unverified cleanup. This isolated create-only
 comparison is not proof of old-reader recovery, Windows writer exclusion,
 rollback or product compatibility. Exact implementation, native failure
 controls and workflow require review before execution.
+
+The source-bound fixture workflow must use separate newly created Cargo target
+and build directories for the pinned current and prior sources, clean exact
+checkouts and locked dependencies. Build processes must be bound before resume
+and contained through verified whole-Job exit before either fixture runs; any
+unknown build or cleanup stops the case. The generic comparator's source labels
+are unverified; only the reviewed workflow's clean checkout, fixed commands and
+before/after image digests can support an external-build-workflow attribution.
+Its receipt may not imply a provenance guarantee for independent invocations.
