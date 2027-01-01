@@ -263,7 +263,7 @@ def observe(source, fixture, zip_bytes, build_record, target):
         emit('controller-libc','passed',version=controller_libc())
         first=None
         capture=None
-        ready_failed=[False]
+        owner_pidfd=None
         try:
             try:
                 with tempfile.TemporaryFile(dir=root) as diagnostic:
@@ -280,7 +280,7 @@ def observe(source, fixture, zip_bytes, build_record, target):
                 raise
             emit('initialization','passed')
             def spawn(*args,**kwargs):
-                nonlocal capture
+                nonlocal capture,owner_pidfd
                 if kwargs.get('stderr') != subprocess.DEVNULL:
                     raise ValueError('unexpected spawn')
                 capture=OwnerCapture()
@@ -291,6 +291,10 @@ def observe(source, fixture, zip_bytes, build_record, target):
                     capture.close()
                     raise
                 try:
+                    owner_pidfd=os.pidfd_open(process.pid)
+                except OSError:
+                    owner_pidfd=None
+                try:
                     capture.start()
                 except BaseException:
                     if process.poll() is None:
@@ -300,10 +304,7 @@ def observe(source, fixture, zip_bytes, build_record, target):
                     raise
                 return process
             def observed_ready(*args,**kwargs):
-                try: return tracked('owner-ready',original_ready)(*args,**kwargs)
-                except BaseException:
-                    ready_failed[0]=True
-                    raise
+                return tracked('owner-ready',original_ready)(*args,**kwargs)
             owner.subprocess.Popen=spawn
             owner.ready=observed_ready
             owner.request=tracked('service-start',original_request)
@@ -316,9 +317,8 @@ def observe(source, fixture, zip_bytes, build_record, target):
             emit('primary','passed')
         except BaseException as error:
             emit('primary','failed',error)
-            if ready_failed[0] and first is not None and first.custody is not None:
-                owner_handle=first.custody.handles.get('owner')
-                status=owner_exit_status(owner_handle) if owner_handle is not None else 'unavailable'
+            if first is not None and first.process is not None:
+                status=owner_exit_status(owner_pidfd) if owner_pidfd is not None else 'unavailable'
                 emit('owner-exit','passed',status=status)
                 status=capture.status() if capture is not None else 'unavailable'
                 emit('owner-stderr','passed',status=status)
@@ -335,6 +335,8 @@ def observe(source, fixture, zip_bytes, build_record, target):
                     else: emit('reap','passed')
             if capture is not None:
                 capture.close()
+            if owner_pidfd is not None:
+                os.close(owner_pidfd)
         return {'schema':'service-lasso.si10.v1','qualified':False,'target':target,
                 'outcome':'unavailable','stage':'first-owner','cleanup':'unverified'}
 

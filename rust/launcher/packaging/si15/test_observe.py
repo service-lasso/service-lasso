@@ -113,6 +113,7 @@ class ClosedControls(unittest.TestCase):
             def __init__(self, *args):
                 self.custody = Custody()
                 self.complete_tree = False
+                self.process = object()
             def start(self):
                 self.custody.hold(1, 'owner', 'fixture')
                 fake_owner.ready()
@@ -138,9 +139,50 @@ class ClosedControls(unittest.TestCase):
         events = result['events']
         self.assertIn({'stage':'custody-owner','outcome':'passed','category':'none'}, events)
         self.assertIn({'stage':'owner-ready','outcome':'failed','category':'readiness-timeout'}, events)
-        self.assertIn({'stage':'owner-exit','outcome':'passed','category':'none','status':'running'}, events)
+        self.assertIn({'stage':'owner-exit','outcome':'passed','category':'none','status':'unavailable'}, events)
         self.assertIn({'stage':'cleanup','outcome':'failed','category':'tree-observation-incomplete'}, events)
         self.assertEqual(result['outcome'], 'partial')
+
+    def test_callback_observes_owner_exit_after_custody_failure(self):
+        for held in (True, False):
+            class Custody:
+                def __init__(self): self.handles = {}
+                def hold(self, pid, role, image): raise FileNotFoundError(errno.ENOENT, 'private')
+            class Runtime:
+                def __init__(self, *args):
+                    self.custody, self.process, self.complete_tree = Custody(), None, False
+                def start(self):
+                    self.process = fake_owner.subprocess.Popen(stderr=observe.subprocess.DEVNULL)
+                    self.custody.hold(self.process.pid, 'owner', 'fixture')
+                def close(self): raise ValueError('owner_tree_changed')
+            fake_owner = SimpleNamespace(subprocess=observe.subprocess, ready=lambda: None,
+                request=lambda: None, worker=lambda: None, lifecycle=lambda: None,
+                Custody=Custody, OwnedRuntime=Runtime)
+            capture=SimpleNamespace(writer=99, start=lambda: None, close=lambda: None,
+                                    status=lambda: 'glibc-weak-warning')
+            with tempfile.TemporaryDirectory() as tmp:
+                fixture=Path(tmp)/'fixture'; fixture.write_bytes(b'fixture')
+                fd=os.open('/dev/null',os.O_RDONLY) if held else None
+                with patch.dict(os.environ, {'RUNNER_TEMP':tmp}), \
+                     patch.dict(sys.modules, {'owner':fake_owner}), \
+                     patch.object(observe, 'verify_tree'), \
+                     patch.object(observe.artifacts, 'pins', return_value={'targets':{'linux-x64':{'core':{'images':{}}}}}), \
+                     patch.object(observe.setup, 'prepare', return_value=Path(tmp)), \
+                     patch.object(observe.subprocess, 'run', return_value=SimpleNamespace(returncode=0)), \
+                     patch.object(observe.subprocess, 'Popen', return_value=SimpleNamespace(pid=9999)), \
+                     patch.object(observe.context.BoundContext, 'matches'), \
+                     patch.object(observe, 'OwnerCapture', return_value=capture), \
+                     patch.object(observe.os, 'pidfd_open', side_effect=(lambda pid:fd) if held else OSError('private')), \
+                     patch.object(observe, 'owner_exit_status', return_value='exit-nonzero'), \
+                     patch.object(observe.containment, 'run_init', side_effect=lambda callback, timeout:callback(None)):
+                    result=observe.observe(Path(tmp),fixture,b'',{},'linux-x64')
+            events=result['events']
+            self.assertIn({'stage':'custody-owner','outcome':'failed','category':'ENOENT'},events)
+            self.assertIn({'stage':'owner-exit','outcome':'passed','category':'none',
+                           'status':'exit-nonzero' if held else 'unavailable'},events)
+            self.assertIn({'stage':'owner-stderr','outcome':'passed','category':'none',
+                           'status':'glibc-weak-warning'},events)
+            self.assertEqual(result['outcome'],'partial')
 
     def test_bounded_capture_continues_draining_after_overflow(self):
         chunks=iter([b'a'*4096,b'b'*4096,b'c',b''])

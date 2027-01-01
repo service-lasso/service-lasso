@@ -1,5 +1,5 @@
 # Branch-scoped generated proof; requires independent exact review before push.
-name: SI-21 x64 readiness attribution
+name: SI-22 x64 owner custody attribution
 on:
   push:
     branches: [feature/2770-staging-insertion]
@@ -72,7 +72,7 @@ jobs:
           for file in sorted(root.iterdir(), key=lambda item:item.name):
               if not file.is_file() or file.is_symlink(): raise ValueError('unexpected diagnostic tree')
               h.update(file.name.encode('ascii')+b'\0'+hashlib.sha256(file.read_bytes()).digest())
-          if h.hexdigest() != '924054007be9c8554e27557cdf95d649bb3cabff7a3080cb84a358533bc41a9b':
+          if h.hexdigest() != '2c7c88c714c2b3945b704e70ff32414907fbe58391e6d3fba5615c126c93ee21':
               raise ValueError('diagnostic tree mismatch')
           PYCODE
       - name: Obtain exact hosted candidate ZIP
@@ -133,7 +133,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: si21-${{ matrix.target }}
+          name: si22-${{ matrix.target }}
           path: |
             ${{ runner.temp }}/si15-receipt.json
             ${{ runner.temp }}/si10-pid-adoption.json
