@@ -54,6 +54,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           python3 rust/acceptance/test_controller.py
+          python3 rust/acceptance/test_continuity.py
           python3 rust/acceptance/test_migration_evidence.py
           python3 -B rust/acceptance/test_store_binding.py
           python3 -m unittest discover -s rust/acceptance -p test_store_evidence.py
