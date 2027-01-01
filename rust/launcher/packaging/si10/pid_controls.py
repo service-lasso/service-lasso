@@ -7,6 +7,7 @@ import signal
 import sys
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import containment
 
 

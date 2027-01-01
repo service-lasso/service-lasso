@@ -49,7 +49,7 @@ jobs:
           for file in sorted(root.iterdir(), key=lambda item:item.name):
               if not file.is_file() or file.is_symlink(): raise ValueError('unexpected helper tree')
               h.update(file.name.encode('ascii')+b'\0'+hashlib.sha256(file.read_bytes()).digest())
-          if h.hexdigest() != '4dc4722010a2b268a44c9d5976e057a7670c19f2ee7c11c3527777d519ebb4d3':
+          if h.hexdigest() != 'a7c46e5ab81edde3d30034133317b30e0985fb914086b64a3749c1bf0931bf9f':
               raise ValueError('helper tree mismatch')
           PYCODE
       - name: Obtain exact hosted candidate ZIP
