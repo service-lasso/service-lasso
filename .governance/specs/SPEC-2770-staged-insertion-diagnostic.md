@@ -352,3 +352,27 @@ CLI images require 2.34. Rebuilding only Core for the 22.04 baseline therefore
 cannot establish compatibility of the original ARM64 client path. Preserve the
 exact client and Core artifact identities and verify any supported host or new
 candidate independently; do not substitute libraries or weaken isolation.
+
+## SI-20 · Separate ARM64 source-built compatibility candidate
+
+Stock ARM64 22.04 supports the generated PID-adoption prerequisite but the
+original 226da3ae Core and pinned Rust TUI artifacts require GLIBC_2.39. Stock
+24.04 and 26.04 ARM64 returned setgroups EACCES for that prerequisite. None of
+these observations permits changing host policy or treating an unexecuted
+client as qualified.
+
+A separately reviewed feasibility study may build new, unpublished ARM64 Core
+and TUI artifacts on normal stock 22.04 from exact independently verified source
+revisions 226da3aee5042725c6b0a23f7a92ddd2159bf30d and
+378f5e462b4eaef8108e9d4a6fbd6e209011de70, respectively, with locked,
+source-bound toolchains and generated private inputs. Verify both artifact
+inventories, per-image digests, target ABI version needs and all relevant
+existing build and custody assertions before proposing any connected trial.
+A generated fixture may bind new artifact hashes explicitly; it must never
+replace, relabel or infer success for the original published artifacts.
+
+No client execution, new trigger, user-workspace migration, library or runner
+policy modification, publication, deployment or release is authorized by this
+feasibility design. Any candidate, source/build binding, trigger and subsequent
+connected proof require separate distinct review and explicit evidence; all
+SI-10 isolation and identity gates remain mandatory.
