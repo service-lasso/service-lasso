@@ -292,3 +292,21 @@ observations separately. Missing stage data stays unavailable; no product,
 client, host-policy, compatibility or release conclusion follows. The exact
 updated implementation and both-host workflow require distinct review before
 execution.
+
+## SI-17 · Closed libc compatibility observation
+
+Separately recorded ELF inspection for the exact 226da3ae artifacts reports a
+non-weak GLIBC_2.39 version need for the ARM64 launcher, gateway and custodian;
+the corresponding x64 2.39 need is marked weak, while both APIs require 2.34.
+Stock Ubuntu 22.04 supplies glibc 2.35. This build/target mismatch is relevant
+to distribution compatibility, but the earlier unavailable receipt alone does
+not establish the observed initialization failure's cause.
+
+A separately reviewed SI-15/16 diagnostic may report the bounded controller
+libc version inside its existing PID1 namespace and classify only the exact
+GLIBC_2.39-missing loader message from private bounded initialization stderr.
+Never emit raw stderr, paths or credentials, and do not claim a failed target
+loaded the controller's libc. Preserve earlier receipts and every source,
+namespace, custody and no-client boundary. This is not permission to modify
+host libraries or settings, relax isolation, or infer platform/release readiness.
+Exact updated implementation and workflow require distinct review before run.
