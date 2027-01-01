@@ -625,3 +625,12 @@ observations around the existing operations, without adding a wait, extending
 the single deadline, inspecting or naming arbitrary processes, or changing
 cleanup. Preserve the original result; missing, malformed or uncertain evidence
 remains unavailable. No prior reader or generated workspace trial follows.
+
+The reviewed ARM64 diagnostic at 273a9d96 observed a positive deadline at
+entry to the existing Job-empty wait, followed by raised Job wait and capture
+settlement calls; cleanup remains unverified. A separately reviewed current-only
+follow-up may record fixed categories from the existing active-count, held-exit,
+deadline and cleanup calls, without issuing extra process queries, changing
+call ordering, extending the shared deadline, naming members, or treating forced
+cleanup as success. Missing observations remain unavailable and prior receipts
+remain separate. No prior reader, workspace fixture or product claim follows.
