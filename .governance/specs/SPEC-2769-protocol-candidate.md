@@ -423,3 +423,11 @@ the directory recheck; keep those values separate and add a generated mixed
 file/directory baseline. Preserve the unexpected rename as an unresolved
 custody failure, not evidence of a safe held root. Any further Windows run is
 helper-only, separately reviewed, and cannot enable a reader.
+For the held-root control, the current held directory opens request metadata
+only; Windows attribute-only opens do not establish the ordinary share-denial
+behavior being tested. In generated private fixtures, request the existing
+FILE_LIST_DIRECTORY read right on those held directories, matching the snapshot
+traversal, while retaining no-delete sharing, named/held checks and the unchanged
+rename-refusal control. This is a source-supported explanation, not a native
+success or proof against preexisting handles. Preserve the original rename
+failure and all pending runs; any new helper-only run requires distinct review.
