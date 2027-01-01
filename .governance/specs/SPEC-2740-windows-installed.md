@@ -506,3 +506,11 @@ missing or ambiguous witness is unavailable. No process path, raw tool output
 or credentials leave the fixture. This diagnostic does not alter the earlier
 single-file experiment's no-execution rule, modify the installed producer, or
 establish full Core C dependency, ABI, installed or release qualification.
+
+An exception after a suspended owned Job root has resumed can occur after it
+has already created descendants. Constructor failure cleanup must terminate the
+exclusively assigned Job and, before releasing held identities, verify root
+exit and Job active-process-zero within its existing bounded cleanup window.
+Missing or uncertain disposal remains unavailable and cannot authorize later
+work. Exercise a native injected post-resume failure with an observed generated
+child, and preserve the original exception and normal success behavior.

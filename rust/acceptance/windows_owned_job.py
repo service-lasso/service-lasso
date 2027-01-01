@@ -127,6 +127,10 @@ class OwnedJob:
                     else:
                         self.process.kill()
                     self.process.wait(timeout=10)
+                    if assigned:
+                        # Resume may already have created descendants. Do not
+                        # release identities until the owned Job is empty.
+                        self.wait_empty([self.bound] if self.bound is not None else [], 10)
             finally:
                 try:
                     if self.bound is not None:
