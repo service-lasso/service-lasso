@@ -431,3 +431,11 @@ traversal, while retaining no-delete sharing, named/held checks and the unchange
 rename-refusal control. This is a source-supported explanation, not a native
 success or proof against preexisting handles. Preserve the original rename
 failure and all pending runs; any new helper-only run requires distinct review.
+The 684e5c6a ARM64 helper-only run passed four of five controls, including
+held-root rename refusal, but did not refuse an already-open WRITE_DAC-only
+handle; no reader ran. Ordinary share masks do not establish exclusion of
+security-descriptor changes through such a handle. Preserve this result and
+retain the security-writer control as a failure; neither before/after descriptor
+comparison nor the generated-root premise proves preexisting writer exclusion.
+A custody design or separately scoped observation needs review before any
+Windows prior-reader trial. The x64 job remains a separate pending result.
