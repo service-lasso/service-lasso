@@ -4,7 +4,11 @@
 #[cfg(test)]
 mod cold;
 mod fresh_archive;
+#[cfg(target_os = "linux")]
+mod fresh_cache;
 pub use fresh_archive::{VerifiedOperatorArchive, verify_fresh_operator_archive};
+#[cfg(target_os = "linux")]
+pub use fresh_cache::FreshOperatorCache;
 mod operator;
 mod selected_key;
 pub use selected_key::{SelectedOperatorKey, selected_operator_key};

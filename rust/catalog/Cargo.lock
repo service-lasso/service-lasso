@@ -561,6 +561,7 @@ version = "0.1.0"
 dependencies = [
  "flate2",
  "fs2",
+ "libc",
  "reqwest",
  "ring",
  "serde",
