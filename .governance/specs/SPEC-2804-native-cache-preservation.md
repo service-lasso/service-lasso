@@ -353,3 +353,15 @@ must remain unmodified. This is no product classifier, existing-cache validity,
 shared claim, concurrent initialization, old-dispatcher, handoff or cross-host
 qualification. Exact implementation, native controls and workflow require
 distinct review; never point this generated-only control at user data.
+
+## P24 · Windows generated marker subset
+
+A separately reviewed Windows ARM64 generated control may run the P23 actual
+native, empty, legacy-shaped, malformed-marker and non-directory cases with
+held root identity and before/after generated tree observations. Because P23's
+redirected and unreadable controls are Unix-only, report those Windows cases as
+unavailable, never as passed. A successful test process must prove the intended
+single test ran, and its fixed receipt may state only the covered subset. This
+is test-only, not product selection, mutation freedom under concurrent writers,
+Windows ACL custody or shared-claim qualification. Exact source/workflow and
+closed output require distinct review before native execution.
