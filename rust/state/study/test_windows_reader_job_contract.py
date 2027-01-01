@@ -80,6 +80,7 @@ class FailureOrder(unittest.TestCase):
         self.job.thread_pid = Mock(return_value=123)
         self.job.resume = Mock(return_value=1)
         self.job.terminate = Mock(return_value=True)
+        self.job.OwnedJob.wait_empty_until = Mock()
         process = Mock(pid=123, _handle=1)
         process.poll.return_value = None
         self.job.subprocess.Popen = Mock(return_value=process)
@@ -88,6 +89,85 @@ class FailureOrder(unittest.TestCase):
         self.job.resume.assert_not_called()
         self.job.terminate.assert_called_once()
         process.wait.assert_called_once()
+        args = self.job.OwnedJob.wait_empty_until.call_args.args
+        self.assertEqual(args[0], [])
+        self.assertGreater(args[1] - self.job.time.monotonic(), 0)
+        self.assertLessEqual(args[1] - self.job.time.monotonic(), 10)
+
+    def test_after_resume_constructor_failure_drains_job_before_closing(self):
+        self.job.set_job = Mock(return_value=True)
+        def read_policy(handle, kind, pointer, size, returned):
+            ctypes.cast(pointer, ctypes.POINTER(self.job.ExtendedLimits)).contents.basic.flags = 0x2000
+            return True
+        def membership(handle, job, pointer):
+            ctypes.cast(pointer, ctypes.POINTER(self.job.wintypes.BOOL)).contents.value = 1
+            return True
+        self.job.query = read_policy; self.job.in_job = membership
+        self.job.assign = Mock(return_value=True)
+        self.job.open_thread = Mock(return_value=2)
+        self.job.sole_thread = Mock(return_value=3)
+        self.job.thread_pid = Mock(return_value=123)
+        self.job.resume = Mock(return_value=1)
+        self.job.terminate = Mock(return_value=True)
+        self.job.close = Mock(side_effect=[False, True])
+        self.job.OwnedJob.wait_empty_until = Mock()
+        process = Mock(pid=123, _handle=1); process.poll.return_value = None
+        self.job.subprocess.Popen = Mock(return_value=process)
+        held = Mock()
+        with self.assertRaises(ValueError):
+            self.job.OwnedJob(['generated'], before_resume=lambda pid: held)
+        self.job.resume.assert_called_once()
+        self.job.terminate.assert_called_once()
+        args = self.job.OwnedJob.wait_empty_until.call_args.args
+        self.assertEqual(args[0], [held])
+        self.assertGreater(args[1] - self.job.time.monotonic(), 0)
+        self.assertLessEqual(args[1] - self.job.time.monotonic(), 10)
+        held.close.assert_called_once()
+
+    def test_abort_uses_one_shared_deadline(self):
+        job = object.__new__(self.job.OwnedJob)
+        job.handle = 1
+        job.process = Mock()
+        job.active = Mock(return_value=1)
+        job.wait_empty_until = Mock()
+        job.close = Mock()
+        self.job.terminate = Mock(return_value=True)
+        with patch.object(self.job.time, 'monotonic', side_effect=[0, 4, 7]):
+            job.abort([], timeout=10)
+        job.process.wait.assert_called_once_with(timeout=6)
+        job.wait_empty_until.assert_called_once_with([], 10)
+        job.close.assert_called_once()
+
+    def test_expired_deadline_is_not_reset(self):
+        job = object.__new__(self.job.OwnedJob)
+        job.handle = 1
+        job.process = Mock()
+        job.active = Mock(return_value=1)
+        job.close = Mock()
+        self.job.terminate = Mock(return_value=True)
+        with patch.object(self.job.time, 'monotonic', side_effect=[0, 4, 11]):
+            with self.assertRaisesRegex(ValueError, 'did not become empty'):
+                job.abort([], timeout=10)
+        job.close.assert_not_called()
+
+    def test_final_slow_observation_cannot_pass_after_deadline(self):
+        job = object.__new__(self.job.OwnedJob)
+        job.active = Mock(return_value=0)
+        held = Mock(); held.exited.return_value = True
+        with patch.object(self.job.time, 'monotonic', side_effect=[9, 11]):
+            with self.assertRaisesRegex(ValueError, 'deadline'):
+                job.wait_empty_until([held], 10)
+        held.exited.assert_called_once_with(0)
+
+    def test_late_close_is_not_a_timely_abort(self):
+        job = object.__new__(self.job.OwnedJob)
+        job.handle = 1; job.process = Mock(); job.active = Mock(return_value=1)
+        job.wait_empty_until = Mock(); job.close = Mock()
+        self.job.terminate = Mock(return_value=True)
+        with patch.object(self.job.time, 'monotonic', side_effect=[0, 4, 11]):
+            with self.assertRaisesRegex(ValueError, 'deadline'):
+                job.abort([], timeout=10)
+        job.close.assert_called_once()
 
 if __name__ == '__main__':
     unittest.main()

@@ -75,6 +75,13 @@ def failure():
     raise ctypes.WinError(ctypes.get_last_error())
 
 
+def remaining(deadline):
+    value = deadline - time.monotonic()
+    if value <= 0:
+        raise ValueError("owned Job deadline expired")
+    return value
+
+
 def sole_thread(pid):
     snap = snapshot(4, 0)  # TH32CS_SNAPTHREAD
     if snap == INVALID:
@@ -153,12 +160,18 @@ class OwnedJob:
             # controller. Preserve failure even if cleanup succeeds.
             try:
                 if self.process is not None:
+                    deadline = time.monotonic() + 10
                     if assigned:
                         if not terminate(self.handle, 1):
                             self.process.kill()
                     else:
                         self.process.kill()
-                    self.process.wait(timeout=10)
+                    self.process.wait(timeout=remaining(deadline))
+                    if assigned:
+                        # A resumed process may have descendants even when
+                        # construction fails. Verify the entire Job drained
+                        # before closing it; failure remains unavailable.
+                        self.wait_empty_until([self.bound] if self.bound is not None else [], deadline)
             finally:
                 try:
                     if self.bound is not None:
@@ -181,21 +194,26 @@ class OwnedJob:
         return row.active
 
     def wait_empty(self, handles, timeout):
-        deadline = time.monotonic() + timeout
+        return self.wait_empty_until(handles, time.monotonic() + timeout)
+
+    def wait_empty_until(self, handles, deadline):
         while time.monotonic() < deadline:
             if self.active() == 0 and all(handle.exited(0) for handle in handles):
+                remaining(deadline)  # Slow final observations cannot extend the budget.
                 return
-            time.sleep(.02)
+            time.sleep(min(.02, remaining(deadline)))
         raise ValueError("owned job did not become empty")
 
     def abort(self, handles, timeout=15):
         # The unnamed job received only this suspended, controller-created
         # root and its descendants. Forced cleanup never counts as a pass.
+        deadline = time.monotonic() + timeout
         if self.active() and not terminate(self.handle, 1):
             failure()
-        self.process.wait(timeout=timeout)
-        self.wait_empty(handles, timeout)
+        self.process.wait(timeout=remaining(deadline))
+        self.wait_empty_until(handles, deadline)
         self.close()
+        remaining(deadline)
 
     def close(self):
         if self.active() != 0:
