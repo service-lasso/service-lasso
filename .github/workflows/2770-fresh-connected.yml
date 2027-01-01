@@ -24,9 +24,6 @@ jobs:
             artifact: '18317849632'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
-    env:
-      CARGO_TARGET_DIR: ${{ runner.temp }}/si10-fixture-target
-      CARGO_BUILD_BUILD_DIR: ${{ runner.temp }}/si10-fixture-build
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
@@ -60,6 +57,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh api repos/service-lasso/service-lasso/actions/artifacts/${{ matrix.artifact }}/zip > "$RUNNER_TEMP/si10-candidate.zip"
       - name: Build generated service fixture from pinned source
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/si10-fixture-target
+          CARGO_BUILD_BUILD_DIR: ${{ runner.temp }}/si10-fixture-build
         run: |
           test ! -e "$CARGO_TARGET_DIR"
           test ! -e "$CARGO_BUILD_BUILD_DIR"
@@ -86,6 +86,8 @@ jobs:
           assert b == {'schema':'service-lasso.si10-pid-control.v1','qualified':False,'parentDeathObserved':True}
           PYCODE
       - name: Run reviewed generated proof
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/si10-fixture-target
         run: |
           umask 077
           python3 -IB study/rust/launcher/packaging/si10/main.py --source "$GITHUB_WORKSPACE/candidate" --fixture "$CARGO_TARGET_DIR/${{ matrix.triple }}/release/lasso-process-fixture" --build-record "$RUNNER_TEMP/si10-build.json" --artifact-zip "$RUNNER_TEMP/si10-candidate.zip" --target '${{ matrix.target }}' > "$RUNNER_TEMP/si10-receipt.json"
