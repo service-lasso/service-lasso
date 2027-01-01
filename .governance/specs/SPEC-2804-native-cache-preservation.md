@@ -24,3 +24,36 @@ and crash/interruption on each claimed native host. Any change outside launcher
 selection requires explicit scope reconciliation before implementation. A
 concrete protocol and its exact implementation require distinct architecture
 review before code or trial.
+
+## P5 · Proposed ephemeral directory-handle claim (review pending)
+
+Candidate protocol: open the selected physical workspace directory without
+following redirects and acquire an exclusive OS-backed lock on that directory's
+held handle. No pathname lock, persistent marker or lock file is added. All
+fresh native admission paths, including direct gateway and the launcher's fresh
+workspace helper, must acquire this same claim before enumerating or creating
+native state and retain it until the native lane is durably established or
+admission fails. A first legacy-cache creator holds the same claim from its
+identity-bound root check through the exclusive cache creation; it refuses if
+native state is present or ambiguous. An existing valid legacy cache follows its
+existing behavior, and explicit fresh bindings keep precedence.
+
+For an absent final root, create it exclusively as a private directory, reopen
+and identity-bind it before attempting the claim; if another owner wins the
+claim, revalidate its result under the held claim. A pre-existing empty root is
+opened and identity-bound without reclassification. Recheck the named root
+against the held handle before publication. The first claimant may leave only
+its normally permitted native or legacy state; a process death releases its OS
+claim, and any partial or ambiguous existing state is refused under existing
+rules without cleanup or adoption. A legacy winner is not relabeled as native;
+a native winner blocks new legacy creation. No assumption is made about
+unmanaged writers or hostile concurrent replacement.
+
+The directory-handle claim is not yet proven portable. Before product code,
+a separately reviewed generated-only native control must verify real exclusive
+contention, nonblocking refusal, release after normal close and forced process
+exit, identity binding and no persistent entries on Linux and Windows x64 and
+ARM64. Unsupported or ambiguous host behavior blocks this protocol; it must not
+silently fall back to an unlocked check. If the primitive cannot meet the
+contract on a required host, revise the architecture rather than claim parity.
+The control is no product, migration, loader or release evidence.
