@@ -461,3 +461,17 @@ reopen, unchanged historical cache data, both CLI and attached TUI, service/data
 identity and retained-supervisor resume. Preserve all original failures. Exact
 platform layout, classifier, code and native controls require distinct review
 before wiring or claiming the journey works.
+
+## D20 · Live marker observation without reading the lease file
+
+The e3f4439e Windows ARM64 job 164562664801 reached the native case after the
+private parent, empty and legacy cases, then failed with OS error 33. That case
+snapshots file bytes while a native lease is live, so the failure does not show
+whether the subsequent marker observation was reached. Preserve the result.
+
+A separately reviewed generated test may observe marker presence and held/named
+root identity while the owner lease is live without reading the locked lease
+file. After verified owner close, retain the full before/after byte and metadata
+comparison for the marker observation. Do not claim full live-tree byte equality
+from the live check. Native validation, case stages and all owner checks remain
+unchanged. Exact source and host workflow require distinct pre-execution review.
