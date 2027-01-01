@@ -614,3 +614,14 @@ Multiple installations, missing inputs, or uncertain custody remain unavailable.
 The image inventory is a prerequisite observation, not proof of selected or
 invoked tools. Exact candidate and native workflow require separate review;
 no prior reader or fixture execution is authorized by this correction.
+
+The separately reviewed ARM64 run at 759a8dd5 held and rechecked selected
+constructed inputs, observed a zero Cargo wait result, and then reported the
+coarse `job-empty` stage with cleanup unverified. That stage also covers later
+image/configuration/output checks, so it does not establish active membership,
+deadline exhaustion or successful cleanup. A separately reviewed current-only
+diagnostic may record closed, nonthrowing substage and deadline-at-entry
+observations around the existing operations, without adding a wait, extending
+the single deadline, inspecting or naming arbitrary processes, or changing
+cleanup. Preserve the original result; missing, malformed or uncertain evidence
+remains unavailable. No prior reader or generated workspace trial follows.
