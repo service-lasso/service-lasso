@@ -276,3 +276,19 @@ paths, credentials or fixture contents, alter host policy, or infer a cause from
 an unavailable result. A failed or ambiguous cleanup stays unverified. This is
 attribution only, not client, product, compatibility or release qualification.
 Exact implementation and workflow require distinct review before execution.
+
+## SI-16 · Initialization attribution on stock ARM64
+
+The separate SI-14 stock 22.04 ARM64 run 53102586625 passed both PID controls
+but reported initialization unavailable and cleanup unverified (artifact
+18387595336); no client ran. Preserve it independently of the x64 first-owner
+failure and all prior results.
+
+The reviewed SI-15 no-client stage diagnostic may also run on the matching
+stock 22.04 ARM64 host and exact ARM64 source/build fixture. It must include an
+explicit initialization outcome before owner stages, retain the same namespace,
+capability, source and custody requirements, and preserve primary and cleanup
+observations separately. Missing stage data stays unavailable; no product,
+client, host-policy, compatibility or release conclusion follows. The exact
+updated implementation and both-host workflow require distinct review before
+execution.
