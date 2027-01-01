@@ -40,3 +40,12 @@ A subsequent private, unmerged combination of #2539 at 30f4438c, #2480 at
 canonical generated fixture (two observations, reopen, nine refusals). This
 is integration evidence only: each dependency must still land, the formal
 candidate must be reviewed and checked, and #2675 requires its verified archive.
+
+A later Linux x64 source-only composition recorded the same canonical bundle
+result with the current individual dependency candidates, alongside the
+#2675 comparison and continuity controls. Its separately retained input and
+combined receipt SHA-256 values are respectively
+`e874dcf0cf8987f9ca2756a05a4d908af2f8237f2511ab0fc0408b9ab10dd3dc` and
+`5e9559b8189af5a7f6d742cee1411d8d059613bb29ac9edb2f1a9e22ae976965`.
+The composition is unmerged, has no installed archive, and does not waive the
+independent landings, formal candidate proof or hosted checks.
