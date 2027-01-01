@@ -70,6 +70,8 @@ on:
       - rust/acceptance/windows_signed_cargo_identity.py
       - rust/acceptance/test_windows_signed_cargo_identity.py
       - rust/acceptance/windows_interrupted_update.py
+      - rust/acceptance/windows_interrupted_substage.py
+      - rust/acceptance/test_windows_interrupted_substage.py
       - rust/acceptance/windows_update_signing.py
       - rust/acceptance/test_windows_update_signing.py
       - rust/acceptance/fixtures/hold_update.rs
@@ -146,6 +148,8 @@ on:
       - rust/acceptance/windows_signed_cargo_identity.py
       - rust/acceptance/test_windows_signed_cargo_identity.py
       - rust/acceptance/windows_interrupted_update.py
+      - rust/acceptance/windows_interrupted_substage.py
+      - rust/acceptance/test_windows_interrupted_substage.py
       - rust/acceptance/windows_update_signing.py
       - rust/acceptance/test_windows_update_signing.py
       - rust/acceptance/fixtures/hold_update.rs
@@ -180,6 +184,8 @@ jobs:
         run: python -B rust/acceptance/test_windows_tui_builder.py
       - name: Verify closed artifact upload allowlist
         run: python -B rust/acceptance/test_windows_artifact_allowlist.py
+      - name: Exercise closed interruption substage controls
+        run: python -B rust/acceptance/test_windows_interrupted_substage.py
       - name: Exercise closed partial receipt and workspace controls
         run: python -B rust/acceptance/test_windows_partial_progress.py
       - name: Verify native host and interpreter
@@ -324,6 +330,7 @@ jobs:
             ${{ runner.temp }}/packages/launcher-diagnostic.json
             ${{ runner.temp }}/packages/keyboard-diagnostic.json
             ${{ runner.temp }}/packages/interrupted-diagnostic.json
+            ${{ runner.temp }}/packages/interrupted-substage.json
             ${{ runner.temp }}/packages/signed-diagnostic.json
             ${{ runner.temp }}/packages/keyboard-progress.json
             ${{ runner.temp }}/packages/signed-partial.json

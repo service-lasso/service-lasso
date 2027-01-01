@@ -361,3 +361,11 @@ measurement does not execute the linker, change the 64 MiB admission cap,
 accept an image, or qualify a comparison. Unknown measurement or identity
 failure remains unavailable. Cover bucket boundaries and invalid values, and
 retain each native host's receipt independently.
+
+For the next interrupted-update native trial, preserve the original diagnostic
+and add a separate closed reopen substage receipt identifying gateway acquisition,
+ready event, baseline child identity, journal reconciliation, replay, or final
+data checks. A receipt reports only a fixed category, without paths, raw errors,
+credentials or fixture data. It does not change cleanup, replay, recovery or
+qualification gates. Retain the prior two-host reopen failure and test unknown
+and malformed categories; successful recovery still requires native evidence.

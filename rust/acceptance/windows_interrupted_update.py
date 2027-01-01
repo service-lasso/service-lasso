@@ -78,7 +78,7 @@ def run(home, output, sources, pins, host, inputs):
     owner = None
     thread = None
     handles = []
-    stage, primary = "preparation", None
+    stage, primary, reopen_substage = "preparation", None, None
     def launch():
         nonlocal job, owner, thread
         job = OwnedJob(argv, cwd=root, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
@@ -220,18 +220,24 @@ def run(home, output, sources, pins, host, inputs):
         # Preserve the signed offer while preventing another polling attempt.
         (install / "offer.json").rename(install / "interrupted-offer.retained.json")
         stage = "reopen"
+        reopen_substage = "gateway-acquisition"
         events, reopened = launch()
+        reopen_substage = "ready-event"
         recovered = event(events, "ready")
+        reopen_substage = "baseline-child"
         restored = child(reopened, recovered["pid"], baseline_path, baseline_sha); handles.append(restored)
+        reopen_substage = "journal"
         journal = snapshot()
         require(journal["trial"] is None and journal["active"] == baseline and candidate_sha in journal["quarantine"],
                 "trial recovery state")
+        reopen_substage = "replay"
         url = urlsplit(recovered["api"])
         require(url.scheme == "http" and url.hostname == "127.0.0.1" and url.port
                 and not (url.path or url.query or url.fragment or url.username or url.password), "recovered endpoint")
         replayed = request(replay["path"], replay["body"])
         require(replayed["data"]["kind"] == "accepted" and replayed["data"]["operation"]["operationId"] == operation_id,
                 "replay identity")
+        reopen_substage = "data"
         require(request("/api/health")["status"] == "ok" and (data / "first").read_bytes() == b"ok"
                 and (data / "effects").read_bytes() == b"x", "recovered data or replay")
         require(digest(state_tool) == state_tool_sha and digest(hold_source) == source_sha and digest(hold) == candidate_sha,
@@ -293,5 +299,8 @@ def run(home, output, sources, pins, host, inputs):
             diagnostic = dict(primary=primary, cleanup=cleanup, ownerExitCode=owner_code,
                               stderrClass="not-captured", fixtureDisposition="ephemeral-not-exported")
             (output / "interrupted-diagnostic.json").write_text(json.dumps(diagnostic), encoding="utf-8")
+            if primary is not None and primary["stage"] == "reopen":
+                import windows_interrupted_substage
+                windows_interrupted_substage.write(output / "interrupted-substage.json", reopen_substage)
         if primary is None and cleanup:
             raise ValueError("owned interruption cleanup failed")
