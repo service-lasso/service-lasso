@@ -21,7 +21,7 @@ class Build(unittest.TestCase):
         module=load();events=[]
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);source=root/'source';source.mkdir();scratch=root
-            target=root/'target';build=root/'build';cargo=root/'cargo.exe';home=root/'cargo-home'
+            target=root/'target';build=root/'build';cargo=root/'cargo.exe';home=root/'cargo-home';home.mkdir()
             class Image:
                 def __init__(self,*args):events.append('image')
                 def bind_process(self,pid):return object()
@@ -51,5 +51,20 @@ class Build(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);source=root/'source';source.mkdir();target=root/'target';target.mkdir()
             with self.assertRaises(ValueError):module.build(source,target,root/'build',root/'cargo.exe','a'*64,root/'home',root)
+
+    def test_ancestor_cargo_configuration_refuses_unchanged(self):
+        module=load()
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);source=root/'source';source.mkdir()
+            config=root/'.cargo';config.mkdir();entry=config/'config.toml';entry.write_bytes(b'preserve')
+            with self.assertRaises(ValueError):module.refuse_ancestor_config(source)
+            self.assertEqual(entry.read_bytes(),b'preserve')
+
+    def test_cargo_home_configuration_refuses_unchanged(self):
+        module=load()
+        with tempfile.TemporaryDirectory() as tmp:
+            home=Path(tmp)/'cargo-home';home.mkdir();entry=home/'config';entry.write_bytes(b'preserve')
+            with self.assertRaises(ValueError):module.refuse_cargo_home_config(home)
+            self.assertEqual(entry.read_bytes(),b'preserve')
 
 if __name__=='__main__':unittest.main()

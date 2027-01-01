@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import platform
+import stat
 import subprocess
 import time
 
@@ -11,6 +12,35 @@ from windows_reader_job import OwnedJob, remaining
 
 ENVIRONMENT = ('SystemRoot','WINDIR','PATH','USERPROFILE','RUSTUP_HOME','RUSTUP_TOOLCHAIN',
                'ProgramFiles','ProgramFiles(x86)','ProgramW6432','PROCESSOR_ARCHITECTURE','ComSpec')
+
+def refuse_ancestor_config(source):
+    for ancestor in (source, *source.parents):
+        directory = ancestor / '.cargo'
+        try:
+            info = directory.lstat()
+        except FileNotFoundError:
+            continue
+        if (not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode)
+                or getattr(info, 'st_file_attributes', 0) & 0x400):
+            raise ValueError('cargo configuration unavailable')
+        for name in ('config','config.toml'):
+            try:
+                (directory / name).lstat()
+            except FileNotFoundError:
+                continue
+            raise ValueError('cargo configuration unavailable')
+
+def refuse_cargo_home_config(home):
+    info = home.lstat()
+    if (not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode)
+            or getattr(info, 'st_file_attributes', 0) & 0x400):
+        raise ValueError('cargo configuration unavailable')
+    for name in ('config','config.toml'):
+        try:
+            (home / name).lstat()
+        except FileNotFoundError:
+            continue
+        raise ValueError('cargo configuration unavailable')
 
 def build(source, target, build_dir, cargo, cargo_digest, cargo_home, scratch, timeout=600):
     paths = tuple(Path(p) for p in (source,target,build_dir,cargo,cargo_home,scratch))
@@ -24,6 +54,8 @@ def build(source, target, build_dir, cargo, cargo_digest, cargo_home, scratch, t
     machine=platform.machine().lower()
     if machine not in ('amd64','x86_64','arm64','aarch64'):
         raise ValueError('fixture build unavailable')
+    refuse_ancestor_config(source)
+    refuse_cargo_home_config(cargo_home)
     env={key:os.environ[key] for key in ENVIRONMENT if key in os.environ}
     env.update(CARGO_HOME=str(cargo_home), CARGO_TARGET_DIR=str(target),
                CARGO_BUILD_BUILD_DIR=str(build_dir), CARGO_INCREMENTAL='0',
@@ -40,6 +72,8 @@ def build(source, target, build_dir, cargo, cargo_digest, cargo_home, scratch, t
             raise ValueError('fixture build unavailable')
         job.wait_empty_until([job.bound],deadline)
         image.verify()
+        refuse_ancestor_config(source)
+        refuse_cargo_home_config(cargo_home)
         remaining(deadline)
         observed=True
     finally:
