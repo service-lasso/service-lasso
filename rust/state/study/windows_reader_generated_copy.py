@@ -18,12 +18,9 @@ def unavailable():
             'sourceLinks':'unavailable', 'imageSha256':None}
 
 
-def create(record, target, scratch, directories, source_factory, image_factory, writer_identity, machine):
-    result = unavailable(); stack = ExitStack(); ok = False
+def copy_output(target, scratch, directories, source_factory, image_factory, writer_identity, machine):
+    stack = ExitStack()
     try:
-        if (not bound.valid(record) or record['outcome'] != 'built' or record['cleanup'] != 'observed'
-                or record['waitResult'] != 'zero' or record['requestedLinker'] != 'held-copy'):
-            raise ValueError('build unavailable')
         target, scratch = Path(target), Path(scratch)
         if (not target.is_absolute() or not scratch.is_absolute() or target.parent.resolve(strict=True) != scratch.resolve(strict=True)
                 or target.is_symlink() or not target.is_dir()):
@@ -53,14 +50,24 @@ def create(record, target, scratch, directories, source_factory, image_factory, 
         if source._bytes(source.identity[4]) != original or held._bytes(held.identity[4]) != original:
             raise ValueError('generated image unavailable')
         source.verify(); chain.verify(); held.verify()
-        result.update(outcome='built', processTreeExit='verified', sourceLinks=links, imageSha256=digest)
-        ok = True
-    except BaseException:
-        result = unavailable()
-    finally:
+        stack.close()
+        return links, digest
+    except BaseException as primary:
         try: stack.close()
-        except BaseException: ok = False
-    return result if ok else unavailable()
+        except BaseException as cleanup: raise primary from cleanup
+        raise
+
+
+def create(record, target, scratch, directories, source_factory, image_factory, writer_identity, machine):
+    result = unavailable()
+    try:
+        if (not bound.valid(record) or record['outcome'] != 'built' or record['cleanup'] != 'observed'
+                or record['waitResult'] != 'zero' or record['requestedLinker'] != 'held-copy'):
+            raise ValueError('build unavailable')
+        links,digest=copy_output(target,scratch,directories,source_factory,image_factory,writer_identity,machine)
+        result.update(outcome='built',processTreeExit='verified',sourceLinks=links,imageSha256=digest)
+    except BaseException: return unavailable()
+    return result
 
 
 def main():

@@ -51,6 +51,13 @@ class GeneratedCopy(unittest.TestCase):
                 self.assertEqual((root/'rl5-state-image'/'state-fixture.exe').read_bytes(),b'generated')
                 self.assertTrue(all(row.closed for row in Image.rows))
                 self.assertEqual(copy.create(record,target,root,Chain,Source,Image,writer_identity,'arm64'),copy.unavailable())
+    def test_copy_output_alone_exposes_no_build_or_source_claim(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root,target,_record=self.fixture(temp)
+            evidence=copy.copy_output(target,root,Chain,Source,Image,writer_identity,'arm64')
+            self.assertEqual(evidence,('multiple',hashlib.sha256(b'generated').hexdigest()))
+            self.assertTrue(all(row.closed for row in Image.rows))
+
     def test_rejected_source_chain_precedes_any_path_open(self):
         with tempfile.TemporaryDirectory() as temp:
             root,target,record=self.fixture(temp)
