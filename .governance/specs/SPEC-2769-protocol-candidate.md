@@ -883,3 +883,18 @@ exclusive creation, held/named identities, security/byte rechecks, strict
 reader image, Job, response, snapshot and cleanup gates. No existing workspace,
 arbitrary writer, rollback or product qualification follows. Exact parity,
 negative controls, native APIs and workflow require separate review first.
+
+The separately reviewed 8a76ce47 generated ARM phase study observed all three
+pinned prior sources open the four ordinary/pre-journal shapes and refuse the
+five published-floor shapes with matched snapshots. This remains generated
+host evidence, not arbitrary-writer, rollback, installed or product authority.
+A distinct reviewed x64 create-only study may build current and pinned prior
+fixtures on a fresh native x64 runner under the existing owned-Job, image,
+deadline and source/config gates. Within the same child and only after verified
+build and settlement, hold the exact generated output and create a distinct
+strict single-link native copy; the refactored copy operation alone must not
+assert build exit or source provenance. Keep source/build/target/home/copy roots
+fresh and separate, bind exact source and image hashes in the reviewed workflow,
+run no separate prior-reader inspection and refuse every uncertain cleanup.
+Exact build/copy integration, negative controls and native workflow require
+independent review before execution. Preserve all earlier results and failures.
