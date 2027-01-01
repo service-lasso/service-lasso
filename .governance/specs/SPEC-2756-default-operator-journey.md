@@ -507,6 +507,11 @@ filesystem, network, lock, cache or launch action, and has no default caller
 until D19 layout/custody and #2772-compatible execution are proven. Exact
 encoding, collision behavior and focused controls require distinct review.
 
+An independent generated Linux check at ea8cae4f re-encoded four exact
+legacy/current CLI and TUI selections and matched all four keys, with twelve
+cross-selection mismatches. It did not test held slot admission, collision
+handling, host execution or the default journey.
+
 ## D23 · Unwired held operator-cache prerequisite
 
 A separately reviewed Linux catalog slice may introduce the exact held-cache
