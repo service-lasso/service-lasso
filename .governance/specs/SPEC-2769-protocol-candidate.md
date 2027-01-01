@@ -841,3 +841,17 @@ unknown exit or cleanup failure refuses. No existing workspace is selected.
 This control cannot establish which object caused an earlier owner error,
 prior-reader recovery, arbitrary-writer safety or product qualification. Exact
 controller, negative controls and workflow require independent review first.
+
+The separate cf57d232 ARM unseeded control observed the pinned prior reader
+open both current-created and prior-created fresh roots with matched snapshots.
+It does not identify the object behind the earlier seeded ordinary owner error.
+A separately reviewed same-root generated control may inspect a fresh current-
+created root, add only the two exact existing seed files, and inspect it again
+with the same held prior image and unchanged Job/exit/cleanup checks. Compare
+held snapshots around each inspection and verify the seed delta consists only
+of the intended bounded file bytes and the containing directory's permitted
+write-time change. Emit fixed opened/owner categories only; uncertainty,
+unexpected seed mutation or cleanup failure refuses. Preserve the separate
+prior-created unseeded result, all earlier failures and no arbitrary-writer,
+causal-object, recovery or product claim. Exact control and workflow require
+independent review before execution.
