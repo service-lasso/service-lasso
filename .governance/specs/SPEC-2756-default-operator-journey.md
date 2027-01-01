@@ -495,3 +495,14 @@ journey claim. Preserve exact role/host/pin, archive and executable checks and
 all existing negative controls. Verify existing Installer behavior and the
 copied source/test equivalence; review exact code and focused results before
 delivery. This does not transfer #2772 ownership or resolve its pending gates.
+
+## D22 · Unwired selected-cache key prerequisite
+
+A separately reviewed, pure catalog helper may encode the validated complete
+operator selection in a bounded, versioned canonical record and derive a
+lookup digest. The full record remains necessary for collision refusal; the
+digest alone is never authority. Distinct roles, hosts and pins must remain
+distinct and invalid or oversized selections refuse. The helper performs no
+filesystem, network, lock, cache or launch action, and has no default caller
+until D19 layout/custody and #2772-compatible execution are proven. Exact
+encoding, collision behavior and focused controls require distinct review.
