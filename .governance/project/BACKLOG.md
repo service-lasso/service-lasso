@@ -2356,7 +2356,8 @@ and #2517 prepared checkout remain separate, unsupported boundaries.
 
 - #2464 follow-up — SPEC-2464 C4: distinguish late fixture-owned cleanup from refusal mutation in postmerge crash trial using bounded closed observation and unchanged byte-tree assertions.
 
-- #2778: Native operator v2 certificate inventory; SPEC-2778 NC1–NC3.
+- #2778: Native operator v2 certificate inventory; SPEC-2778 NC1–NC4.
 - #2782 · Development · SPEC-2782 S1–S3 · Correct catalog test certificate KeyUsage encoding.
 
-- #2622 · SPEC-2622 C1–C3 · Serve fixed certificate validity rows to the Rust TUI.
+- #2622 · SPEC-2622 C1–C4 · Serve fixed certificate validity rows to the Rust TUI.
+- #2787 — SPEC-2787 B1–B2 covers current and prior Cargo output separation and catalog probe placement in the installed rehearsal.
