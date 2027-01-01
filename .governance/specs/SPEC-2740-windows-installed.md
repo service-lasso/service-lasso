@@ -543,6 +543,14 @@ boundary. A separately triggered native workflow runs
 both host architectures and preserves failures; no one host qualifies the
 installed product or the full Core ABI.
 
+ARM64 generated run 53122457306 reached artifact inspection after both default
+Cargo phases and their Job exits, but failed before the alternative. Preserve
+that failure and its unknown disposition. A follow-up may retain a separate
+closed artifact substage for discovery, held identity, bounded reads, member
+matching and recheck, including separate generated-executable identity, native
+image and held recheck boundaries; it must not reveal paths, names beyond fixed categories,
+or raw errors, or treat the failed observation as a successful comparison.
+
 The installed keyboard fixture must establish that its generated Windows
 APPDATA parent and `service-lasso-tui` leaf are available to the actual client,
 without changing an occupied or foreign leaf. Record a closed observation of

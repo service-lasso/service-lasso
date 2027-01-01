@@ -14,10 +14,11 @@ sys.path.insert(0, str(RECIPE / 'rust/acceptance'))
 PHASE = 'setup'
 
 
-def run(host, receipt_path):
+def run(host, receipt_path, detail_path):
     global PHASE
     import installed_windows_inputs as inputs
     import windows_cargo_linker_artifacts as artifacts
+    import windows_cargo_linker_artifact_diagnostic as artifact_diagnostic
     import windows_cargo_linker_copy as copy_module
     import windows_cargo_linker_env as environment
     import windows_cargo_linker_fixture as fixture
@@ -46,6 +47,7 @@ def run(host, receipt_path):
     root = Path(tempfile.mkdtemp(prefix='cargo-linker-', dir=os.environ['RUNNER_TEMP'])).resolve()
     env = environment.build(os.environ, root, compiler)
     details = {}
+    artifact_observations = {}
     with ExitStack() as stack:
         _, cargo_chain = hold_directory_chain(stack, cargo.parent)
         cargo_file = stack.enter_context(HeldPath(cargo, False))
@@ -83,6 +85,7 @@ def run(host, receipt_path):
             current = {'stage': 'setup', 'phaseStage': 'not-attempted', 'checkWitness': 'unavailable', 'buildWitness': 'unavailable'}
             details[name] = current
             disposition = 'unknown'
+            artifact_stage = None
             try:
                 target, build_root = sequence.roots(root, name)
                 case_env = dict(env, CARGO_TARGET_DIR=str(target), CARGO_BUILD_BUILD_DIR=str(build_root))
@@ -112,13 +115,25 @@ def run(host, receipt_path):
                     if name == 'triple-linker' and not witness: raise ValueError('linker witness unavailable')
                 if not messages.paired(*projections): raise ValueError('cargo phase mismatch')
                 current['stage'] = 'artifacts'
-                artifact = artifacts.inspect(build_root / triple, host)
+                try:
+                    artifact = artifacts.inspect(build_root / triple, host)
+                except artifacts.ArtifactFailure as error:
+                    artifact_observations[name] = 'archive-' + error.stage
+                    raise
                 executable = target / triple / 'release/native_archive_observation.exe'
+                artifact_stage = 'executable-chain'
                 _, exe_chain = hold_directory_chain(stack, executable.parent)
+                artifact_stage = 'executable-hold'
                 with HeldPath(executable, False) as image:
-                    raw = provenance_module.file_bytes(executable, host)
+                    artifact_stage = 'executable-read'
+                    with executable.open('rb') as stream:
+                        raw = stream.read(provenance_module.LIMIT + 1)
+                    if not raw or len(raw) > provenance_module.LIMIT:
+                        raise ValueError('generated image unavailable')
+                    artifact_stage = 'executable-native'
                     inputs.native(raw, host)
                     exe_sha = hashlib.sha256(raw).hexdigest()
+                    artifact_stage = 'executable-verify'
                     for item in (*exe_chain, image): item.verify()
                     current['stage'] = 'run'
                     disposition = 'unknown'
@@ -141,6 +156,8 @@ def run(host, receipt_path):
             except BaseException:
                 # Failure outside a Job operation may reflect source/artifact drift;
                 # do not authorize another case from that uncertain state.
+                if current['stage'] == 'artifacts' and artifact_stage is not None:
+                    artifact_observations[name] = artifact_stage
                 if current['stage'] not in {'check', 'build', 'run'}: disposition = 'unknown'
                 return dict(case=name, status='failed', disposition=disposition)
         PHASE = 'comparison'
@@ -157,6 +174,10 @@ def run(host, receipt_path):
                       witnessScope='phase-only', abiQualified=False, installedQualified=False)
     PHASE = 'receipt'
     receipt.write(receipt_path, output)
+    if artifact_observations:
+        if len(artifact_observations) != 1: raise ValueError('artifact diagnostic unavailable')
+        case, stage = next(iter(artifact_observations.items()))
+        artifact_diagnostic.write(detail_path, output, case, stage)
     PHASE = 'gate'
     if len(cases) != 2 or any(row['status'] != 'passed' for row in cases):
         raise ValueError('generated comparison incomplete')
@@ -164,12 +185,12 @@ def run(host, receipt_path):
 
 if __name__ == '__main__':
     try:
-        if len(sys.argv) != 4: raise ValueError('arguments unavailable')
+        if len(sys.argv) != 5: raise ValueError('arguments unavailable')
         temp = Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
         paths = [Path(value) for value in sys.argv[2:]]
-        if any(not path.is_absolute() or path.parent.resolve(strict=True) != temp or path.exists() for path in paths) or paths[0] == paths[1]:
+        if any(not path.is_absolute() or path.parent.resolve(strict=True) != temp or path.exists() for path in paths) or len(set(paths)) != len(paths):
             raise ValueError('receipt paths unavailable')
-        run(sys.argv[1], paths[0])
+        run(sys.argv[1], paths[0], paths[2])
     except BaseException:
         try:
             import re
@@ -180,7 +201,7 @@ if __name__ == '__main__':
                               testSourceRevision=source if re.fullmatch('[0-9a-f]{40}', source) else 'unavailable',
                               runId=run_id if re.fullmatch('[1-9][0-9]*', run_id) else 'unavailable',
                               runAttempt=attempt if re.fullmatch('[1-9][0-9]*', attempt) else 'unavailable')
-            if len(sys.argv) == 4 and paths[1].is_absolute() and paths[1].parent.resolve(strict=True) == temp:
+            if len(sys.argv) == 5 and paths[1].is_absolute() and paths[1].parent.resolve(strict=True) == temp:
                 with paths[1].open('x', encoding='utf-8', newline='\n') as stream:
                     json.dump(diagnostic, stream, separators=(',', ':'), sort_keys=True)
                     stream.flush(); os.fsync(stream.fileno())

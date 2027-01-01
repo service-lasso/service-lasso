@@ -4,7 +4,8 @@ import re
 import unittest
 
 WORKFLOW = Path(__file__).resolve().parents[2] / '.github/workflows/windows-cargo-linker-2740.yml'
-EXPECTED = {'${{ runner.temp }}/cargo-linker.json', '${{ runner.temp }}/cargo-linker-diagnostic.json'}
+EXPECTED = {'${{ runner.temp }}/cargo-linker.json', '${{ runner.temp }}/cargo-linker-diagnostic.json',
+            '${{ runner.temp }}/cargo-artifact-detail.json'}
 
 
 def validate(text):
