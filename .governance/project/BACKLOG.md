@@ -2358,3 +2358,5 @@ and #2517 prepared checkout remain separate, unsupported boundaries.
 
 - #2261 / SPEC-2261 Stdio SDK restart replay proof: exact request replay, changed-step refusal and one durable effect.
 - #2782 · Development · SPEC-2782 S1–S3 · Correct catalog test certificate KeyUsage encoding.
+
+- #2787 — SPEC-2787 B1–B2 covers current and prior Cargo output separation and catalog probe placement in the installed rehearsal.
