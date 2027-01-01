@@ -469,3 +469,20 @@ mount and dependency roster, tool availability, child privilege drop,
 source/fixture custody, failure output, teardown and negative controls. The
 original PID controls must still pass inside the proposed topology. An absent
 facility or denied namespace is unavailable, not permission to weaken it.
+
+## SI-27 · Outer generated PID custody
+
+The SI-26 private-root draft must account for bwrap partial starts, timeouts
+and descendants, not infer complete cleanup from the bwrap leader's exit.
+A separately reviewed outer sacrificial PID namespace may enclose the complete
+bwrap driver, with PID1 and freshly mounted private procfs verified before any
+child is launched. On every return, it must account for only that generated
+namespace, signal remaining owned processes via held pidfds and bounded
+rescans as needed, and prove ECHILD after reparenting. Successful observations
+must still complete both original SI-10 gates and the outer gates. Failure or
+unavailable containment remains unverified and must not count as success.
+The host must wait for the held outer init on parent death or timeout; failure
+to prove namespace teardown blocks execution. Review exact code and controls
+for host/foreign-process exclusion, fork/reparent races, denied signaling,
+partial start, surviving descendants, parent death and bounded timeout before
+any trial. No host settings, product checks or release authority change.
