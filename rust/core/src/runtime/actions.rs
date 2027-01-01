@@ -16,10 +16,14 @@ pub fn supported_run_permissions(declared: Option<&V>) -> bool {
 
 /// Selected by authenticated orchestration, never from caller source metadata.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum CommandOrigin {
+pub enum CommandOrigin<'a> {
     Manual,
     Reload,
     Schedule,
+    DeclaredSchedule {
+        workflow: &'a str,
+        schedule: &'a str,
+    },
 }
 #[derive(Clone, Copy)]
 pub struct CommandInput<'a> {
@@ -27,7 +31,7 @@ pub struct CommandInput<'a> {
     pub inline: Option<&'a V>,
     pub reference_id: Option<&'a str>,
     pub confirmed: bool,
-    pub origin: CommandOrigin,
+    pub origin: CommandOrigin<'a>,
 }
 impl Runtime {
     /// Binds a command declaration and its private input to current workspace
@@ -263,7 +267,7 @@ impl Runtime {
 fn bind_environment(
     env: &mut BTreeMap<String, String>,
     action: &str,
-    origin: CommandOrigin,
+    origin: CommandOrigin<'_>,
     params: &V,
     payload: &action_payload::Payload,
 ) -> Result<()> {
@@ -277,11 +281,23 @@ fn bind_environment(
             "SERVICE_LASSO_RUN_SOURCE",
             match origin {
                 CommandOrigin::Manual | CommandOrigin::Reload => "manual",
-                CommandOrigin::Schedule => "scheduler",
+                CommandOrigin::Schedule | CommandOrigin::DeclaredSchedule { .. } => "scheduler",
             },
         ),
-        ("SERVICE_LASSO_WORKFLOW_ID", ""),
-        ("SERVICE_LASSO_SCHEDULE_ID", ""),
+        (
+            "SERVICE_LASSO_WORKFLOW_ID",
+            match origin {
+                CommandOrigin::DeclaredSchedule { workflow, .. } => workflow,
+                _ => "",
+            },
+        ),
+        (
+            "SERVICE_LASSO_SCHEDULE_ID",
+            match origin {
+                CommandOrigin::DeclaredSchedule { schedule, .. } => schedule,
+                _ => "",
+            },
+        ),
         ("SERVICE_LASSO_STEP_ID", ""),
         ("SERVICE_LASSO_PARENT_ACTION_ID", ""),
         (
