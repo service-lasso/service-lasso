@@ -114,11 +114,11 @@ def snapshot(root):
             digest.update(buffer.raw[:received.value])
         return digest.hexdigest()
     def visit(path, rel, expected):
-        directory, row = open_held(path, True)
-        matches_info(path, expected, row, True)
-        matches_named(path, row, True)
+        directory, directory_row = open_held(path, True)
+        matches_info(path, expected, directory_row, True)
+        matches_named(path, directory_row, True)
         security_before = descriptor(directory)
-        result[rel] = ("directory", identity(row), security_before, None)
+        result[rel] = ("directory", identity(directory_row), security_before, None)
         with os.scandir(path) as scan:
             entries = sorted((entry.name, Path(entry.path).lstat()) for entry in scan)
         if len(result) + len(entries) > 10000: raise ValueError("fixture namespace size")
@@ -152,7 +152,7 @@ def snapshot(root):
             if sorted(entry.name for entry in scan) != [name for name, _ in entries]: raise ValueError("fixture namespace changed")
         after = Info()
         if (not kernel.GetFileInformationByHandle(directory, ctypes.byref(after))
-                or identity(after) != identity(row)):
+                or identity(after) != identity(directory_row)):
             raise ValueError("fixture directory identity changed")
         if descriptor(directory) != security_before:
             raise ValueError("fixture directory security changed")

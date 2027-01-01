@@ -11,6 +11,7 @@ class WindowsSnapshot(unittest.TestCase):
         import windows_snapshot
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp); (root / "member").write_bytes(b"fixture")
+            nested = root / "nested"; nested.mkdir(); (nested / "member").write_bytes(b"nested")
             windows_snapshot.snapshot(root)
             original = Path.lstat
             class AlternateIdentity:
