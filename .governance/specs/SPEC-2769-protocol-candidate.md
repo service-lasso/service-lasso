@@ -382,3 +382,8 @@ The failed Windows helper controls may likewise be diagnosed in a separate
 run using only fixed test names, closed failure/error classes, and numeric OS
 error codes. Do not emit exception text, paths, state content, or invoke readers;
 retain both original host failures and the first ARM64 diagnostic.
+Native ARM64 preflight run 53068111571 failed writing the namespace setgroups
+mapping with permission denied (errno 13); it did not open a reader or study
+fixture. This shows a runner restriction in that preflight, not the specific
+cause of the prior generic reader failures. Do not change runner settings or
+weaken namespace isolation to obtain a result.
