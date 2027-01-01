@@ -1,0 +1,74 @@
+{
+  "qualified": false,
+  "scope": "Archive identity only. No execution.",
+  "source": "226da3aee5042725c6b0a23f7a92ddd2159bf30d",
+  "run": "52934067963",
+  "targets": {
+    "linux-x64": {
+      "job": 163883723894,
+      "artifact": 18316849801,
+      "digest": "sha256:0e317801eb4f3a63eb6a626db78c22dd0bba4a9c192ba1c7178ea5cfdaab292f",
+      "core": {
+        "asset": "service-lasso-0.1.0-dev.226da3a-linux-x64.tar.gz",
+        "archive": "ce51c348faaee113746ca5a23940f2f9c88e72cd1c2f3fa6f318af0affad35a6",
+        "version": "0.1.0-dev.226da3a",
+        "images": {
+          "lasso-api": "cbccbb7d589acc6d94d87eb96ed26be22d663b6c54d8338cfcacac38caee91da",
+          "lasso-gateway": "b00eba904ee90b37d734fce7af515f2fa97a0277313b2ad99b6965c8ba0afc4e",
+          "lasso-process-custodian": "0268652b2644054cb1162a7f740f5cebae1de43c97d5546bfd188dcb768537d7",
+          "service-lasso": "762795e6b524b9c727c4d724f3c30fb9a534023dc16781bf2ee408752fc38a96"
+        }
+      },
+      "cli": {
+        "asset": "service-lassoctl-2026.12.10-4a3ee47-linux-x64.tar.gz",
+        "archive": "3636327727c72e8eb0ce15565729e2d0b8392f03cbc1c14cadaea0433296498e",
+        "version": "2026.12.10-4a3ee47",
+        "images": {
+          "service-lassoctl": "1f03b2b30d9e85a750e313100b1b63f91399cc078442fd8487275afe57888ab2"
+        }
+      },
+      "tui": {
+        "asset": "service-lasso-tui-2026.12.25-378f5e4-linux-amd64.tar.gz",
+        "archive": "93dc4f4464a2c31de93264c9cdef6b4753fe44d66315f4ad6af19cda15993b53",
+        "version": "2026.12.25-378f5e4",
+        "images": {
+          "service-lasso-tui": "5b9f65e0b4fc6aa472a9229bd0b2481da69dcd63323852daf12d6774a85134e9",
+          "service-lasso-tui-rs": "5f8540134a297c799b25c8c7ea813d0f2c231cb336f94ecf67e02660ebe7c29b"
+        }
+      }
+    },
+    "linux-arm64": {
+      "job": 163883723965,
+      "artifact": 18317849632,
+      "digest": "sha256:f9bcb65e6c65799ad0f59aa2a95b28f6e5ed789f4d79bedc26ed231335f0c5cc",
+      "core": {
+        "asset": "service-lasso-0.1.0-dev.226da3a-linux-arm64.tar.gz",
+        "archive": "f5c9a2a6e085ef89057efcb5af6e7aef7f31b81d440d7a04bd47872871dcb513",
+        "version": "0.1.0-dev.226da3a",
+        "images": {
+          "lasso-api": "c8a22af666f42abc86145536d9892d50f90e5fc79e24e7accb9f7ae2e3a8aca9",
+          "lasso-gateway": "5427a20f22bf00a97c1484841f8ed61c41e37c5d551bcd9e98384df8e46edb46",
+          "lasso-process-custodian": "f6d4d31c68f48b3607aa1cbd238117fb398bf66919692ab7f2b291b1bcf378bc",
+          "service-lasso": "f7a925da20e1d64e7f94ed8f706bf5a0b8e97dc9d74f67e38c990d6b3722b211"
+        }
+      },
+      "cli": {
+        "asset": "service-lassoctl-2026.12.10-4a3ee47-linux-arm64.tar.gz",
+        "archive": "801028e3f81fbe819fc5d1bd1cbc7406e4ace13b8b436c14b3d0710710da038c",
+        "version": "2026.12.10-4a3ee47",
+        "images": {
+          "service-lassoctl": "64122affb804d70331353b89abe7fd12f3e457440a4680025c104118e4b1c635"
+        }
+      },
+      "tui": {
+        "asset": "service-lasso-tui-2026.12.25-378f5e4-linux-arm64.tar.gz",
+        "archive": "d933b9f6346da8dcf31549de7adb25a009fba8ab5f75571a20c691a8b589dc16",
+        "version": "2026.12.25-378f5e4",
+        "images": {
+          "service-lasso-tui": "fc445db72400a76ee0c6d7149678ee6912eceae983b58255f89933a057bd7010",
+          "service-lasso-tui-rs": "dfc595e472bccbdeed08dd4aac1a52a887c1986681dcf8284c78e0a6b0449792"
+        }
+      }
+    }
+  }
+}
