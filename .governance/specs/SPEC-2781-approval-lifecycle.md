@@ -30,7 +30,8 @@ and generation. A success response or startup auto-approval must not be
 reported as durably effective until its validated state transition is committed;
 failed, partial, corrupt, unsupported or ambiguous storage must fail closed
 without silently replacing existing records or approving from inventory.
-Do not mutate trust on denied requests. Preserve existing unbound records
+Denied admission must not create an intent or approval; a failed execution must
+not create reusable approval, and an ambiguous effect remains fenced. Preserve existing unbound records
 without treating missing identity as authority. Exact versioned storage,
 recovery and compatibility require distinct design review before code.
 
@@ -41,3 +42,16 @@ separate service/publisher state. Verify real gateway API and client readback
 against the same stored identity, preserving original #2779 failure evidence.
 The older combined Linux observation is not proof of root cause or of a fix;
 #2777 must land before #2785 integration, and native host checks remain required.
+
+
+S7. For per-request `autoApprove`, after all preflight and authorization pass,
+a durable scoped pending intent may bind the exact request, actor, service,
+publisher, fingerprint and owner/inventory generation. The intent is not a
+reusable approval and authorizes only that admitted operation. Renew the
+lifecycle decision against the committed owner generation before effect.
+After confirmed successful effect, atomically finalize the explicit approval
+and audit; a denied or failed operation yields no reusable approval. An
+ambiguous effect or uncertain commit fences further admission until owned
+process stop/exit and explicit reconciliation; never blindly replay. Exact
+intent schema, idempotency, recovery, generation handling and response
+semantics require independent design review and real gateway proof.
