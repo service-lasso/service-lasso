@@ -2105,3 +2105,5 @@ Development #2513: SPEC-2513 O1–O2 governs an explicit linked workflow/command
 Development #2464 follow-up: SPEC-2464 C4 requires verified fixture-owned crash custody and closed difference classification before claiming byte-preserving refusal, retaining original tests and deadlines.
 
 SPEC-2782 keeps test certificate fixtures interoperable with independent consumers.
+
+#2441 / SPEC-2441 P3 aligns cooperative parent run declarations with the existing classifier while preserving independent owner and replay checks.
