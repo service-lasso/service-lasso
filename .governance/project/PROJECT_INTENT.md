@@ -85,6 +85,8 @@ Development #2304 verifies the installed native embedding entry under SPEC-2304 
 Development #2312 · SPEC-2312 CAT-1..3 / PROOF-1. Recover bounded transient catalog GET failures and expose safe actionable categories without weakening release verification.
 - #2687 / SPEC-2687 E1-E2. Distinguish catalog failure categories in generated Echo gateway trials.
 
+SPEC-2333 verifies that external workflow triggers retain their source without creating duplicate native recurrence.
+
 Development #2202 · SPEC-2202 R0–R7. Migrate Core and API to a replaceable native Rust engine with separate supervisor and authenticated updater. Preserve on-demand catalog acquisition, existing consumers and reversible workspace ownership.
 - #2515 / SPEC-2515 G16-G17. Test private generated configuration staging and refusal on Linux x64 without activating Runtime writes.
 #2673 preserves ordinary Darwin fast-task custody with positive original-only completion evidence under SPEC-2673 T1-T3; PTY activation remains #2609.

@@ -5,6 +5,7 @@ pub mod action_responses;
 mod audit;
 pub mod audit_http;
 pub mod current_logs;
+mod dagu;
 mod dashboard;
 mod dependencies;
 mod dependency_http;
