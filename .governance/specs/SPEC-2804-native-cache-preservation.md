@@ -82,7 +82,7 @@ control must never be pointed at user data or used as product authority.
 ## P6 · Prior dispatcher skew and rollback boundary
 
 A separate generated #2756 skew trial observed that the current-develop
-0dc12d25 dispatcher, when run against a stopped-then-restarted #2772 fresh root,
+0dc12d25 dispatcher, when run against a cleanly stopped #2772 fresh root,
 can create a legacy cache lock and cause a later fresh-owner restart to refuse;
 its informational version path left restart intact. A prior state reader is
 not a prior dispatcher and does not cover that mutation. The proposed shared
