@@ -6,6 +6,7 @@ these caller-supplied values to their sources.
 """
 import json
 import re
+import argparse
 from prior_reader import READERS
 from windows_reader_fixture_control import receipt
 
@@ -24,3 +25,20 @@ def attest(raw, source, current_digest, prior_digest, host):
             'priorSource':source,'currentImageSha256':current_digest,
             'priorImageSha256':prior_digest,'host':host,'outcome':'matched',
             'fixture':'retained','readerInspection':False}
+
+def main():
+    parser=argparse.ArgumentParser()
+    for name in ('receipt','source','current-digest','prior-digest','host'):
+        parser.add_argument('--'+name,required=True)
+    args=parser.parse_args()
+    try:
+        with open(args.receipt,'rb') as source:
+            raw=source.read(4097)
+        result=attest(raw,args.source,args.current_digest,args.prior_digest,args.host)
+    except (OSError,ValueError):
+        result={'schema':'service-lasso.reader-fixture-workflow.v1','qualified':False,
+                'sourceBinding':'unavailable','outcome':'unavailable'}
+    print(json.dumps(result,sort_keys=True))
+    return 0 if result['outcome']=='matched' else 1
+
+if __name__=='__main__':raise SystemExit(main())
