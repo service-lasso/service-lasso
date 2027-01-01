@@ -578,3 +578,27 @@ or universal durability. Uncertain child or namespace cleanup remains
 unavailable. The exact fixture, capability transport, process custody and
 source-bound runner require distinct review before execution. This control is
 not product wiring or host qualification.
+
+The separate Linux x64 generated `slotpub-002` runner passed its two selected
+controls: prepublication and post-rename-return child interruption, two
+contenders with one no-replace winner, held identity/record checks and
+independently reopened final data; plus simulated sync/unsupported-operation
+and identity failures. It does not prove interruption during rename, actual
+sync failure behavior or general durability. `slotpub-001` passed its first
+control but its wrapper rejected the libtest summary before the second; retain
+that parser failure and fixture separately.
+
+## D28 · Unwired held selected-slot publication
+
+A separately reviewed Linux catalog operation may create a selected bundle
+only under an already held, caller-authorized private namespace. Refuse
+offline creation before any write. Use bounded unpredictable exclusive stage
+names, the full D22 record, the existing held D23 cache lock, no-follow
+held/named identity checks, synced record/cache/bundle and same-parent
+`renameat2(RENAME_NOREPLACE)`. Existing final, unsupported operation,
+collision, changed identity, failed sync or uncertain result refuses without
+deleting or adopting any stage or existing object. Revalidate and sync final
+identity before returning a held slot. Later recovery is limited to D26; no
+prior completion, namespace authority, sealed execution or launcher behavior
+is implied. Exact code, collision/interruption/failure tests and independent
+review are required before any default wiring.
