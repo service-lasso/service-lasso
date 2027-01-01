@@ -38,7 +38,8 @@ class Build(unittest.TestCase):
                 def wait_empty_until(self,handles,deadline):events.append('empty')
             module.HeldImage=Image;module.OwnedJob=Job
             module.settle=lambda job,handles,check:(events.append('settle'),check())
-            with patch.dict(os.environ,{'PATH':'safe','PRIVATE_SENTINEL':'secret'},clear=True):
+            with patch.dict(os.environ,{'PATH':'safe','PRIVATE_SENTINEL':'secret'},clear=True), \
+                    patch.object(module.platform,'machine',return_value='arm64'):
                 result=module.build(source,target,build,cargo,'a'*64,home,scratch)
             self.assertEqual(result,target/'debug/state-fixture.exe')
             command=events[1];self.assertEqual(command[1][1:3],['build','--locked'])

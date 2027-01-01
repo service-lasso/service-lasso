@@ -63,7 +63,8 @@ class FixtureRun(unittest.TestCase):
         module.HeldChain=Chain;module.HeldImage=Image;module.created=Mock()
         module.snapshot=Mock(return_value={'.':('directory',(1,0,1,16,1,0,0,0,0),'a'*64,None)})
         with tempfile.TemporaryDirectory() as tmp:
-            result=module.compare(Path(tmp),Path('/current'), 'a'*64, Path('/prior'), 'b'*64, module.READERS[0])
+            root=Path(tmp)
+            result=module.compare(root,root/'current.exe','a'*64,root/'prior.exe','b'*64,module.READERS[0])
         self.assertEqual(result['sourceBinding'],'unverified')
         self.assertNotIn('currentSource',result);self.assertNotIn('priorSource',result)
 
