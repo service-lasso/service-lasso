@@ -32,10 +32,12 @@ def project(raw,phase):
     if len(versions)!=len(locked): raise ValueError('cargo message unavailable')
     scripts={};bins=[];proc_macros={};finished=[]
     for line in raw.splitlines():
+        if finished: raise ValueError('cargo message unavailable')
         row=json.loads(line,object_pairs_hook=unique)
         if type(row) is not dict: raise ValueError('cargo message unavailable')
         if row.get('reason')=='build-finished':
-            finished.append(row.get('success'))
+            if row.get('success') is not True: raise ValueError('cargo message unavailable')
+            finished.append(True)
         if row.get('reason')!='compiler-artifact': continue
         target=row.get('target');fresh=row.get('fresh')
         if type(target) is not dict or type(fresh) is not bool: raise ValueError('cargo message unavailable')
@@ -58,7 +60,7 @@ def project(raw,phase):
         if any(scripts.values()) or any(proc_macros.values()) or bins[0][0] or bins[0][1] is not None:
             raise ValueError('cargo message unavailable')
     else:
-        if not all(scripts.values()) or not all(proc_macros.values()) or bins[0][0] or type(bins[0][1]) is not str:
+        if not all(scripts.values()) or not all(proc_macros.values()) or bins[0][0] or type(bins[0][1]) is not str or not bins[0][1]:
             raise ValueError('cargo message unavailable')
     digest=hashlib.sha256('\n'.join(sorted(['script:'+x for x in scripts]+['macro:'+x for x in proc_macros])).encode('ascii')).hexdigest()
     return {'phase':phase,'hostScripts':len(scripts),'hostProcMacros':len(proc_macros),'hostScriptSetSha256':digest,

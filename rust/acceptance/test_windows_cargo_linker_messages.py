@@ -38,6 +38,13 @@ class Messages(unittest.TestCase):
             with self.assertRaises(ValueError):messages.project(encode(rows),phase)
         wrong=self.rows('check');wrong[0]=artifact('ring','0.17.13','custom-build',False)
         with self.assertRaises(ValueError):messages.project(encode(wrong),'check')
+        for phase in ('check','build'):
+            numeric=self.rows(phase);numeric[-1]['success']=1
+            with self.assertRaises(ValueError):messages.project(encode(numeric),phase)
+            premature=self.rows(phase);premature.insert(0,premature.pop())
+            with self.assertRaises(ValueError):messages.project(encode(premature),phase)
+        empty=self.rows('build');empty[-2]['executable']=''
+        with self.assertRaises(ValueError):messages.project(encode(empty),'build')
         with self.assertRaises(ValueError):messages.project(b'{"reason":"x","reason":"y"}\n','check')
         with self.assertRaises(ValueError):messages.project(b'x'*(messages.MAX+1),'check')
 
