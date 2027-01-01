@@ -92,3 +92,22 @@ existing state. Do not silently remove the lock, migrate, adopt or infer safe
 rollback. #2772 remains draft until an independently reviewed compatibility
 and custody disposition addresses the skew; any general prior-client claim
 requires actual prior-dispatcher execution, not reader-only evidence.
+
+## P7 · Windows generated claim failure attribution
+
+The original three-host run 53082256470 passed Linux x64 but failed both
+Windows jobs before emitting a receipt; its redirected Cargo output was
+private to the ephemeral runners. The separately retained corrected ARM job
+164437912042 emitted only `control-failed` and did not identify a cause.
+Neither result proves Windows directory-claim support. Preserve both runs and
+the separate Linux ARM64 receipt.
+
+A separately reviewed Windows x64/ARM64 generated-only diagnostic may retain
+the same exclusive generated directory, held-handle, contention, crash,
+normal-release and identity checks while reporting fixed phase and error
+categories from private test output. It must not weaken assertions, alter host
+permissions or runner policy, use existing data, expose paths or raw logs, or
+turn a partial observation into success. A missing, unknown or malformed phase
+is unavailable. Exact test-only instrumentation, workflow and negative parser
+controls require distinct review before execution. Product implementation and
+host portability remain gated on the actual native outcomes and P4/P5 proof.
