@@ -28,3 +28,10 @@ ordinary workflow children retain their previous environment. Use this value in
 the generated fixture to match each actual effect to its exact scheduled slot,
 including compacted slots; reject missing, duplicate, skipped or extra effects.
 No persisted format, authority or permission change follows.
+# Generated cross-platform workspace
+
+The generated scheduled-command fixture creates its fresh workspace using the
+existing exclusive private state-fixture operation before launching the owner.
+Preserve the Windows hosted failure from the original inherited temporary
+directory permissions; native state ownership checks and all schedule/effect
+controls remain unchanged.
