@@ -370,3 +370,11 @@ fixtures and emit fixed control names with pass, fail, error, skipped, or
 unavailable statuses. It must not emit private logs or paths, execute prior
 readers, relax a control, or replace the original evidence. This diagnostic is
 not a reader compatibility or product authority result.
+
+### Hosted Linux namespace preflight diagnosis
+
+The six hosted generated-reader jobs failed with no study result or retained
+fixture, and their generic failure receipt did not identify a stage. A separate
+hosted preflight may report fixed namespace setup stages and closed exception
+classes or numeric errno on native Linux x64 and ARM64. It must not invoke a
+reader, alter runner configuration, relax isolation, or replace those failures.
