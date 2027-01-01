@@ -228,7 +228,9 @@ retention do not qualify the requested default journey.
 A separately reviewed generated-only control may exercise the existing actual
 launcher and direct gateway against fresh private scratch workspaces and
 services, in each supported baseline order: absent root for launcher and
-existing empty root for direct gateway. Observe the real native lease while
+existing empty root for direct gateway. Also test a separately generated
+initialized no-document root with the launcher; do not conflate it with an
+existing empty directory. Observe the real native lease while
 the owner is live, a competing owner refusal, complete owned-process exit and
 lease release, then a new owner on the same root and retained generated state.
 Use exact source-built or pinned images, isolated scratch and bounded owned
@@ -240,3 +242,5 @@ admission, owner operation, old-dispatcher coordination or default CLI/TUI
 proof. A lease observed after startup does not serialize pre-start mutation by
 nonparticipants. Exact fixture, process-tree cleanup, image/source binding,
 negative controls and host scope require independent review before execution.
+Observe actual child ancestry and separate owner refusal stage from occupancy
+and missing service-manifest failures.
