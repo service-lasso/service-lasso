@@ -1,6 +1,7 @@
 //! Unwired admission of an existing selected slot under a caller-held namespace.
 use super::*;
 use crate::SelectedOperatorKey;
+use ring::rand::{SecureRandom, SystemRandom};
 use std::os::unix::fs::FileExt as _;
 
 const RECORD: &str = "selection";
@@ -60,6 +61,60 @@ fn check_record(bundle: &File, held: &File, expected: &[u8]) -> Result<()> {
     checked_name(bundle, RECORD, held)
 }
 
+fn create_directory(parent: &File, name: &str) -> Result<File> {
+    let name = CString::new(name).map_err(|_| invalid("invalid selected directory name"))?;
+    if unsafe { libc::mkdirat(parent.as_raw_fd(), name.as_ptr(), 0o700) } != 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let name = name.to_str()?;
+    directory(parent, name)
+}
+
+fn staging(namespace: &File) -> Result<(String, File)> {
+    let random = SystemRandom::new();
+    for _ in 0..8 {
+        root_check(namespace)?;
+        let mut bytes = [0u8; 16];
+        random
+            .fill(&mut bytes)
+            .map_err(|_| invalid("stage entropy unavailable"))?;
+        let mut name = String::from(".stage-");
+        for byte in bytes {
+            name.push_str(&format!("{byte:02x}"));
+        }
+        match create_directory(namespace, &name) {
+            Ok(dir) => return Ok((name, dir)),
+            Err(error)
+                if error
+                    .downcast_ref::<std::io::Error>()
+                    .is_some_and(|e| e.kind() == std::io::ErrorKind::AlreadyExists) =>
+            {
+                continue;
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Err(invalid("stage names unavailable"))
+}
+
+fn publish(namespace: &File, source: &str, target: &str) -> Result<()> {
+    let source = CString::new(source).map_err(|_| invalid("invalid stage name"))?;
+    let target = CString::new(target).map_err(|_| invalid("invalid selected name"))?;
+    if unsafe {
+        libc::renameat2(
+            namespace.as_raw_fd(),
+            source.as_ptr(),
+            namespace.as_raw_fd(),
+            target.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    } != 0
+    {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(())
+}
+
 /// A held existing bundle and its cooperative cache lock. The caller must
 /// independently establish and retain authority over the namespace ancestry.
 pub struct SelectedOperatorSlot {
@@ -73,7 +128,72 @@ pub struct SelectedOperatorSlot {
 }
 
 impl SelectedOperatorSlot {
-    /// Opens only an existing selected bundle. Missing slots cause no creation.
+    /// Create a fresh bundle only under an already authorized held namespace.
+    /// Uncertain or losing stages are retained and never automatically adopted.
+    pub fn create(namespace: File, key: &SelectedOperatorKey, offline: bool) -> Result<Self> {
+        Self::create_with(namespace, key, offline, || Ok(()), || Ok(()))
+    }
+
+    fn create_with(
+        namespace: File,
+        key: &SelectedOperatorKey,
+        offline: bool,
+        before_publish: impl FnOnce() -> Result<()>,
+        after_publish: impl FnOnce() -> Result<()>,
+    ) -> Result<Self> {
+        if offline {
+            return Err(invalid("selected cache unavailable offline"));
+        }
+        if Self::open(namespace.try_clone()?, key)?.is_some() {
+            return Err(invalid("selected cache already exists"));
+        }
+        let (stage_name, bundle) = staging(&namespace)?;
+        let _created = create_bound(&bundle, RECORD, key.record())?;
+        let record = existing(&bundle, RECORD)?;
+        check_record(&bundle, &record, key.record())?;
+        let cache_root = create_directory(&bundle, CACHE)?;
+        let cache = FreshOperatorCache::initialize(cache_root.try_clone()?)?;
+        cache_root.sync_all()?;
+        bundle.sync_all()?;
+        namespace.sync_all()?;
+        matches_directory(&namespace, &stage_name, &bundle)?;
+        matches_directory(&bundle, CACHE, &cache_root)?;
+        check_record(&bundle, &record, key.record())?;
+        if names(&bundle)? != BTreeSet::from([CACHE.to_owned(), RECORD.to_owned()]) {
+            return Err(invalid("selected bundle entries invalid"));
+        }
+        cache.verify()?;
+        before_publish()?;
+        root_check(&namespace)?;
+        matches_directory(&namespace, &stage_name, &bundle)?;
+        publish(&namespace, &stage_name, key.lookup())?;
+        after_publish()?;
+        match open_at(&namespace, &stage_name, libc::O_PATH, 0) {
+            Err(error)
+                if error
+                    .downcast_ref::<std::io::Error>()
+                    .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound) => {}
+            Err(error) => return Err(error),
+            Ok(_) => return Err(invalid("stage name unexpectedly present")),
+        }
+        let slot = Self {
+            namespace,
+            bundle,
+            record,
+            cache_root,
+            cache,
+            lookup: key.lookup().to_owned(),
+            expected: key.record().to_vec(),
+        };
+        slot.verify()?;
+        slot.bundle.sync_all()?;
+        slot.namespace.sync_all()?;
+        slot.verify()?;
+        Ok(slot)
+    }
+
+    /// Observes only an existing selected bundle. Missing slots cause no
+    /// creation; success is not recovery, use or executable authority.
     pub fn open(namespace: File, key: &SelectedOperatorKey) -> Result<Option<Self>> {
         root_check(&namespace)?;
         if namespace.metadata()?.ino() == 0 || digest(key.record()) != key.lookup() {
@@ -218,6 +338,118 @@ mod tests {
                 .is_none()
         );
         assert_eq!(snapshot(dir.path()), before);
+    }
+
+    #[test]
+    fn offline_creation_and_existing_slot_do_not_write() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let key = key();
+        let before = snapshot(dir.path());
+        assert!(SelectedOperatorSlot::create(File::open(dir.path()).unwrap(), &key, true).is_err());
+        assert_eq!(snapshot(dir.path()), before);
+        let slot =
+            SelectedOperatorSlot::create(File::open(dir.path()).unwrap(), &key, false).unwrap();
+        slot.verify().unwrap();
+        drop(slot);
+        let existing = snapshot(dir.path());
+        assert!(
+            SelectedOperatorSlot::create(File::open(dir.path()).unwrap(), &key, false).is_err()
+        );
+        assert_eq!(snapshot(dir.path()), existing);
+    }
+
+    #[test]
+    fn injected_publication_boundaries_preserve_generated_data() {
+        for after in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+            let key = key();
+            let fail_before = || {
+                if after {
+                    Ok(())
+                } else {
+                    Err(invalid("injected before rename"))
+                }
+            };
+            let fail_after = || {
+                if after {
+                    Err(invalid("injected after rename"))
+                } else {
+                    Ok(())
+                }
+            };
+            let result = SelectedOperatorSlot::create_with(
+                File::open(dir.path()).unwrap(),
+                &key,
+                false,
+                fail_before,
+                fail_after,
+            );
+            assert!(result.is_err());
+            if after {
+                assert_eq!(
+                    fs::read(dir.path().join(key.lookup()).join(RECORD)).unwrap(),
+                    key.record()
+                );
+                // This observes retained data only; D26 recovery has not run.
+            } else {
+                assert!(
+                    SelectedOperatorSlot::open(File::open(dir.path()).unwrap(), &key)
+                        .unwrap()
+                        .is_none()
+                );
+                let entries = fs::read_dir(dir.path())
+                    .unwrap()
+                    .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                    .collect::<Vec<_>>();
+                assert_eq!(entries.len(), 1);
+                assert!(entries[0].starts_with(".stage-") && entries[0].len() == 39);
+                assert_eq!(
+                    fs::read(dir.path().join(&entries[0]).join(RECORD)).unwrap(),
+                    key.record()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn simultaneous_creators_have_one_winner() {
+        use std::sync::{Arc, Barrier};
+        let dir = tempfile::tempdir().unwrap();
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let barrier = Arc::new(Barrier::new(3));
+        let mut children = Vec::new();
+        for _ in 0..2 {
+            let root = File::open(dir.path()).unwrap();
+            let barrier = Arc::clone(&barrier);
+            children.push(std::thread::spawn(move || {
+                let selection = key();
+                barrier.wait();
+                SelectedOperatorSlot::create(root, &selection, false)
+            }));
+        }
+        barrier.wait();
+        let first = children.remove(0).join().unwrap();
+        let second = children.remove(0).join().unwrap();
+        let (winner, loser) = match (first, second) {
+            (Ok(winner), Err(loser)) | (Err(loser), Ok(winner)) => (winner, loser),
+            _ => panic!("expected one selected-cache winner"),
+        };
+        assert!(
+            loser.to_string() == "selected cache already exists"
+                || loser
+                    .downcast_ref::<std::io::Error>()
+                    .is_some_and(|e| matches!(
+                        e.kind(),
+                        std::io::ErrorKind::AlreadyExists | std::io::ErrorKind::WouldBlock
+                    ))
+        );
+        winner.verify().unwrap();
+        assert_eq!(
+            fs::read(dir.path().join(key().lookup()).join(RECORD)).unwrap(),
+            key().record()
+        );
     }
 
     #[test]

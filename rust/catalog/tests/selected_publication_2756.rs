@@ -293,10 +293,7 @@ fn child(root: &File, label: &str) -> io::Result<(Owned, Receiver<String>)> {
                 Ok(value)
                     if value.is_empty()
                         || value == "running 1 test"
-                        || value == "test generated_d27_child ... " =>
-                {
-                    ()
-                }
+                        || value == "test generated_d27_child ... " => {}
                 _ => {
                     let _ = tx.send("invalid".into());
                 }
@@ -445,12 +442,11 @@ fn generated_d27_injected_failures() -> io::Result<()> {
         if matches!(fault, Fault::Identity) && error.to_string() != "stage-changed" {
             return Err(io::Error::other("identity-category"));
         }
-        if let Some((replacement, replacement_id)) = replacement {
-            if id(&replacement)? != replacement_id
-                || id(&dir_at(&root, "stage-a")?)? != replacement_id
-            {
-                return Err(io::Error::other("replacement-changed"));
-            }
+        if let Some((replacement, replacement_id)) = replacement
+            && (id(&replacement)? != replacement_id
+                || id(&dir_at(&root, "stage-a")?)? != replacement_id)
+        {
+            return Err(io::Error::other("replacement-changed"));
         }
         let retained = if matches!(fault, Fault::AfterRenameSync) {
             selection.lookup()
