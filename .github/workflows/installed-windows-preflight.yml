@@ -32,6 +32,8 @@ on:
       - rust/acceptance/windows_owned_job.py
       - rust/acceptance/test_windows_owned_job.py
       - rust/acceptance/windows_reload_controller.py
+      - rust/acceptance/windows_tui_config_fixture.py
+      - rust/acceptance/test_windows_tui_config_fixture.py
       - rust/acceptance/windows_reload_effects.py
       - rust/acceptance/test_windows_reload_effects.py
       - rust/acceptance/windows_reconnected.py
@@ -51,6 +53,8 @@ on:
       - rust/acceptance/windows_terminal_diagnostics.py
       - rust/acceptance/test_windows_terminal_diagnostics.py
       - rust/acceptance/windows_reload_driver.py
+      - rust/acceptance/windows_reload_key_evidence.py
+      - rust/acceptance/test_windows_reload_key_evidence.py
       - rust/acceptance/windows_reload_relay_evidence.py
       - rust/acceptance/test_windows_reload_relay_evidence.py
       - rust/acceptance/test_windows_reload_capture.py
@@ -63,6 +67,12 @@ on:
       - rust/acceptance/windows_owned_members.py
       - rust/acceptance/windows_member_schema.py
       - rust/acceptance/windows_core_builder.py
+      - rust/acceptance/windows_core_linker.py
+      - rust/acceptance/test_windows_core_linker.py
+      - rust/acceptance/windows_cargo_linker_copy.py
+      - rust/acceptance/test_windows_cargo_linker_copy.py
+      - rust/acceptance/windows_linker_provenance.py
+      - rust/acceptance/test_windows_linker_provenance.py
       - rust/acceptance/windows_build_environment.py
       - rust/acceptance/windows_cargo_messages.py
       - rust/acceptance/windows_compiler_witness.py
@@ -118,6 +128,8 @@ on:
       - rust/acceptance/windows_owned_job.py
       - rust/acceptance/test_windows_owned_job.py
       - rust/acceptance/windows_reload_controller.py
+      - rust/acceptance/windows_tui_config_fixture.py
+      - rust/acceptance/test_windows_tui_config_fixture.py
       - rust/acceptance/windows_reload_effects.py
       - rust/acceptance/test_windows_reload_effects.py
       - rust/acceptance/windows_reconnected.py
@@ -137,6 +149,8 @@ on:
       - rust/acceptance/windows_terminal_diagnostics.py
       - rust/acceptance/test_windows_terminal_diagnostics.py
       - rust/acceptance/windows_reload_driver.py
+      - rust/acceptance/windows_reload_key_evidence.py
+      - rust/acceptance/test_windows_reload_key_evidence.py
       - rust/acceptance/windows_reload_relay_evidence.py
       - rust/acceptance/test_windows_reload_relay_evidence.py
       - rust/acceptance/test_windows_reload_capture.py
@@ -149,6 +163,12 @@ on:
       - rust/acceptance/windows_owned_members.py
       - rust/acceptance/windows_member_schema.py
       - rust/acceptance/windows_core_builder.py
+      - rust/acceptance/windows_core_linker.py
+      - rust/acceptance/test_windows_core_linker.py
+      - rust/acceptance/windows_cargo_linker_copy.py
+      - rust/acceptance/test_windows_cargo_linker_copy.py
+      - rust/acceptance/windows_linker_provenance.py
+      - rust/acceptance/test_windows_linker_provenance.py
       - rust/acceptance/windows_build_environment.py
       - rust/acceptance/windows_cargo_messages.py
       - rust/acceptance/windows_compiler_witness.py
@@ -204,8 +224,12 @@ jobs:
         run: python -B rust/acceptance/test_windows_artifact_allowlist.py
       - name: Exercise cumulative reload effect controls
         run: python -B rust/acceptance/test_windows_reload_effects.py
+      - name: Exercise generated TUI config fixture controls
+        run: python -B rust/acceptance/test_windows_tui_config_fixture.py
       - name: Exercise closed relay evidence controls
         run: python -B rust/acceptance/test_windows_reload_relay_evidence.py
+      - name: Exercise bounded per-key observation controls
+        run: python -B rust/acceptance/test_windows_reload_key_evidence.py
       - name: Exercise closed interruption substage controls
         run: python -B rust/acceptance/test_windows_interrupted_substage.py
       - name: Exercise closed partial receipt and workspace controls
@@ -226,6 +250,15 @@ jobs:
         run: python -B rust/acceptance/test_windows_job_images.py
       - name: Exercise held Core producer outputs
         run: python -B rust/acceptance/test_windows_core_builder.py
+      - name: Exercise requested Core linker custody
+        run: python -B rust/acceptance/test_windows_core_linker.py
+      - name: Exercise linker image and copy controls
+        shell: pwsh
+        run: |
+          python -B rust/acceptance/test_windows_linker_provenance.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B rust/acceptance/test_windows_cargo_linker_copy.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Exercise closed owned-member observations
         run: python -B rust/acceptance/test_windows_owned_members.py
       - name: Exercise owned Cargo build sequencing
@@ -361,6 +394,7 @@ jobs:
           name: windows-cold-failure-${{ matrix.target }}
           path: |
             ${{ runner.temp }}/packages/package-diagnostic.json
+            ${{ runner.temp }}/packages/core-linker-provenance.json
             ${{ runner.temp }}/packages/launcher-diagnostic.json
             ${{ runner.temp }}/packages/keyboard-diagnostic.json
             ${{ runner.temp }}/packages/interrupted-diagnostic.json
@@ -380,6 +414,7 @@ jobs:
           name: windows-package-preflight-${{ matrix.target }}
           path: |
             ${{ runner.temp }}/packages.json
+            ${{ runner.temp }}/packages/core-linker-provenance.json
             ${{ runner.temp }}/packages/relay-proof.json
             ${{ runner.temp }}/packages/keyboard-progress.json
             ${{ runner.temp }}/packages/signed-partial.json

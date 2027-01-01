@@ -27,17 +27,37 @@ def availability_category(raw):
         return "invalid"
 
 
-def recording_connection(original_connection, replay, availability=None, relay_evidence=None):
+def observed_session(base, key_evidence):
+    class ObservedSession(base):
+        def send(self, value):
+            label = key_evidence.key(value)
+            try:
+                return super().send(value)
+            except BaseException:
+                key_evidence.failed_key(label)
+                raise
+    return ObservedSession
+
+
+def response_complete(response):
+    length = getattr(response, 'length', None)
+    if type(length) is int: return length == 0
+    try: return response.isclosed() is True
+    except (AttributeError, OSError, ValueError): return False
+
+
+def recording_connection(original_connection, replay, availability=None, relay_evidence=None, key_evidence=None):
     class RecordingConnection(original_connection):
         def request(self, method, url, body=None, headers=None, **kwargs):
             self._relay_request = relay_evidence.begin(method, url, body) if relay_evidence is not None else None
+            self._key_request = key_evidence.begin(method, url) if key_evidence is not None else None
             self._record = (url, body) if method == "POST" and url == "/api/operator/v2/services/demo/execute" else None
             self._availability = (availability is not None and method == "GET" and
                                   url == "/api/operator/v2/services/demo/lifecycle-availability")
             return super().request(method, url, body, headers or {}, **kwargs)
         def getresponse(self, *args, **kwargs):
             response = super().getresponse(*args, **kwargs)
-            if self._record is not None or self._availability or self._relay_request is not None:
+            if self._record is not None or self._availability or self._relay_request is not None or self._key_request is not None:
                 record = self._record
                 is_availability = self._availability
                 original_read = response.read
@@ -46,6 +66,9 @@ def recording_connection(original_connection, replay, availability=None, relay_e
                     if self._relay_request is not None:
                         relay_evidence.complete(self._relay_request, response.status)
                         self._relay_request = None
+                    if self._key_request is not None and response_complete(response):
+                        key_evidence.complete(self._key_request, response.status)
+                        self._key_request = None
                     if raw and record is not None:
                         path, body = record
                         replay.append(dict(path=path, body=json.loads(body), response=json.loads(raw)))
@@ -61,7 +84,7 @@ def recording_connection(original_connection, replay, availability=None, relay_e
 def preview_summary(raw):
     """Project the pinned test's private failure report into fixed categories."""
     unavailable = dict(count="unavailable", statuses=[], lifecycleCount="unavailable", lifecycleStatuses=[], otherPreviewCount="unavailable",
-                       otherLifecycleCount="unavailable",
+                       otherLifecycleCount="unavailable", custodyNotice="unavailable", lifecycleNotice="unavailable",
                        menu="unavailable", current="unavailable", service="unavailable")
     try:
         if len(raw) > 1048576:
@@ -88,20 +111,23 @@ def preview_summary(raw):
         visible = lambda value: "visible" if value else "absent"
         return dict(count=count(preview), statuses=sorted(set(preview)), lifecycleCount=count(lifecycle),
                     lifecycleStatuses=sorted(set(lifecycle)), otherPreviewCount=count(other_preview),
-                    otherLifecycleCount=count(other_lifecycle), menu=visible("Actions" in screen and "Reload" in screen),
+                    otherLifecycleCount=count(other_lifecycle), custodyNotice=visible("Local custody unconfirmed" in screen and "Mutations blocked" in screen),
+                    lifecycleNotice=visible("Core lifecycle unavailable" in screen),
+                    menu=visible("Actions" in screen and "Reload" in screen),
                     current=visible("Current" in screen), service=visible("demo" in screen))
     except (ValueError, TypeError, KeyError):
         return unavailable
 
 
 class KeyboardFailure(Exception):
-    def __init__(self, error, preview, recovery, dimensions, availability):
+    def __init__(self, error, preview, recovery, dimensions, availability, key_evidence):
         super().__init__(str(error))
         self.original = error
         self.preview = preview
         self.recovery = recovery
         self.dimensions = dimensions
         self.availability = availability
+        self.key_evidence = key_evidence
 
 
 def main():
@@ -111,8 +137,10 @@ def main():
     sys.path.insert(0, str(test.parent))
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import windows_reload_session
+    import windows_reload_key_evidence
+    key_evidence = windows_reload_key_evidence.Evidence()
     module = types.ModuleType("service_mutations")
-    module.Session = windows_reload_session.Session
+    module.Session = observed_session(windows_reload_session.Session, key_evidence)
     sys.modules["service_mutations"] = module
     sys.argv = [str(test), str(launcher)]
     captured = io.StringIO()
@@ -121,7 +149,7 @@ def main():
     original_connection = http.client.HTTPConnection
     from windows_reload_relay_evidence import RelayEvidence, JoinedRelay
     relay_evidence = RelayEvidence()
-    RecordingConnection = recording_connection(original_connection, replay, availability, relay_evidence)
+    RecordingConnection = recording_connection(original_connection, replay, availability, relay_evidence, key_evidence)
     original_relay = http.server.ThreadingHTTPServer
     http.server.ThreadingHTTPServer = JoinedRelay
     http.client.HTTPConnection = RecordingConnection
@@ -135,7 +163,9 @@ def main():
             with contextlib.redirect_stdout(captured), contextlib.redirect_stderr(private_error):
                 namespace = runpy.run_path(str(test), run_name="__main__")
         except BaseException as error:
-            raise KeyboardFailure(error, preview_summary(private_error.getvalue()), recovery, dimensions, sorted(set(availability))) from None
+            observation = key_evidence.snapshot()
+            windows_reload_key_evidence.validate(observation)
+            raise KeyboardFailure(error, preview_summary(private_error.getvalue()), recovery, dimensions, sorted(set(availability)), observation) from None
     finally:
         http.client.HTTPConnection = original_connection
         http.server.ThreadingHTTPServer = original_relay
@@ -184,6 +214,6 @@ if __name__ == "__main__":
         row = dict(stage="keyboard", reason=reason)
         if isinstance(error, KeyboardFailure):
             row.update(preview=error.preview, recovery=error.recovery, dimensions=error.dimensions, availability=error.availability,
-                       framing=getattr(error.original, "framing", None))
+                       framing=getattr(error.original, "framing", None), keyEvidence=error.key_evidence)
         print(json.dumps(row), file=sys.stderr)
         raise SystemExit(1)

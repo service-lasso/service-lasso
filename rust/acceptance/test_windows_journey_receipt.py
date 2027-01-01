@@ -27,6 +27,7 @@ class Receipt(unittest.TestCase):
                      terminalRestored=True, columns=c, rows=r) for c, r in ((80, 24), (120, 36))]
         cli = [dict(launcher="8" * 64, cli="3" * 64, denied=value) for value in (False, True)]
         self.row = dict(qualified=False, scope="windows-development-package-preflight",
+                        coreLinkerReceiptSha256=None,
                         host=dict(target=self.target, processMachine=0, nativeMachine=0x8664,
                                   rustHost="x86_64-pc-windows-msvc"), sources=self.revisions,
                         testSourceRevision=self.source, runId=self.run, runAttempt=self.attempt, producer={**candidate.PRODUCER, "materialization": "exact"},
@@ -62,6 +63,8 @@ class Receipt(unittest.TestCase):
 
     def test_closed_result(self):
         self.check(self.row)
+        changed = deepcopy(self.row); changed['coreLinkerReceiptSha256'] = '0' * 64
+        with self.assertRaises(ValueError): self.check(changed)
 
     def test_signed_fixture_identity_rejects_absolute_and_traversal_paths(self):
         with tempfile.TemporaryDirectory() as tmp:

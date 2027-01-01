@@ -28,6 +28,15 @@ class Preview(unittest.TestCase):
                                         ["POST", "/api/operator/v2/services/@tui/preview", 403]]))
         self.assertEqual((other["otherLifecycleCount"], other["otherPreviewCount"]), ("one", "one"))
         self.assertEqual(preview_summary("not json")["count"], "unavailable")
+        self.assertEqual(preview_summary("not json")["custodyNotice"], "unavailable")
+        self.assertEqual(preview_summary("not json")["lifecycleNotice"], "unavailable")
+        blocked = json.dumps(dict(calls=[], screenTail="Local custody unconfirmed; Mutations blocked.", submissions=[]))
+        self.assertEqual(preview_summary(blocked)["custodyNotice"], "visible")
+        self.assertEqual(preview_summary(report([]))["custodyNotice"], "absent")
+        lifecycle = json.dumps(dict(calls=[], screenTail="Core lifecycle unavailable", submissions=[]))
+        self.assertEqual(preview_summary(lifecycle)["lifecycleNotice"], "visible")
+        self.assertEqual(preview_summary(lifecycle)["custodyNotice"], "absent")
+        self.assertEqual(preview_summary(blocked)["lifecycleNotice"], "absent")
 
 if __name__ == "__main__":
     unittest.main()

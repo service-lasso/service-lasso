@@ -73,7 +73,7 @@ def identity(pins, output, target, revisions):
 
 def validate(row, pins, target, source, run_id, attempt, revisions, identity):
     require(type(row) is dict and set(row) == {"qualified", "scope", "host", "sources", "testSourceRevision",
-            "runId", "runAttempt", "hashes", "coldInstalls", "keyboardReload", "signedUpdate", "interruptedUpdate", "remaining", "producer"}, "receipt fields")
+            "runId", "runAttempt", "hashes", "coldInstalls", "keyboardReload", "signedUpdate", "interruptedUpdate", "remaining", "producer", "coreLinkerReceiptSha256"}, "receipt fields")
     require(row["qualified"] is False and row["scope"] == "windows-development-package-preflight"
             and row["testSourceRevision"] == source and row["runId"] == run_id and row["runAttempt"] == attempt
             and row["sources"] == revisions, "receipt identity")
@@ -83,6 +83,9 @@ def validate(row, pins, target, source, run_id, attempt, revisions, identity):
     machine, triple = {"win32-x64": (0x8664, "x86_64-pc-windows-msvc"),
                        "win32-arm64": (0xAA64, "aarch64-pc-windows-msvc")}[target]
     require(same(row["host"], dict(target=target, processMachine=0, nativeMachine=machine, rustHost=triple)), "native host")
+    require((row['coreLinkerReceiptSha256'] is None if target == 'win32-x64' else
+             type(row['coreLinkerReceiptSha256']) is str and re.fullmatch(r'[0-9a-f]{64}', row['coreLinkerReceiptSha256'])),
+            'Core linker receipt binding')
     expected_hashes, fixture_hash, launcher, worker, signed_files, interrupted_files = identity
     require(same(row["hashes"], expected_hashes), "archive binding")
     current = pins["current"]
@@ -207,6 +210,7 @@ def controls(row, pins, output, target, source, run_id, attempt, revisions):
              interrupted_identity(row["interruptedUpdate"], output, target))
     validate(row, pins, target, source, run_id, attempt, revisions, bound)
     changes = [lambda x: x.update(qualified=0), lambda x: x.update(runId="0"),
+               lambda x: x.update(coreLinkerReceiptSha256='invalid'),
                lambda x: x.update(testSourceRevision="0" * 40), lambda x: x["host"].update(target="other"),
                lambda x: x["host"].update(processMachine=0x8664), lambda x: x.pop("keyboardReload"),
                lambda x: x["hashes"]["current"].update(core=x["hashes"]["prior"]["core"]),

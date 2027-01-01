@@ -183,7 +183,12 @@ def run_with_custody(sources, output, host, core_custody):
         print("Generated failure fixture remains ephemeral and is not exported.", file=sys.stderr)
         raise
     shutil.rmtree(home)
+    for held in core_handles:
+        held.verify()
+    linker_receipt = (hashlib.sha256((output / 'core-linker-provenance.json').read_bytes()).hexdigest()
+                      if host == 'win32-arm64' else None)
     return dict(qualified=False, scope="windows-development-package-preflight", host=native, sources=expected,
+                coreLinkerReceiptSha256=linker_receipt,
                 producer={**candidate.PRODUCER, "materialization": materialization},
                 testSourceRevision=source_revision, runId=run_id, runAttempt=attempt,
                 keyboardReload=keyboard, signedUpdate=signed, interruptedUpdate=interrupted,

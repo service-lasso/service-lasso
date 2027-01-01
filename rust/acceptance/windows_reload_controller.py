@@ -18,6 +18,8 @@ import windows_installed_cli
 import windows_diagnostics
 import windows_partial_progress
 import windows_workspace_snapshot
+import windows_tui_config_fixture
+import windows_reload_key_evidence
 from windows_reload_effects import require_effect
 
 
@@ -33,6 +35,7 @@ def digest(path):
 
 def execute(home, output, sources, pin, host, inputs, producer, verify_sources):
     core, repo = sources / "core", sources / "tui"
+    config = windows_tui_config_fixture.prepare(home)
     bins = home / "bin"
     bins.mkdir()
     expected_images = inputs.core(pin["core"], host)
@@ -213,7 +216,7 @@ def execute(home, output, sources, pin, host, inputs, producer, verify_sources):
             require_effect(data, index)
             relay_path = home / ("relay-proof-" + phase + ".json")
             require(not relay_path.exists(), "relay evidence exists")
-            terminal_env = dict(env, WIN_RELOAD_HOME=str(home), WIN_RELAY_EVIDENCE=str(relay_path), WIN_RELOAD_LAUNCHER=str(launcher),
+            terminal_env = dict(env, WIN_RELOAD_HOME=str(home), WIN_RELOAD_CONFIG_HOME=str(config), WIN_RELAY_EVIDENCE=str(relay_path), WIN_RELOAD_LAUNCHER=str(launcher),
                                 WIN_RELOAD_TUI=str(tui_file), WIN_RELOAD_LAUNCHER_SHA=digest(launcher),
                                 WIN_RELOAD_TUI_SHA=pin["tui"]["binarySha256"], RELOAD_TEST_ORIGIN=ready["api"],
                                 RELOAD_TEST_ADMIN_TOKEN=token, RELOAD_TEST_SERVICE="demo",
@@ -266,11 +269,11 @@ def execute(home, output, sources, pin, host, inputs, producer, verify_sources):
                                "TimeoutError", "KeyError", "other"}
                     try:
                         failure = json.loads(stderr)
-                        require(set(failure) in ({"stage", "reason"}, {"stage", "reason", "preview", "recovery", "dimensions", "availability", "framing"})
+                        require(set(failure) in ({"stage", "reason"}, {"stage", "reason", "preview", "recovery", "dimensions", "availability", "framing", "keyEvidence"})
                                 and failure["stage"] == "keyboard" and failure["reason"] in allowed, "keyboard failure schema")
                         if "preview" in failure:
                             preview = failure["preview"]
-                            require(type(preview) is dict and set(preview) == {"count", "statuses", "lifecycleCount", "lifecycleStatuses", "otherPreviewCount", "otherLifecycleCount", "menu", "current", "service"}
+                            require(type(preview) is dict and set(preview) == {"count", "statuses", "lifecycleCount", "lifecycleStatuses", "otherPreviewCount", "otherLifecycleCount", "custodyNotice", "lifecycleNotice", "menu", "current", "service"}
                                     and preview["count"] in {"zero", "one", "multiple", "unavailable"}
                                     and type(preview["statuses"]) is list
                                     and set(preview["statuses"]) <= {"success", "client-error", "server-error", "other"}
@@ -278,7 +281,7 @@ def execute(home, output, sources, pin, host, inputs, producer, verify_sources):
                                             for k in ("lifecycleCount", "otherPreviewCount", "otherLifecycleCount"))
                                     and type(preview["lifecycleStatuses"]) is list
                                     and set(preview["lifecycleStatuses"]) <= {"success", "client-error", "server-error", "other"}
-                                    and all(preview[k] in {"visible", "absent", "unavailable"} for k in ("menu", "current", "service"))
+                                    and all(preview[k] in {"visible", "absent", "unavailable"} for k in ("custodyNotice", "lifecycleNotice", "menu", "current", "service"))
                                     and type(failure["availability"]) is list
                                     and set(failure["availability"]) <= {"available", "unavailable", "invalid"}
                                     and (failure["framing"] is None or
@@ -288,6 +291,7 @@ def execute(home, output, sources, pin, host, inputs, producer, verify_sources):
                                     and failure["dimensions"] == [columns, rows]
                                     and failure["recovery"] == phase,
                                     "keyboard preview schema")
+                            windows_reload_key_evidence.validate(failure['keyEvidence'])
                     except (ValueError, TypeError, KeyError):
                         failure = dict(stage="keyboard", reason="other")
                     (output / "keyboard-diagnostic.json").write_text(json.dumps(failure), encoding="utf-8")
@@ -299,6 +303,7 @@ def execute(home, output, sources, pin, host, inputs, producer, verify_sources):
                 expected = dict(action="service_reload", status="succeeded", executePosts=1,
                                 nativeKeyboard=True, terminalRestored=True, columns=columns, rows=rows)
                 require(json.dumps(result, sort_keys=True) == json.dumps(expected, sort_keys=True), "keyboard result")
+                require(windows_tui_config_fixture.leaf_state(config) == "directory", "generated config leaf unavailable")
                 require(relay_path.is_file() and not relay_path.is_symlink() and relay_path.stat().st_size <= 1024, "relay evidence unavailable")
                 relay = json.loads(relay_path.read_bytes())
                 require(type(relay) is dict and relay == dict(phase=phase, dimensions=[columns, rows], demoPreview=1, reloadAction=1,

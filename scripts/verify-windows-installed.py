@@ -1,5 +1,6 @@
 """Recheck a native Windows development receipt and reject altered copies."""
 import json
+import hashlib
 import os
 from pathlib import Path
 import runpy
@@ -13,6 +14,7 @@ candidate.apply(recipe)
 from windows_journey_receipt import controls
 import windows_partial_progress
 import windows_reload_relay_evidence
+import windows_core_linker
 
 
 def decode(path, limit):
@@ -41,6 +43,17 @@ def verify_relay_artifacts(output, row, binding):
         raise ValueError("receipt changed")
 
 
+def verify_core_linker_artifact(output, target, source, core, run_id, attempt, expected):
+    if target != 'win32-arm64':
+        if expected is not None: raise ValueError('Core linker receipt unavailable')
+        return
+    path = output / 'core-linker-provenance.json'
+    raw = path.read_bytes()
+    windows_core_linker.validate(decode(path, 8192), source, core, run_id, attempt)
+    if path.read_bytes() != raw or hashlib.sha256(raw).hexdigest() != expected:
+        raise ValueError('Core linker receipt changed')
+
+
 if __name__ == "__main__":
     if len(sys.argv) != 4 or sys.flags.optimize:
         raise SystemExit("receipt, output and native host required")
@@ -53,6 +66,8 @@ if __name__ == "__main__":
     binding = windows_partial_progress.binding(pins, output, target, os.environ["TEST_SOURCE_SHA"],
                     os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_RUN_ATTEMPT"], revisions, row["producer"])
     verify_relay_artifacts(output, row, binding)
+    verify_core_linker_artifact(output, target, os.environ['TEST_SOURCE_SHA'], recipe['REVISIONS']['core'],
+                                os.environ['GITHUB_RUN_ID'], os.environ['GITHUB_RUN_ATTEMPT'], row['coreLinkerReceiptSha256'])
     if receipt.read_bytes() != raw:
         raise ValueError("receipt changed")
     print(f"Checked native development receipt and rejected {count} altered receipts")

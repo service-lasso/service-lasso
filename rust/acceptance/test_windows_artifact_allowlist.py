@@ -5,7 +5,7 @@ import unittest
 
 WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/installed-windows-preflight.yml"
 EXPECTED = [
-    {"${{ runner.temp }}/packages/package-diagnostic.json", "${{ runner.temp }}/packages/launcher-diagnostic.json",
+    {"${{ runner.temp }}/packages/package-diagnostic.json", "${{ runner.temp }}/packages/core-linker-provenance.json", "${{ runner.temp }}/packages/launcher-diagnostic.json",
      "${{ runner.temp }}/packages/keyboard-diagnostic.json", "${{ runner.temp }}/packages/interrupted-diagnostic.json",
      "${{ runner.temp }}/packages/interrupted-substage.json", "${{ runner.temp }}/packages/relay-proof.json",
      "${{ runner.temp }}/packages/signed-diagnostic.json", "${{ runner.temp }}/packages/keyboard-progress.json",
@@ -13,7 +13,7 @@ EXPECTED = [
      "${{ runner.temp }}/packages/signed-release-observation.json",
      "${{ runner.temp }}/packages/interrupted-partial.json",
      "${{ runner.temp }}/packages/supervised-partial.json"},
-    {"${{ runner.temp }}/packages.json", "${{ runner.temp }}/packages/relay-proof.json", "${{ runner.temp }}/packages/keyboard-progress.json",
+    {"${{ runner.temp }}/packages.json", "${{ runner.temp }}/packages/core-linker-provenance.json", "${{ runner.temp }}/packages/relay-proof.json", "${{ runner.temp }}/packages/keyboard-progress.json",
      "${{ runner.temp }}/packages/signed-partial.json", "${{ runner.temp }}/packages/signed-build-layout.json",
      "${{ runner.temp }}/packages/signed-release-observation.json",
      "${{ runner.temp }}/packages/interrupted-partial.json",
