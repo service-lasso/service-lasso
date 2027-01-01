@@ -1213,21 +1213,24 @@ impl Runtime {
         if let Some(admission) = admission {
             self.verify_restart_launch(id, admission, Some(&cfg))?;
         }
-        drop(held);
         let started = Instant::now();
-        let mut process =
-            match terminal::Process::start(&self.custodian, spec, &self.inventory.services[id]) {
-                Ok(process) => process,
-                Err(error) => {
-                    if tracked {
-                        self.metrics
-                            .as_mut()
-                            .context("metrics source unavailable")?
-                            .launch_failed(id, metrics::LaunchFailure::Uncertain)?;
-                    }
-                    return Err(error);
+        let mut process = match terminal::Process::start(
+            &self.custodian,
+            spec,
+            &self.inventory.services[id],
+            held,
+        ) {
+            Ok(process) => process,
+            Err(error) => {
+                if tracked {
+                    self.metrics
+                        .as_mut()
+                        .context("metrics source unavailable")?
+                        .launch_failed(id, metrics::LaunchFailure::Uncertain)?;
                 }
-            };
+                return Err(error);
+            }
+        };
         self.persist("process_spawned", Some(id))?;
         let pid = process.status()?.pid;
         self.saved.owners.insert(id.into(), pid);

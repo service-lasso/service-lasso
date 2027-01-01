@@ -108,6 +108,59 @@ fn failed_health_and_collision() {
     assert!(OwnedService::start(&custodian(), spec("health", Some(port))).is_err());
     drop(listener);
 }
+
+#[test]
+fn held_endpoint_reservations_transfer_without_rebinding() {
+    let _fixture = fixture_scope();
+    let held = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = held.local_addr().unwrap();
+    let mut owner =
+        OwnedService::start_with_reservations(&custodian(), spec("health", Some(port)), vec![held])
+            .unwrap();
+    assert!(TcpStream::connect(port).is_ok());
+    owner.stop().unwrap();
+    wait_closed(port);
+}
+
+#[test]
+fn mismatched_held_endpoint_reservations_refuse_before_spawn() {
+    let _fixture = fixture_scope();
+    let listener = || TcpListener::bind("127.0.0.1:0").unwrap();
+    let absent_custodian = std::env::temp_dir().join("generated-no-such-custodian-2801");
+    assert!(!absent_custodian.exists());
+    for mode in 0..6 {
+        let first = listener();
+        let second = listener();
+        let a = first.local_addr().unwrap();
+        let b = second.local_addr().unwrap();
+        let mut request = spec("health", Some(a));
+        let held = match mode {
+            0 => vec![],
+            1 => vec![first, second],
+            2 => {
+                request.ports = vec![a, b];
+                vec![second, first]
+            }
+            3 => {
+                request.ports = vec![a, a];
+                vec![first.try_clone().unwrap(), first]
+            }
+            4 => vec![second],
+            _ => {
+                let wildcard = TcpListener::bind("0.0.0.0:0").unwrap();
+                request.ports = vec![SocketAddr::from((
+                    [127, 0, 0, 1],
+                    wildcard.local_addr().unwrap().port(),
+                ))];
+                vec![wildcard]
+            }
+        };
+        let error = OwnedService::start_with_reservations(&absent_custodian, request, held)
+            .err()
+            .unwrap();
+        assert_eq!(error.to_string(), "endpoint reservation mismatch");
+    }
+}
 #[test]
 fn exited_leader_retains_descendant_custody() {
     let _fixture = fixture_scope();

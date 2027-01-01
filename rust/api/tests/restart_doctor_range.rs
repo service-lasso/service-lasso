@@ -10,6 +10,40 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+thread_local! { static LAST_RESTART_PHASE: std::cell::Cell<&'static str> = const { std::cell::Cell::new("none") }; }
+fn observe_restart_phase(event: &str) {
+    let phase = match event {
+        "restart_doctor_prepared" => "prepared",
+        "restart_doctor_child_admitted" => "child-admitted",
+        "restart_doctor_preflight_passed" => "preflight-passed",
+        "restart_doctor_stop_intent" => "stop-intent",
+        "restart_doctor_stopped" => "stopped",
+        "restart_doctor_launch_intent" => "launch-intent",
+        _ => return,
+    };
+    LAST_RESTART_PHASE.with(|v| v.set(phase));
+}
+#[test]
+fn restart_phase_observer_is_closed_and_thread_local() {
+    LAST_RESTART_PHASE.with(|v| v.set("none"));
+    for (event, expected) in [
+        ("restart_doctor_prepared", "prepared"),
+        ("restart_doctor_child_admitted", "child-admitted"),
+        ("restart_doctor_preflight_passed", "preflight-passed"),
+        ("restart_doctor_stop_intent", "stop-intent"),
+        ("restart_doctor_stopped", "stopped"),
+        ("restart_doctor_launch_intent", "launch-intent"),
+    ] {
+        observe_restart_phase(event);
+        assert_eq!(LAST_RESTART_PHASE.with(|v| v.get()), expected);
+    }
+    observe_restart_phase("private-unrecognized");
+    assert_eq!(LAST_RESTART_PHASE.with(|v| v.get()), "launch-intent");
+    let other = std::thread::spawn(|| LAST_RESTART_PHASE.with(|v| v.get()))
+        .join()
+        .unwrap();
+    assert_eq!(other, "none");
+}
 fn hash(s: &str) -> String {
     format!("{:x}", Sha256::digest(s.as_bytes()))
 }
@@ -175,6 +209,7 @@ fn range_case(endpoint_dependent: bool, offline: Option<bool>, render_edit: bool
         inspect(&root, false, true);
     }
     let mut rt = Runtime::open(&root, &catalog, &tool("custodian")).unwrap();
+    rt.observe(observe_restart_phase);
     call(&mut rt, "configure");
     assert!(
         rt.dispatch(Request {
@@ -191,6 +226,7 @@ fn range_case(endpoint_dependent: bool, offline: Option<bool>, render_edit: bool
         if n == 3 {
             drop(held.take());
         }
+        LAST_RESTART_PHASE.with(|v| v.set("none"));
         let binding = rt.restart_doctor_binding("api").unwrap();
         let claim = RestartDoctorClaim {
             operation_id: format!("restart-doctor-operation-{n:032x}"),
@@ -297,6 +333,19 @@ fn range_case(endpoint_dependent: bool, offline: Option<bool>, render_edit: bool
                         json!({"originalOwnerRetained":true,"replacementLaunched":false,"doctorInvocations":2,"deliberateEditPreserved":true,"sourceUnchanged":true})
                     );
                     return;
+                }
+                if result.status != "succeeded" {
+                    let status = match result.status.as_str() {
+                        "failed" => "failed",
+                        "cancelled" => "cancelled",
+                        "unknown_after_crash" => "unknown-after-crash",
+                        _ => "other",
+                    };
+                    let phase = LAST_RESTART_PHASE.with(|v| v.get());
+                    eprintln!(
+                        "restart_range_attribution={}",
+                        json!({"case":n,"lastCommittedPhase":phase,"status":status})
+                    );
                 }
                 assert_eq!(result.status, "succeeded");
                 break;

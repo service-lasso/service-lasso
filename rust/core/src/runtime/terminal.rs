@@ -48,11 +48,24 @@ pub(super) enum Process {
     Terminal(OwnedTerminal, Arc<()>),
 }
 impl Process {
-    pub(super) fn start(custodian: &Path, spec: LaunchSpec, service: &V) -> Result<Self> {
+    pub(super) fn start(
+        custodian: &Path,
+        spec: LaunchSpec,
+        service: &V,
+        reservations: Vec<std::net::TcpListener>,
+    ) -> Result<Self> {
         match declaration(service)? {
-            None => Ok(Self::Ordinary(OwnedService::start(custodian, spec)?)),
+            None => Ok(Self::Ordinary(OwnedService::start_with_reservations(
+                custodian,
+                spec,
+                reservations,
+            )?)),
             #[cfg(target_os = "linux")]
             Some(d) => {
+                ensure!(
+                    reservations.is_empty(),
+                    "terminal endpoint reservations unsupported"
+                );
                 let mut spec = spec;
                 spec.env
                     .entry("TERM".into())
