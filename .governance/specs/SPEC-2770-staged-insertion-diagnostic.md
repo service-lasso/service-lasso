@@ -259,3 +259,20 @@ service-data and receipt requirements remain mandatory. Preserve the separate
 x64 proof and all prior failures; this does not establish 24.04, Windows,
 old-dispatcher compatibility, installation or release qualification. Exact
 workflow and trigger require distinct review before execution.
+
+## SI-15 · First-owner stage attribution
+
+The separate SI-13 stock Ubuntu 22.04 x64 run 53102586581 passed both PID
+controls but reported first-owner unavailable with cleanup unverified (artifact
+18386517988). No client result follows; preserve this and all prior failures.
+
+A separately reviewed generated-only x64 diagnostic may replay the exact
+pinned first-owner setup under the same source, fixture, Python, namespace,
+capability and custody conditions after the same PID controls. It may observe
+only allowlisted owner start, readiness, context, service, custody and cleanup
+stages and closed error categories. Preserve the original primary failure when
+cleanup also fails. It must not launch a client, retry a write, expose raw logs,
+paths, credentials or fixture contents, alter host policy, or infer a cause from
+an unavailable result. A failed or ambiguous cleanup stays unverified. This is
+attribution only, not client, product, compatibility or release qualification.
+Exact implementation and workflow require distinct review before execution.
