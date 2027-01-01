@@ -171,3 +171,23 @@ ARM64. Other supported hosts need their own reviewed claim proof. The concrete
 protocol, Win32 object access policy and test-only implementation require
 distinct architecture and exact-candidate review before any native run or
 product change; unavailable properties block the design without fallback.
+
+## P11 · Windows mutex mechanics, generated observation only
+
+A separately reviewed generated-only native control may observe a Windows
+named mutex under an exclusive private test root before any product use. It
+must bind its deterministic test name to the held physical root identity and
+use an explicitly verified current-owner-only non-inheritable object DACL;
+unknown object type, access, security descriptor or identity refuses. Use no
+persistent workspace lock and no broader permissions. The control may use the
+session namespace only to study mechanics; that is not cross-session proof.
+
+Observe independently opened same-identity contention and different-root
+independence; same-thread recursive wait and balanced release; wrong-thread
+release refusal; normal holder exit; and forced owner death/abandonment with
+read-only root revalidation and ambiguous-state refusal. Record fixed closed
+outcomes, no paths or raw error text, and retain failures separately on Windows
+x64 and ARM64. This control cannot establish native/client integration,
+cross-session scope, crash-safe empty-root history, launcher/gateway handoff,
+old-dispatcher compatibility or product authority. Exact source, DACL policy,
+child custody and workflow require distinct review before any native run.
