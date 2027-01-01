@@ -568,3 +568,17 @@ compiler output, paths, arbitrary error codes or environment values may leave
 the runner. Unrecognized, missing, malformed or uncertain evidence remains
 unavailable; no prior reader or fixture executable runs. Exact classifier,
 prerequisite controls and workflow require independent review before execution.
+
+The reviewed ARM64 linker split at a1d8361b observed a linker invocation
+failure, with the selected LNK-code flags absent and the runner/build LIB,
+VC-tools and Windows-SDK environment indicators unset. A separate controlled
+current-source build may initialize the stock runner's native ARM64 MSVC
+host/target environment inside the generated process only. It must independently
+bind and verify the selected compiler and linker images and target SDK library
+directories, retain exact source, native-host, private Cargo home/config,
+Job, image, exit and cleanup gates, and expose only closed prerequisite/build
+receipts. PATH name lookup alone is not image identity or proof that a compiler
+was invoked. Unknown toolchain discovery, image/SDK binding or cleanup refuses;
+no system configuration, host policy, user workspace, fixture execution or prior
+reader may be changed or invoked. Exact initialization, bounded controls and
+workflow require distinct review before native execution.
