@@ -11,6 +11,9 @@ use std::{
     },
 };
 
+mod selected_slot;
+pub use selected_slot::SelectedOperatorSlot;
+
 const LOCK: &str = "cache.lock";
 const MANIFEST_LIMIT: u64 = 4 * 1024 * 1024;
 #[derive(Serialize, Deserialize, PartialEq, Eq)]
