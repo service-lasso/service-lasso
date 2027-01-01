@@ -10,7 +10,7 @@ from windows_linker_timing import TimedJob, elapsed_ms
 from windows_signed_cargo_identity import HeldPath, hold_directory_chain
 
 
-def run(profile, host, compiler, root, source_revision, run_id, attempt, expected_linker, expected_handle):
+def run(profile, host, compiler, root, source_revision, run_id, attempt, expected_linker, expected_handle, diagnostic=None):
     if profile not in {"default", "lld-link"}:
         raise ValueError("linker profile")
     original_job, original_collect = lifetime.OwnedJob, lifetime.collect
@@ -46,26 +46,39 @@ def run(profile, host, compiler, root, source_revision, run_id, attempt, expecte
                                         for value in selected])
         return TimedJob(original_job(selected, **kwargs), timing, lambda: witness, finish_source)
     def collect(current_job, classes):
-        held, observation = observe(current_job)
+        stage = "member-observe"
+        held = []
         try:
+            held, observation = observe(current_job)
             classes.update(observation["basenameClasses"])
             for item in held:
                 keep = False
                 try:
+                    stage = "member-check"
                     if profile == "lld-link" and not witness and not item.exited(0) and member(item.handle, current_job):
+                        stage = "member-image"
                         first = image(item.handle)
+                        stage = "member-check"
                         if (os.path.normcase(os.path.normpath(first)) == os.path.normcase(os.path.normpath(str(expected_linker)))
-                                and not item.exited(0) and member(item.handle, current_job)
-                                and image(item.handle) == first):
-                            expected_handle.verify()
-                            witness.append(item); keep = True
+                                and not item.exited(0) and member(item.handle, current_job)):
+                            stage = "member-image"
+                            if image(item.handle) == first:
+                                stage = "linker-identity"
+                                expected_handle.verify()
+                                witness.append(item); keep = True
                 finally:
                     if not keep:
-                        try: item.close()
+                        try:
+                            item.close()
                         except BaseException:
+                            stage = "member-close"
                             close_failed.append(True)
                             raise
         except BaseException:
+            # Keep the original exception and cleanup semantics; record only the
+            # first fixed operation boundary for the separate diagnostic.
+            if diagnostic is not None and "stage" not in diagnostic:
+                diagnostic["stage"] = stage
             for item in held:
                 if item not in witness and item.handle is not None:
                     try: item.close()

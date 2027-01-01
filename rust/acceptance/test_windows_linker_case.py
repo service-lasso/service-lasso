@@ -49,7 +49,9 @@ class LinkerCase(unittest.TestCase):
             with patch.dict(sys.modules, modules):
                 sys.modules.pop("windows_linker_case", None)
                 module = importlib.import_module("windows_linker_case")
-                row, status, observed, duration = module.run("lld-link", "win32-x64", compiler, root, "a"*40, "123", "1", linker, Expected())
+                diagnostic = {}
+                row, status, observed, duration = module.run("lld-link", "win32-x64", compiler, root, "a"*40, "123", "1", linker, Expected(), diagnostic)
+                self.assertEqual(diagnostic, {})
                 self.assertEqual(status, "verified")
                 self.assertIsInstance(duration, int)
                 self.assertEqual(state["launch"][-2:], ["-C", "linker-flavor=lld-link"])
@@ -64,5 +66,52 @@ class LinkerCase(unittest.TestCase):
                 self.assertEqual(missed, "unavailable")
                 sys.modules.pop("windows_linker_case", None)
 
+
+    def test_first_observation_failure_is_closed_without_changing_refusal(self):
+        for failing, expected in (("observe","member-observe"),("member","member-check"),
+                                  ("image","member-image"),("identity","linker-identity"),
+                                  ("close","member-close")):
+            with self.subTest(failing=failing), tempfile.TemporaryDirectory() as temporary:
+                root=Path(temporary); compiler=root/'rustc.exe'; compiler.write_bytes(b'compiler')
+                linker=root/'rust-lld.exe'; linker.write_bytes(b'linker')
+                class Item:
+                    handle=11
+                    def exited(self, timeout): return False
+                    def close(self):
+                        self.handle=None
+                        if failing=='close': raise ValueError('private')
+                class Expected:
+                    def verify(self):
+                        if failing=='identity': raise ValueError('private')
+                def observe(job):
+                    if failing=='observe': raise ValueError('private')
+                    return [Item()], {'basenameClasses':[]}
+                def member(handle, job):
+                    if failing=='member': raise ValueError('private')
+                    return failing!='close'
+                def image(handle):
+                    if failing=='image': raise ValueError('private')
+                    return str(linker)
+                fake=types.SimpleNamespace(OwnedJob=lambda *a,**k:None, collect=lambda *a:None)
+                def run(*args):
+                    try: fake.collect(object(),set())
+                    except ValueError: return {'cleanup':'abort-verified','failure':'observation'}
+                    raise AssertionError('injected failure accepted')
+                fake.run=run
+                modules={'windows_tool_lifetime':fake,
+                         'windows_owned_members':types.SimpleNamespace(observe=observe,image=image,member=member)}
+                with patch.dict(sys.modules,modules):
+                    sys.modules.pop('windows_linker_case',None)
+                    module=importlib.import_module('windows_linker_case')
+                    diagnostic={}
+                    if failing=='close':
+                        # Cleanup refusal is still propagated by the case wrapper.
+                        with self.assertRaises(ValueError):
+                            module.run('lld-link','win32-x64',compiler,root,'a'*40,'123','1',linker,Expected(),diagnostic)
+                    else:
+                        row,_,_,_=module.run('lld-link','win32-x64',compiler,root,'a'*40,'123','1',linker,Expected(),diagnostic)
+                        self.assertEqual(row['failure'],'observation')
+                    self.assertEqual(diagnostic,{'stage':expected})
+                    sys.modules.pop('windows_linker_case',None)
 
 if __name__ == "__main__": unittest.main()

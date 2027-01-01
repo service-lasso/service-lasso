@@ -417,3 +417,18 @@ callers without this opt-in retain their previous behavior. Portable sequencing
 and failure controls and native short-lived-process controls must verify the
 ordering and cleanup. This correction does not establish the cause of the
 observed failure or qualify a native comparison.
+
+In run 53102149379, the ARM64 default case exited its compiler successfully
+but retained one vctip-class Job member beyond the 120-second natural exit
+observation; abort and held-member exit were verified. The alternative case
+reported observation failure with compiler exit unavailable, and its Job was
+also abort-verified. Neither case qualified. Preserve these receipts and the
+separate x64 outcome. A later generated comparison may add a separate closed
+alternative-observation receipt, bound to host, test revision, run and profile,
+that identifies the first failure within the existing compile-sampling wrapper:
+member observation, live/membership check, image query, held linker identity,
+or member close. Failures outside that wrapper are unavailable. Do not change
+the comparison, receipt, timing, custody or cleanup gates or report paths,
+identifiers of observed processes, raw errors or tool output. Validate the
+closed values and bind the attribution only to an existing observation failure;
+retain independent controls for successful sampling and injected failures.

@@ -5,6 +5,8 @@ on:
     paths:
       - .github/workflows/windows-linker-comparison-2740.yml
       - scripts/compare-windows-linker-lifetime.py
+      - rust/acceptance/windows_linker_observation.py
+      - rust/acceptance/test_windows_linker_observation.py
       - rust/acceptance/windows_linker_case.py
       - rust/acceptance/windows_linker_case_receipt.py
       - rust/acceptance/windows_linker_timing.py
@@ -46,6 +48,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -B rust/acceptance/test_windows_owned_job.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B rust/acceptance/test_windows_linker_observation.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -B rust/acceptance/test_windows_linker_case.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -B rust/acceptance/test_windows_linker_case_receipt.py
@@ -77,6 +81,7 @@ jobs:
             ${{ runner.temp }}/linker-baseline.json
             ${{ runner.temp }}/linker-alternative.json
             ${{ runner.temp }}/linker-comparison.json
+            ${{ runner.temp }}/linker-observation.json
             ${{ runner.temp }}/linker-diagnostic.json
             ${{ runner.temp }}/linker-size.json
           if-no-files-found: ignore

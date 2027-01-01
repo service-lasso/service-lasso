@@ -63,13 +63,19 @@ def run(host, baseline_path, alternative_path, comparison_path):
         baseline_root.rmdir()
         alternative_root = root / "alternative"; alternative_root.mkdir(mode=0o700)
         PHASE = "alternative"
+        observation = {}
         alternate, witness, alternate_inputs, alternate_upper = windows_linker_case.run("lld-link", host, compiler, alternative_root,
-                source_revision, run_id, attempt, provenance["linker"], provenance["linkerHandle"])
+                source_revision, run_id, attempt, provenance["linker"], provenance["linkerHandle"], observation)
         PHASE = "alternative-receipt"
         alternative_case = windows_linker_case_receipt.make(host, source_revision, run_id, attempt, "lld-link",
             provenance["compilerSha"], provenance["linkerSha"], alternate_inputs.get("sourceSha", "unavailable"),
             alternate, alternate_upper, witness)
         windows_linker_case_receipt.write(alternative_path, alternative_case)
+        if alternate["failure"] == "observation":
+            import windows_linker_observation
+            row = windows_linker_observation.make(host, source_revision, run_id, attempt, alternate,
+                                                   observation.get("stage", "unavailable"))
+            windows_linker_observation.write(Path(os.environ["RUNNER_TEMP"]) / "linker-observation.json", row)
         if alternate["cleanup"] not in {"natural-empty", "abort-verified"} or alternate["fixtureDisposition"] != "removed":
             raise ValueError("alternative cleanup unverified")
         alternative_root.rmdir()
