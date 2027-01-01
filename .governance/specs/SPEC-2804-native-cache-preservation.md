@@ -204,3 +204,17 @@ of descendants; do not label them as such. Product-state/ACL validation and
 all P10 interruption, handoff and cross-session obligations remain separate
 blockers even if the generated mechanics pass. Exact test code and workflow
 still require review before native execution.
+
+## P13 · Generated mutex failure attribution
+
+The separately reviewed P11 ARM64 run 53118353652 passed source, native host
+and parser controls, then returned an unavailable mutex observation. Preserve
+that receipt and the independent x64 result; neither identifies the failing
+operation. A separate generated-only diagnostic may distinguish native build,
+test start, fixed mechanics stages and closed receipt failure using fixed
+allowlisted markers and bounded output. It must preserve the exact P11 control
+semantics and source binding, emit no paths or raw error text, refuse missing,
+duplicate or out-of-order stage records, and never turn incomplete execution
+into success. The original session-only, generated-root and no-product-claim
+limits remain. Review the exact instrumentation, parser, parity controls and
+workflow before any further native execution.
