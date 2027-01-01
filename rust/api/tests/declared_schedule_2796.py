@@ -19,7 +19,6 @@ if not __debug__ or len(sys.argv) != 3:
 os.umask(0o077)
 root = Path(tempfile.mkdtemp(prefix="native-command-")).resolve()
 work = root / "workspace"
-work.mkdir(mode=0o700)
 catalog = root / "catalog"
 folder = catalog / "demo"
 folder.mkdir(parents=True)
@@ -33,6 +32,8 @@ def tool(name):
     return str(bin_dir / ("lasso-" + name + (".exe" if os.name == "nt" else "")))
 
 
+fixture = bin_dir / ("state-fixture.exe" if os.name == "nt" else "state-fixture")
+subprocess.run([str(fixture), str(work), "create"], check=True, timeout=15)
 program = tool("process-fixture")
 pin = hashlib.sha256(Path(program).read_bytes()).hexdigest()
 def cmd(*args):

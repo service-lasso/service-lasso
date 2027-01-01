@@ -35,6 +35,7 @@ jobs:
           test "$(git -C prior rev-parse HEAD)" = 5668cd225725cb884e755beb0d41793b3624970b
           test -z "$(git -C prior status --porcelain)"
           export CARGO_TARGET_DIR="$RUNNER_TEMP/declared-current"
+          cargo build --locked --manifest-path candidate/rust/state/Cargo.toml --bin state-fixture
           cargo build --locked --manifest-path candidate/rust/api/Cargo.toml --bins
           cargo build --locked --manifest-path candidate/rust/process/Cargo.toml --bins
           export CARGO_TARGET_DIR="$RUNNER_TEMP/declared-prior"
