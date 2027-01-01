@@ -230,3 +230,18 @@ client, and retain closed host-specific results. Unknown availability or denied
 operations remain unavailable. These results do not replace 24.04 observations,
 qualify a product or release, or authorize bypassing a runner restriction.
 Exact workflow and trigger need independent review before execution.
+
+## SI-13 · Fresh connected proof on a supported stock host
+
+SI-12 observed the reviewed generated PID-adoption prerequisite on stock
+Ubuntu 22.04 x64 (run 53101500185, artifact 18385812926); the result is distinct
+from the 24.04 setgroups refusals and carries no client qualification.
+
+A separately reviewed SI-10 connected-client proof may use that stock 22.04
+x64 image without changing its configuration, only after the same pure and
+native PID controls pass in the proof job itself. Preserve every SI-10 source,
+archive, image, attached terminal, full-tree, network, data-identity and receipt
+requirement. Stop on first unavailable or failed control, retain the result,
+and never treat a generated 22.04 observation as 24.04, ARM64, Windows, old
+client compatibility, installation, or release evidence. Exact workflow and
+trigger require distinct review before execution.
