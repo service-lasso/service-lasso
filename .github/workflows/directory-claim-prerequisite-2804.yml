@@ -1,0 +1,36 @@
+# ARM checkout/toolchain observation only; no generated claim execution.
+name: Windows claim prerequisite attribution
+on:
+  push:
+    branches: [fix/2804-native-cache-preservation]
+    paths: [.github/workflows/directory-claim-prerequisite-2804.yml]
+permissions:
+  contents: read
+jobs:
+  prerequisite:
+    runs-on: windows-11-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Select native ARM toolchain
+        run: |
+          rustup toolchain install stable-aarch64-pc-windows-msvc --profile minimal
+          rustup default stable-aarch64-pc-windows-msvc
+      - name: Verify pure prerequisite controls
+        shell: bash
+        run: python -B -m unittest discover -s rust/state/claim_2804_diagnostic -p 'test_prerequisite.py'
+      - name: Observe checkout and native host
+        shell: bash
+        run: |
+          umask 077
+          python -B rust/state/claim_2804_diagnostic/prerequisite.py > "$RUNNER_TEMP/claim-prerequisite.json"
+          cat "$RUNNER_TEMP/claim-prerequisite.json"
+      - name: Retain closed receipt only
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: claim-prerequisite-windows-arm64
+          path: ${{ runner.temp }}/claim-prerequisite.json
+          if-no-files-found: warn
