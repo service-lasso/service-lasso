@@ -556,3 +556,15 @@ paths or arbitrary error text are emitted. Missing, ambiguous or interrupted
 observations remain unavailable, and uncertain cleanup is never called verified.
 No fixture executable or prior reader may run. Exact instrumentation, negative
 controls and native workflow require distinct review before execution.
+
+The reviewed ARM64 current-build text diagnostic at 8aaf3c9b reported only the
+fixed compile-summary and linker text flags. This is an observation, not a cause.
+A separate reviewed current-only diagnostic may split fixed linker text into
+known missing-tool, invocation, missing-input/library, architecture and selected
+LNK-code observations, and inspect native toolchain prerequisites as closed
+presence/host categories. It must preserve all prior bounded capture, clean
+source, configuration, native host, held-image, Job and cleanup checks. No
+compiler output, paths, arbitrary error codes or environment values may leave
+the runner. Unrecognized, missing, malformed or uncertain evidence remains
+unavailable; no prior reader or fixture executable runs. Exact classifier,
+prerequisite controls and workflow require independent review before execution.
