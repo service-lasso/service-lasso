@@ -371,8 +371,10 @@ existing build and custody assertions before proposing any connected trial.
 A generated fixture may bind new artifact hashes explicitly; it must never
 replace, relabel or infer success for the original published artifacts.
 
-No client execution, new trigger, user-workspace migration, library or runner
-policy modification, publication, deployment or release is authorized by this
-feasibility design. Any candidate, source/build binding, trigger and subsequent
-connected proof require separate distinct review and explicit evidence; all
-SI-10 isolation and identity gates remain mandatory.
+The reviewed feasibility candidate must preserve the canonical generated TUI
+archive checks, including launcher version, Rust help, attached terminal and
+changed-companion refusal, in isolated private generated fixtures. No user
+workspace, library or runner policy modification, publication, deployment or
+release is authorized. Any concrete candidate, source/build binding and trigger
+require distinct review before execution; a subsequent connected proof remains
+separate and all SI-10 isolation and identity gates remain mandatory.
