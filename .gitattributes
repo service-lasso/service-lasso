@@ -51,3 +51,4 @@ rust/state/tests/read_only_redirect_2804.rs text eol=lf
 rust/state/tests/linux_directory_publication_2804.rs text eol=lf
 rust/state/tests/windows_directory_publication_2804.rs text eol=lf
 rust/state/tests/linux_prepublication_interrupt_2804.rs text eol=lf
+rust/state/tests/linux_postpublication_interrupt_2804.rs text eol=lf
