@@ -431,3 +431,33 @@ permissions on an existing object. Preserve D17 failures and report fixed case
 stages only. Exact Windows API use, generated parent custody, cleanup and host
 workflow require distinct pre-execution review. This is a test fixture, not
 production admission, host qualification or permission to alter user data.
+
+## D19 · Workspace-independent selected operator cache
+
+For fresh and native roots, evaluate a user-private operator cache outside the
+reserved workspace, keyed by the full pinned client release selection rather
+than workspace identity. It is an acquisition cache only, never workspace or
+service authority. Participating clients must not create the workspace or an
+operator cache/lock inside it as a prerequisite for acquiring a client. Keep
+historical valid legacy cache precedence under a separately proven classifier;
+preserve all old cache bodies and refuse unknown or unsafe existing state.
+Earlier nonparticipating dispatchers remain a distinct unresolved limitation.
+
+Specify and verify normal per-platform cache-root selection (including unset,
+relative, redirected, unowned and unavailable inputs), held namespace and
+same-selection publication, split-lock/cleanup behavior and exact byte/image
+custody before implementation. #2772's already selected fresh-cache precedence,
+archive and manifest verification, sealed image execution and failure boundaries
+must not be weakened; a new cache location cannot convert its unproven Windows,
+host or release scope into evidence. Cache reuse must revalidate the selected
+bytes and offline misses must not create a cache or workspace. Fail closed on
+unsupported or uncertain custody, while delivering the normal journey on each
+host whose full contract is proven.
+
+Prove empty/offline behavior, online acquisition and network-absent reuse,
+distinct pins and concurrent same/different selections, client-first followed
+by native launch, native-first followed by verified whole-owner-tree exit and
+reopen, unchanged historical cache data, both CLI and attached TUI, service/data
+identity and retained-supervisor resume. Preserve all original failures. Exact
+platform layout, classifier, code and native controls require distinct review
+before wiring or claiming the journey works.
