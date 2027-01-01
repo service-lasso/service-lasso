@@ -171,3 +171,20 @@ process and fixture custody, and do not extrapolate synthetic control results
 to the installed CLI/TUI, orphan cleanup, cross-session handoff or rollback.
 Exact document schema, idempotence and previous-reader disposition require
 independent review before code or native trials.
+
+
+## D10 · Generated owner-precondition control
+
+A reviewed test-only control may use a closed synthetic document containing
+a fixed schema label, generated pairing value, and generated root/sibling
+identity labels. It is not a product binding schema and grants no authority.
+The generated controller must refuse mismatched proposed/prepared labels,
+existing binding, stale generation, and unavailable identities before commit;
+it must use the existing native lease and journal unchanged. Exercise ordinary
+and explicitly fenced variants separately without choosing a product reader
+floor. Preserve unrelated native documents and verify no authority follows
+from an unreferenced sibling. No existing cache, real workspace or owner is
+touched. Exact test source, fixture custody and controls require independent
+review before execution. The separate historical-reader phase study is not
+replaced. The production owner operation and physical security implementation
+remain subject to a separately reviewed exact design.
