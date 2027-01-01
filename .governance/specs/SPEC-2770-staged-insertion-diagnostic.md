@@ -102,3 +102,21 @@ sealed namespace, image identity or loader dependencies. No positive Windows
 fresh initialization is claimed. A future alternative must first identify a
 concrete, independently reviewable primitive that maintains the strict parent
 and existing authority; until then the Windows portion remains blocked.
+
+## SI-7 · Review-only split provisioning alternative
+
+The draft's fresh external cache and its per-launch sealed execution image are
+distinct: Linux initializes the cache before later preparing and sealing an
+image. An empty cache itself is not the sealed image parent. A candidate product
+split would explicitly provision and bind an empty external private cache before
+native workspace population, retaining writable-cache semantics, while refusing
+Windows client acquisition/launch until a separately verified image handoff
+exists. It does not require inserting an image into an already sealed parent at
+provisioning time, but also does not establish later image custody, loader
+dependencies, offline reuse or completion of #2770.
+
+This is review-only. Windows physical binding, existing rights, interruption,
+prior-reader compatibility and cleanup remain unproven; no access-right change,
+automatic migration, user-data operation or native trial is authorized by this
+note. Compare the partial user-visible behavior with existing fail-closed
+semantics and #2804 before any implementation decision. #2772 remains draft.
