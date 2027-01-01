@@ -84,15 +84,12 @@ class DirectCheckpoint(unittest.TestCase):
         replacement = self.root / "replacement"
         replacement.write_bytes(ACTIVE)
         if os.name == "nt":
-            # The active native lock itself prevents replacement. Verify that
-            # denial, then independently exercise the identity mismatch guard.
+            # The active lock prevents replacement. Once the fixture has
+            # retired, exercise replacement against the still-held identity.
             with self.assertRaises(PermissionError): os.replace(replacement, self.path)
-            original = held.identity
-            try:
-                held.identity = (0, 0, 0)
-                with self.assertRaises(RuntimeError): held.verify_windows_active()
-            finally:
-                held.identity = original
+            self.retire_owner()
+            os.replace(replacement, self.path)
+            with self.assertRaises(RuntimeError): held.verify(b"")
         else:
             replacement.chmod(0o600)
             os.replace(replacement, self.path)
