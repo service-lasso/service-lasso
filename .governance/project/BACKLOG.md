@@ -90,6 +90,7 @@ Development #2529 under #2379 covers protected prefix recovery in SPEC-2529 P1-P
 - #2251 — Delivered in #2281 (`72d28e38`): SPEC-2202 R5.2251 authenticated native workflow runs and declared UTC schedules; remaining calendar integration is #2279.
 
 
+Development #2539 under #2272 covers diagnostics redaction in SPEC-2539 C1-C2.
 Development #2537 under #2379 covers staging repeat verification in SPEC-2537 C1-C2.
 
 
