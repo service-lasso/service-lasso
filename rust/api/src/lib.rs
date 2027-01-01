@@ -13,6 +13,7 @@ pub mod discovery;
 pub mod doctor;
 pub mod fleet;
 mod history;
+pub mod inbox_http;
 mod mcp;
 pub mod mcp_logs;
 pub mod observability;
@@ -215,6 +216,13 @@ impl Query {
                 self.reject(403, "permission_denied")
             });
         }
+        if inbox_http::target(&self.target) {
+            return Ok(if inbox_http::allowed(self) {
+                self.response(200, json!({"inboxReview":self.method}))
+            } else {
+                self.reject(403, "permission_denied")
+            });
+        }
         if let Some(id) = service_meta::operator_target(&self.target) {
             return Ok(if service_meta::allowed(self) {
                 self.response(200, json!({"operatorMeta":id,"method":self.method}))
@@ -370,6 +378,7 @@ impl Query {
                             json!(["service-lasso:read", "service-lasso:logs:read"]);
                         data["capabilities"].as_array_mut().unwrap().push(logs);
                     }
+                    inbox_http::advertise(self, data);
                     service_meta::advertise(self, data);
                     queue_http::advertise(self, data);
                     data["metadataRevision"] = json!(self.digest);

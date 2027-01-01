@@ -114,6 +114,7 @@ Development #2537 under #2379 covers staging repeat verification in SPEC-2537 C1
 - #2584 · SPEC-2584 A1–A2 · Serve authenticated lifecycle Audit HTTP reads; preserve separate MCP and login history scopes.
 - #2431 / SPEC-2431 Q1-Q4. Native operator Queue record, projection, review and guarded remediation.
 - #2319: SPEC-2319 R1-R4; owned durable native Inbox metadata ledger and truthful closed counts for #2316.
+- #2430 / SPEC-2430 I1-I4. Native Inbox pages and actor-bound review over durable lifecycle facts.
 
 - #2194 · SPEC-2194 R0/R4 · Supervised recovery contracts and combined acceptance.
 - #2195 · SPEC-2194 R1 · Authenticated generation readiness and lifetime.

@@ -19,6 +19,7 @@ pub use doctor::{DoctorClaim, DoctorResult, DoctorRun};
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 mod generated_config;
 pub mod inbox;
+mod inbox_review;
 pub mod metrics;
 mod orchestration;
 mod setup;
@@ -487,7 +488,7 @@ impl Runtime {
         for key in saved.data_paths.values() {
             part(key)?;
         }
-        let mut inbox = inbox::Source::load(workspace.read(inbox::KEY)?);
+        let mut inbox = inbox::Source::open(&workspace)?;
         if saved.inbox_epoch.as_deref() != Some(inbox::EPOCH) {
             if !had_lifecycle && inbox.pristine() {
                 saved.inbox_epoch = Some(inbox::EPOCH.into());
@@ -682,7 +683,11 @@ impl Runtime {
 
         let mut changes = vec![Change::put(KEY, serde_json::to_value(&self.saved)?)];
         self.attach_metrics(&mut changes)?;
-        if let Some(value) = self.inbox.document()? {
+        let (counts, details) = self.inbox.records()?;
+        if let Some(value) = details {
+            changes.push(Change::put(inbox::DETAILS, value));
+        }
+        if let Some(value) = counts {
             changes.push(Change::put(inbox::KEY, value));
         }
         if !self.history.is_empty() {
@@ -942,7 +947,10 @@ impl Runtime {
         ensure!(!self.blocked, "Inbox source unavailable");
         ensure!(
             self.workspace.generation()? == self.revision
-                && self.workspace.read(inbox::KEY)? == self.inbox.document()?,
+                && (
+                    self.workspace.read(inbox::KEY)?,
+                    self.workspace.read(inbox::DETAILS)?
+                ) == self.inbox.records()?,
             "Inbox committed source changed"
         );
         self.inbox.counts()
@@ -1008,7 +1016,7 @@ impl Runtime {
             "{:x}",
             Sha256::digest(format!("native-inbox:{domain}:{id}:{}", self.revision).as_bytes())
         );
-        self.inbox.record(&identity, fact)?;
+        self.inbox.record_for(&identity, fact, Some(id))?;
         Ok(())
     }
     pub fn recovery_history(&self, id: &str) -> V {
@@ -1523,7 +1531,8 @@ impl Runtime {
                 "{:x}",
                 Sha256::digest(format!("native-inbox:failed-effect:{key}").as_bytes())
             );
-            self.inbox.record(&identity, inbox::Fact::LifecycleFailed)?;
+            self.inbox
+                .record_for(&identity, inbox::Fact::LifecycleFailed, Some(id))?;
         }
         if self.saved.audit.len() >= 128 {
             self.saved.audit.pop_front();

@@ -49,6 +49,7 @@ Development #2382 requires the same Rust supervisor and scoped operation ledger 
 
 Verify prior operator profile return against actual Broker authority under #2489.
 Development #2319 / SPEC-2319 adds an owned versioned native Inbox metadata source and truthful counts, preserving missing-source and foreign-state refusal.
+- #2430 / SPEC-2430 I1-I4. Native Inbox pages and actor-bound review over durable lifecycle facts.
 
 
 Require a private verified protected rollback copy before any return decision under #2485.

@@ -33,6 +33,7 @@ on:
       - rust/acceptance/operator-meta.mjs
       - rust/acceptance/discovery*.mjs
       - rust/acceptance/config*.mjs
+      - rust/acceptance/inbox-reviews.mjs
       - rust/acceptance/fleet*.mjs
       - src/**
       - services/@secretsbroker/**
@@ -192,6 +193,7 @@ jobs:
           node rust/acceptance/config-scalar.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/operator-patch.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/config.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/inbox-reviews.mjs "$CARGO_TARGET_DIR/debug"
           fleet_client_target=$(mktemp -d "$RUNNER_TEMP/fleet-client-target-XXXXXX")
           CARGO_TARGET_DIR="$fleet_client_target" cargo build --locked --manifest-path .fleet-tui-reference/rust/Cargo.toml -p lasso-core --example contract_probe
           export FLEET_RUST_CLIENT_PROBE="$fleet_client_target/debug/examples/contract_probe"
