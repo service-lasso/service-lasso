@@ -2357,3 +2357,4 @@ and #2517 prepared checkout remain separate, unsupported boundaries.
 - #2464 follow-up — SPEC-2464 C4: distinguish late fixture-owned cleanup from refusal mutation in postmerge crash trial using bounded closed observation and unchanged byte-tree assertions.
 
 - #2778: Native operator v2 certificate inventory; SPEC-2778 NC1–NC3.
+- #2782 · Development · SPEC-2782 S1–S3 · Correct catalog test certificate KeyUsage encoding.
