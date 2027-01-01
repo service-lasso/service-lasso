@@ -83,10 +83,20 @@ class DirectCheckpoint(unittest.TestCase):
         held = self.marker()
         replacement = self.root / "replacement"
         replacement.write_bytes(ACTIVE)
-        if os.name != "nt": replacement.chmod(0o600)
-        os.replace(replacement, self.path)
-        with self.assertRaises(RuntimeError):
-            held.verify_windows_active() if os.name == "nt" else held.verify(ACTIVE)
+        if os.name == "nt":
+            # The active native lock itself prevents replacement. Verify that
+            # denial, then independently exercise the identity mismatch guard.
+            with self.assertRaises(PermissionError): os.replace(replacement, self.path)
+            original = held.identity
+            try:
+                held.identity = (0, 0, 0)
+                with self.assertRaises(RuntimeError): held.verify_windows_active()
+            finally:
+                held.identity = original
+        else:
+            replacement.chmod(0o600)
+            os.replace(replacement, self.path)
+            with self.assertRaises(RuntimeError): held.verify(ACTIVE)
 
     def test_stale_parent_identity_refused(self):
         validate_creation(100, 100)
