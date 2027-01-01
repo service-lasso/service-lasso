@@ -44,3 +44,11 @@ HTTP harness onto current `develop`; preserve SPEC-2658 T1–T2 and SPEC-2685 S1
   bundle case passed. The exact discovery comparison still lacked the MCP HTTP
   item owned by #2581. Retain both observations and binary identities; none is
   a substitute for the same-pair installed proof or its negative controls.
+- HR8: A further generated Linux x64 source-only composition recorded all
+  three HTTP comparisons and six distinct continuity cases, including three
+  128-connection capacity challenges, as passing. Its source inputs and
+  combined receipt are retained separately (input SHA-256
+  `e874dcf0cf8987f9ca2756a05a4d908af2f8237f2511ab0fc0408b9ab10dd3dc`,
+  receipt SHA-256 `5e9559b8189af5a7f6d742cee1411d8d059613bb29ac9edb2f1a9e22ae976965`).
+  This unmerged composition is not an installed archive, does not replace the
+  required same-pair negative controls, and does not qualify any host.
