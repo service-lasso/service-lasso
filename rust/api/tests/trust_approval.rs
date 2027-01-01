@@ -1038,3 +1038,150 @@ fn missing_identity_cannot_report_or_record_successful_approval() {
     assert_eq!(state.auto_approve_pending(&[row], "startup"), 0);
     assert_eq!(state.audit_events().len(), before);
 }
+
+#[test]
+fn owner_document_roundtrip_preserves_explicit_identity_and_audit_shapes() {
+    let original = service("svc-a", "publisher-a", 90);
+    let other = service("svc-b", "publisher-b", 90);
+    let services = vec![original.clone(), other.clone()];
+    let mut state = TrustState::default();
+    let approved = state
+        .decide(&query(
+            Role::Admin,
+            "POST",
+            "/api/v1/trust/services/svc-a/approve",
+            json!({"reason":""}),
+            services.clone(),
+        ))
+        .unwrap();
+    assert_eq!(approved.status, 200);
+    let document = state.document().unwrap();
+    let mut restored = TrustState::from_document(Some(document)).unwrap();
+    let get = |state: &mut TrustState, row: V| {
+        state
+            .decide(&query(
+                Role::Admin,
+                "GET",
+                "/api/v1/trust/services",
+                V::Null,
+                vec![row],
+            ))
+            .unwrap()
+            .result["services"][0]["approvalStatus"]
+            .clone()
+    };
+    assert_eq!(get(&mut restored, original.clone()), "approved");
+    let mut changed = original.clone();
+    changed["trust"]["certFingerprint"] = json!(fingerprint("different"));
+    assert_eq!(get(&mut restored, changed), "awaiting_approval");
+    assert_eq!(
+        get(&mut restored, service("svc-a", "different-publisher", 90)),
+        "awaiting_approval"
+    );
+    assert_eq!(
+        restored.auto_approve_pending(&[other], "startup-auto-approve"),
+        1
+    );
+    assert_eq!(
+        restored
+            .decide(&query(
+                Role::Admin,
+                "POST",
+                "/api/v1/trust/publishers/publisher-a/revoke",
+                json!({"reason":"reviewed"}),
+                services.clone()
+            ))
+            .unwrap()
+            .status,
+        200
+    );
+    assert_eq!(
+        restored
+            .decide(&query(
+                Role::Admin,
+                "POST",
+                "/api/v1/trust/services/svc-a/insecure",
+                json!({"allowInsecureExecution":true,"reason":"fixture"}),
+                services
+            ))
+            .unwrap()
+            .status,
+        200
+    );
+    let record = restored.document().unwrap();
+    let audit = record["state"]["audit"].as_array().unwrap();
+    for action in [
+        "trust.publisher.approved",
+        "trust.publisher.auto_approved",
+        "trust.publisher.revoked",
+        "trust.service.insecure_updated",
+    ] {
+        assert!(audit.iter().any(|row| row["action"] == action));
+    }
+    assert_eq!(TrustState::from_document(Some(record)).unwrap(), restored);
+}
+
+#[test]
+fn owner_document_rejects_malformed_bounds_and_keeps_legacy_unbound() {
+    let empty = TrustState::default().document().unwrap();
+    assert_eq!(
+        TrustState::from_document(None).unwrap(),
+        TrustState::default()
+    );
+    let mut bad = Vec::new();
+    let mut value = empty.clone();
+    value["schema"] = json!("unknown");
+    bad.push(value);
+    let mut value = empty.clone();
+    value["extra"] = json!(true);
+    bad.push(value);
+    let mut value = empty.clone();
+    value["state"].as_object_mut().unwrap().remove("audit");
+    bad.push(value);
+    let mut value = empty.clone();
+    value["state"]["publishers"] = json!([]);
+    bad.push(value);
+    let mut value = empty.clone();
+    value["state"]["publishers"]["x"] = json!({"approved":"operator","unknown":true});
+    bad.push(value);
+    let mut value = empty.clone();
+    value["state"]["publishers"]["x"] =
+        json!({"approved":"operator","fingerprint":"x".repeat(513)});
+    bad.push(value);
+    let mut value = empty.clone();
+    let mut many = serde_json::Map::new();
+    for index in 0..2049 {
+        many.insert(format!("publisher-{index}"), json!({}));
+    }
+    value["state"]["publishers"] = V::Object(many);
+    bad.push(value);
+    let mut value = empty.clone();
+    value["state"]["audit"] = json!([{}]);
+    bad.push(value);
+    let mut value = empty.clone();
+    value["state"]["audit"] = json!(vec![json!({}); 257]);
+    bad.push(value);
+    let mut value = empty.clone();
+    value["state"]["services"] = json!({"x":{"insecure_reason":"x".repeat(128*1024)}});
+    bad.push(value);
+    for value in bad {
+        assert!(TrustState::from_document(Some(value)).is_err());
+    }
+    let mut legacy = empty;
+    legacy["state"]["publishers"]["publisher-a"] = json!({"approved":"operator"});
+    legacy["state"]["services"]["svc-a"] = json!({"approved":"operator"});
+    let mut restored = TrustState::from_document(Some(legacy)).unwrap();
+    let listed = restored
+        .decide(&query(
+            Role::Admin,
+            "GET",
+            "/api/v1/trust/services",
+            V::Null,
+            vec![service("svc-a", "publisher-a", 90)],
+        ))
+        .unwrap();
+    assert_eq!(
+        listed.result["services"][0]["approvalStatus"],
+        "awaiting_approval"
+    );
+}

@@ -645,7 +645,8 @@ impl ServiceProjection {
     }
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct PublisherOverride {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     approved: Option<String>,
@@ -659,7 +660,8 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ServiceOverride {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     approved: Option<String>,
@@ -675,17 +677,189 @@ struct ServiceOverride {
     insecure_reason: Option<String>,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TrustState {
     #[serde(default)]
     publishers: BTreeMap<String, PublisherOverride>,
     #[serde(default)]
     services: BTreeMap<String, ServiceOverride>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     audit: Vec<V>,
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoredTrustState {
+    schema: String,
+    state: TrustState,
+}
+
 impl TrustState {
+    /// Decode only the owner document; absence is an empty, nonauthoritative state.
+    pub fn from_document(value: Option<V>) -> anyhow::Result<Self> {
+        let Some(value) = value else {
+            return Ok(Self::default());
+        };
+        anyhow::ensure!(
+            serde_json::to_vec(&value)?.len() <= 128 * 1024,
+            "trust state too large"
+        );
+        let state = value
+            .get("state")
+            .and_then(V::as_object)
+            .ok_or_else(|| anyhow::anyhow!("invalid trust state"))?;
+        anyhow::ensure!(
+            state.len() == 3
+                && ["publishers", "services", "audit"]
+                    .iter()
+                    .all(|key| state.contains_key(*key)),
+            "invalid trust state sections"
+        );
+        let record: StoredTrustState = serde_json::from_value(value)?;
+        anyhow::ensure!(
+            record.schema == "service-lasso.trust-state.v1",
+            "unsupported trust state"
+        );
+        record.state.validate_document()?;
+        Ok(record.state)
+    }
+
+    /// Serialize the exact owner state after validation, never a caller-selected record.
+    pub fn document(&self) -> anyhow::Result<V> {
+        self.validate_document()?;
+        let value = serde_json::to_value(StoredTrustState {
+            schema: "service-lasso.trust-state.v1".into(),
+            state: self.clone(),
+        })?;
+        anyhow::ensure!(
+            serde_json::to_vec(&value)?.len() <= 128 * 1024,
+            "trust state too large"
+        );
+        Ok(value)
+    }
+
+    fn validate_document(&self) -> anyhow::Result<()> {
+        fn text(value: &str, max: usize, empty: bool) -> bool {
+            (empty || !value.trim().is_empty())
+                && value.len() <= max
+                && !value.chars().any(char::is_control)
+        }
+        fn optional(value: &Option<String>) -> bool {
+            value.as_deref().is_none_or(|value| text(value, 512, false))
+        }
+        fn method(value: &Option<String>) -> bool {
+            value
+                .as_deref()
+                .is_none_or(|value| matches!(value, "operator" | "auto_approved"))
+        }
+        fn audit(value: &V) -> bool {
+            const KEYS: [&str; 14] = [
+                "id",
+                "timestamp",
+                "source",
+                "action",
+                "actor",
+                "subject",
+                "serviceId",
+                "publisherId",
+                "approvalMethod",
+                "outcome",
+                "statusCode",
+                "summary",
+                "reason",
+                "correlationId",
+            ];
+            let Some(row) = value.as_object() else {
+                return false;
+            };
+            if row.len() != KEYS.len() || !KEYS.iter().all(|key| row.contains_key(*key)) {
+                return false;
+            }
+            if ![
+                "id",
+                "timestamp",
+                "source",
+                "action",
+                "actor",
+                "subject",
+                "outcome",
+                "summary",
+                "correlationId",
+            ]
+            .iter()
+            .all(|key| {
+                row[*key]
+                    .as_str()
+                    .is_some_and(|value| text(value, 1024, false))
+            }) {
+                return false;
+            }
+            if !["serviceId", "publisherId"].iter().all(|key| {
+                row[*key].is_null()
+                    || row[*key]
+                        .as_str()
+                        .is_some_and(|value| text(value, 512, false))
+            }) {
+                return false;
+            }
+            if !(row["reason"].is_null()
+                || row["reason"]
+                    .as_str()
+                    .is_some_and(|value| text(value, 512, true)))
+            {
+                return false;
+            }
+            if !(row["approvalMethod"].is_null()
+                || matches!(
+                    row["approvalMethod"].as_str(),
+                    Some("operator" | "auto_approved")
+                ))
+            {
+                return false;
+            }
+            row["source"] == "trust-api"
+                && row["outcome"] == "success"
+                && row["statusCode"] == 200
+                && matches!(
+                    row["action"].as_str(),
+                    Some(
+                        "trust.publisher.approved"
+                            | "trust.publisher.auto_approved"
+                            | "trust.publisher.revoked"
+                            | "trust.service.insecure_updated"
+                    )
+                )
+                && row["timestamp"]
+                    .as_str()
+                    .is_some_and(|value| DateTime::parse_from_rfc3339(value).is_ok())
+        }
+        anyhow::ensure!(
+            self.publishers.len() <= 2048
+                && self.services.len() <= 2048
+                && self.audit.len() <= 256
+                && self.audit.iter().all(audit),
+            "invalid trust state limits or audit"
+        );
+        for (id, item) in &self.publishers {
+            anyhow::ensure!(
+                text(id, 512, false) && method(&item.approved) && optional(&item.fingerprint),
+                "invalid publisher trust"
+            );
+        }
+        for (id, item) in &self.services {
+            anyhow::ensure!(
+                text(id, 512, false)
+                    && method(&item.approved)
+                    && optional(&item.publisher_id)
+                    && optional(&item.fingerprint)
+                    && optional(&item.insecure_reason),
+                "invalid service trust"
+            );
+        }
+        Ok(())
+    }
+
     pub fn audit_events(&self) -> &[V] {
         &self.audit
     }
