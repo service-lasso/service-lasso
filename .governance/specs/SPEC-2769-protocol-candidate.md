@@ -483,3 +483,13 @@ and retain the failure. The fresh ephemeral hosted runner is the final disposal
 boundary for this failed control; runner teardown is not evidence of descendant
 exit. Exact controller, timeout, runner lifecycle and workflow require distinct
 review before native execution.
+
+Before a generated Windows reader can run, hold its source-built executable
+as an ordinary single-link non-reparse file without write or delete sharing,
+validate bounded PE host type and exact build-record digest, and bind the
+suspended process to that still-held image before resume. Revalidate held and
+named identity and bytes after the whole Job has exited. A generated image-only
+control may separately test mismatch, foreign-host, mutation/refusal and held
+identity without invoking any historical reader. Unavailable image custody or
+preexisting writers remain refusal; this prerequisite alone grants no reader
+or product authority and requires exact review before any native control.
