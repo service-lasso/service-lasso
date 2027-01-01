@@ -208,6 +208,12 @@ or reason to relax SI-10's whole-tree and network requirements. Preserve each
 failure independently. Exact implementation and workflow require distinct
 review before any execution.
 
+The SI-11 run 53101105273 observed the same closed sequence on standard 24.04
+x64 and ARM64: user-namespace creation passed, then the setgroups write returned
+EACCES. Neither PID1 nor a client ran. Artifacts 18386167158 and 18386146928
+retain the separate closed observations. This identifies the failed setup step,
+not a client execution cause or product qualification.
+
 ## SI-12 · Supported stock runner prerequisite observation
 
 The separately reviewed SI-11 ARM64 observation on the standard 24.04 image
