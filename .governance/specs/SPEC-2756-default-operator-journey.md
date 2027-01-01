@@ -1,0 +1,66 @@
+# SPEC-2756 · Default operator and native workspace journey
+
+## D1 · User-visible outcome
+
+Normal default CLI and attached TUI acquisition and native Core startup must
+work in either order, including restart and offline cache reuse, under the same
+selected workspace. This is the #2756 behavior, not merely a refusal to create a
+conflicting legacy cache. Preserve workspace and service-data identity, every
+existing cache byte, explicit selection and fresh-binding precedence, and
+separate-root journeys. Do not silently move, delete, overwrite, recover,
+relabel or adopt existing user data, weaken native isolation, or infer authority
+from a cache name or receipt.
+
+## D2 · Fresh and existing inputs
+
+For a genuinely new default workspace, define one coordinated first-use layout
+that both native and operator paths can create or discover regardless of which
+arrives first. Existing native roots without an operator cache, existing valid
+historical operator caches, explicit fresh bindings, unrelated entries,
+incomplete roots and redirected/tampered inputs need distinct reviewed outcomes.
+An existing valid historical cache remains at its original location; no existing
+root or cache may be migrated or adopted implicitly. Any new binding, sidecar
+or cache placement requires proof that it neither reinterprets existing data
+nor weakens physical ownership, no-follow, image and execution custody. Unknown
+or uncertain states refuse before mutation.
+
+Draft #2772 explicit fresh initialization is a candidate input, not proof of the
+default journey: it currently initializes only an absent workspace under a
+private parent, is Linux-specific, requires an explicit command, and does not
+solve stopped unbound or existing historical layouts. Preserve that branch and
+its original Windows and dispatcher-skew limitations.
+
+## D3 · Admission and publication
+
+The #2804 shared-claim, read-only classification, root identity, absent/empty
+semantics, staging interruption and owner handoff requirements apply to every
+participating path. Both native launcher and direct gateway must be accounted
+for, as must first client acquisition. A proposed atomic staged publication is
+not product authority until canonical root-bound construction, private staging
+and orphan disposition, no-replace/physical custody, crash behavior, host
+support and launcher-to-gateway handoff have distinct architectural review and
+native evidence. Unsupported or unproven host behavior refuses without an
+unlocked fallback. Nonparticipating old dispatchers remain outside a new
+cooperative guarantee; preserve the observed skew and do not claim rollback.
+
+## D4 · Required end-to-end proof
+
+Use actual exact-source installed Rust CLI and attached-terminal TUI, pinned
+catalog archives and extracted images, native Core, REST and MCP on applicable
+Linux and Windows x64/ARM64 hosts. Exercise client-first and runtime-first,
+new and valid existing inputs, stopped/live restart, cache reuse, rejected
+tampering, unrelated entries, identity changes and forced first-use races.
+Prove resulting workspace/service identity and preserved data before/after;
+record host/artifact provenance and separate unavailable observations. Existing
+#2554/#2561/#2563 routes and all prior failures remain distinct. Unit or
+synthetic controls do not substitute for this installed journey. No release,
+publication, deployment or promotion authority follows.
+
+## D5 · Current implementation gate
+
+Before product code, a concrete design must resolve supported input
+classification, native/client winner protocol, root-bound canonical layout,
+existing-cache and new-cache custody, interruption/orphan disposition,
+cross-host/cross-session behavior and launcher/direct-gateway handoff, with
+distinct architecture review. Work may continue on reviewed test-only
+prerequisites without claiming default journey completion.
