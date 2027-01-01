@@ -4,6 +4,7 @@ import {execFileSync,spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {createServer} from 'node:net';
+import {createServer as httpServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {dirname,join,resolve} from 'node:path';
 import {createInterface} from 'node:readline';
@@ -11,7 +12,7 @@ import {waitForServiceReadiness} from '../../../dist/runtime/health/waitForReadi
 
 const binary=resolve(process.argv[2]),bin=dirname(binary);
 const tool=name=>join(bin,name+(process.platform==='win32'?'.exe':''));
-for (const [required,retries,attempts] of [[true,3,3],[false,3,1],[true,0,1]]) {
+for (const [required,retries,attempts,httpTimeout,mode] of [[true,1,1,180,'delayed-http'],[true,1,1,2000,'delayed-http'],[true,1,1,650,'trickle-http'],[true,1,1,400,'never-http'],[true,1,1,400,'wrong-http'],[false,2,1,400,'never-http'],[true,2,2,180,'retry-http'],[true,3,3],[false,3,1],[true,0,1]]) {
   const root=await mkdtemp(join(tmpdir(),'native-readiness-'));
   let success=false;
   try {
@@ -26,13 +27,41 @@ for (const [required,retries,attempts] of [[true,3,3],[false,3,1],[true,0,1]]) {
     const manifest={id:'demo',name:'Test',executable:tool('lasso-process-fixture'),args:['sleep'],
       ports:{service:port},healthchecks:[{id:'loopback',type:'tcp',host:'127.0.0.1',port,
         interval:70,start_period:40,retries,required,timeout:100}]};
+    let server;
+    const sockets=new Set();
+    let requests=0;
+    if(httpTimeout){
+      manifest.args=[mode,String(port),join(root,'requested')];
+      manifest.healthchecks=[{type:'http',url:'http://127.0.0.1:'+port+'/health',required,
+        interval:70,retries,start_period:350,timeout:httpTimeout}];
+      if(mode==='trickle-http'){
+        server=createServer(socket=>{
+          sockets.add(socket); socket.on('close',()=>sockets.delete(socket));
+          socket.once('data',()=>{
+            const bytes=Buffer.from('HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n');
+            let offset=0; const timer=setInterval(()=>{if(socket.destroyed||offset===bytes.length){clearInterval(timer);return;}socket.write(bytes.subarray(offset,++offset));},100);
+            socket.on('close',()=>clearInterval(timer));
+          });
+        });
+      } else {
+        server=httpServer((_req,res)=>{
+          if(mode==='delayed-http'||(mode==='retry-http'&&requests++===0))setTimeout(()=>res.end(),700);
+          else if(mode==='retry-http')res.end();
+          else if(mode==='wrong-http'){res.statusCode=503;res.end();}
+        });
+      }
+      server.listen(port,'127.0.0.1');
+      await once(server,'listening');
+    }
     const manifestPath=join(serviceRoot,'service.json');
     await writeFile(manifestPath,JSON.stringify(manifest));
-    const reference=await waitForServiceReadiness({manifest,serviceRoot,manifestPath});
+    let reference;
+    try { reference=await waitForServiceReadiness({manifest,serviceRoot,manifestPath}); }
+    finally { if(server){ for(const socket of sockets)socket.destroy(); server.closeAllConnections?.(); await new Promise(done=>server.close(done)); } }
     assert.equal(reference.attempts,attempts);
-    assert.equal(reference.ready,!required);
+    assert.equal(reference.ready,httpTimeout ? !required || mode==='retry-http' || (mode==='delayed-http' && httpTimeout===2000) : !required);
     const child=spawn(binary,['supervise',workspace,catalog,tool('lasso-process-custodian')],
-      {env:{PATH:''},stdio:['pipe','pipe','inherit']});
+      {env:{PATH:'',...(process.platform==='win32'?{SystemRoot:process.env.SystemRoot}: {})},stdio:['pipe','pipe','inherit']});
     const exit=once(child,'exit'),lines=createInterface({input:child.stdout});
     const timer=setTimeout(()=>child.kill('SIGKILL'),15000);
     try {
@@ -59,4 +88,4 @@ for (const [required,retries,attempts] of [[true,3,3],[false,3,1],[true,0,1]]) {
     else console.error('Retained private readiness fixture',root);
   }
 }
-console.log('PASS ordered TCP readiness, optional failure and bounded retry parity');
+console.log('PASS delayed HTTP and ordered TCP readiness parity');

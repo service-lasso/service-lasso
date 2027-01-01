@@ -48,38 +48,57 @@ pub enum Health {
 }
 impl Health {
     pub fn check_until(&self, end: Instant) -> bool {
-        self.test(end.min(Instant::now() + Duration::from_millis(400)))
+        self.test(end.min(Instant::now() + Duration::from_millis(400)), None)
             .is_ok()
     }
-    fn test(&self, end: Instant) -> Result<()> {
-        let remaining = || {
-            end.checked_duration_since(Instant::now())
+    fn test(&self, end: Instant, mut owner: Option<&mut dyn FnMut() -> bool>) -> Result<()> {
+        let request_end = end.min(Instant::now() + Duration::from_millis(400));
+        let remaining = |until: Instant| {
+            until
+                .checked_duration_since(Instant::now())
                 .filter(|d| !d.is_zero())
                 .context("health deadline")
         };
         let addr = match self {
             Self::Tcp(a) | Self::Http(a, ..) => a,
         };
-        let mut conn = TcpStream::connect_timeout(addr, remaining()?)?;
+        let mut conn = TcpStream::connect_timeout(addr, remaining(request_end)?)?;
         if let Self::Http(_, path, status) = self {
             let request =
                 format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
             let mut pending = request.as_bytes();
             while !pending.is_empty() {
-                conn.set_write_timeout(Some(remaining()?))?;
+                conn.set_write_timeout(Some(remaining(request_end)?))?;
                 let n = conn.write(pending)?;
                 ensure!(n > 0, "short health request");
                 pending = &pending[n..];
             }
             let mut buf = [0u8; 13];
             let mut offset = 0;
-            while offset < buf.len() {
-                conn.set_read_timeout(Some(remaining()?))?;
-                let n = conn.read(&mut buf[offset..])?;
-                ensure!(n > 0, "short health response");
-                offset += n;
+            if owner.is_some() {
+                conn.set_nonblocking(true)?;
             }
-            remaining()?;
+            let mut next_check = Instant::now();
+            while offset < buf.len() {
+                if let Some(running) = &mut owner {
+                    remaining(end)?;
+                    if Instant::now() >= next_check {
+                        ensure!(running(), "lost startup ownership");
+                        next_check = Instant::now() + Duration::from_millis(50);
+                    }
+                } else {
+                    conn.set_read_timeout(Some(remaining(end)?))?;
+                }
+                match conn.read(&mut buf[offset..]) {
+                    Ok(0) => bail!("short health response"),
+                    Ok(n) => offset += n,
+                    Err(e) if owner.is_some() && e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(remaining(end)?.min(Duration::from_millis(10)));
+                    }
+                    Err(e) => return Err(e.into()),
+                }
+            }
+            remaining(end)?;
             ensure!(
                 (&buf[..9] == b"HTTP/1.1 " || &buf[..9] == b"HTTP/1.0 ")
                     && matches!(buf[12], b' ' | b'\r')

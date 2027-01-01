@@ -114,6 +114,57 @@ fn main() {
                 let _ = stream.write_all(b"owned-health\n");
             }
         }
+        Some(
+            "delayed-http" | "retry-http" | "exit-http" | "trickle-http" | "never-http"
+            | "wrong-http",
+        ) => {
+            let mut delayed = matches!(args[1].as_str(), "delayed-http" | "retry-http");
+            let listener =
+                TcpListener::bind(("127.0.0.1", args[2].parse::<u16>().unwrap())).unwrap();
+            for mut stream in listener.incoming().flatten() {
+                let mut buf = [0; 1024];
+                if stream
+                    .read(&mut buf)
+                    .is_ok_and(|n| buf[..n].starts_with(b"GET /health "))
+                {
+                    if args[1] == "never-http" {
+                        std::fs::write(&args[3], b"requested").unwrap();
+                        thread::sleep(Duration::from_secs(10));
+                        continue;
+                    }
+                    if matches!(args[1].as_str(), "exit-http" | "trickle-http") {
+                        std::fs::write(&args[3], b"requested").unwrap();
+                        for byte in b"HTTP/1.1 200 OK\r\n" {
+                            if stream.write_all(&[*byte]).is_err() {
+                                break;
+                            }
+                            thread::sleep(Duration::from_millis(100));
+                            if args[1] == "exit-http" {
+                                return;
+                            }
+                        }
+                        continue;
+                    }
+                    if std::mem::take(&mut delayed) {
+                        if args[1] == "retry-http" {
+                            thread::spawn(move || {
+                                thread::sleep(Duration::from_millis(700));
+                                let _ = stream
+                                    .write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n");
+                            });
+                            continue;
+                        }
+                        thread::sleep(Duration::from_millis(700));
+                    }
+                    let status = if args[1] == "wrong-http" {
+                        b"HTTP/1.1 503 Unavailable\r\nConnection: close\r\n\r\n".as_slice()
+                    } else {
+                        b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n".as_slice()
+                    };
+                    let _ = stream.write_all(status);
+                }
+            }
+        }
         Some("task-output") => {
             std::io::stdout().write_all(b"private-task-output").unwrap();
             std::io::stdout().flush().unwrap();
