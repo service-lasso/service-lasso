@@ -805,3 +805,15 @@ not resolve the preopened security-writer failure or establish rollback,
 installed compatibility, arbitrary-writer safety or product qualification.
 Exact phase controller, reader response categories, negative controls and
 native workflow require independent review before execution.
+
+The separate ff0e9dac ARM reader-phase study retained its unavailable results;
+a generic failure does not identify the failed phase, reader response, cause or
+cleanup. A separately reviewed generated diagnostic may wrap the unchanged
+phase runner and report only the first fixed failing phase/stage, with no raw
+paths, output or errors. Delegation must preserve the existing reader image,
+Job, response, snapshot, timeout and cleanup behavior; an observer failure must
+not interfere with cleanup or turn unavailable into success. Failed or missing
+cleanup remains unverified. Use the same fresh generated source/host/image
+bindings and only a separately selected pinned prior source; no product,
+rollback or arbitrary-writer claim follows. Exact wrappers, failure controls and
+native workflow require independent review before execution.
