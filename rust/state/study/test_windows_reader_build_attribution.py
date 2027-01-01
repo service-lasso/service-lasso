@@ -1,5 +1,6 @@
 import importlib.util
 import sys
+import re
 from pathlib import Path
 import unittest
 from types import SimpleNamespace
@@ -15,6 +16,15 @@ def load_helper():
     return module
 
 class Attribution(unittest.TestCase):
+    def test_workflow_uses_dedicated_cargo_home(self):
+        root = Path(__file__).resolve().parents[3]
+        text = (root / '.github/workflows/retained-windows-build-attribution.yml').read_text()
+        self.assertIsNone(re.search(r'\$home\b', text, re.IGNORECASE))
+        self.assertIn('$attributionCargoHome = Join-Path', text)
+        self.assertIn('--cargo-home $attributionCargoHome', text)
+        self.assertLess(text.index('windows_reader_job_control.py |'), text.index('windows_reader_image_control.py |'))
+        self.assertLess(text.index('windows_reader_image_control.py |'), text.index('windows_reader_build_attribution.py --source'))
+
     def test_closed_stage_and_cleanup(self):
         raw = b'config-enter\nconfig-done\nimage-enter\nimage-done\nspawn-enter\nfailed\n'
         self.assertEqual(attribution.project(raw, 1)['stage'], 'spawn')

@@ -62,13 +62,13 @@ jobs:
           $cargo = (rustup which cargo).Trim()
           if ($LASTEXITCODE -ne 0 -or -not [IO.Path]::IsPathRooted($cargo)) { throw 'cargo unavailable' }
           $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $cargo).Hash.ToLowerInvariant()
-          $home = Join-Path $env:RUNNER_TEMP 'rl5-attribution-home'
+          $attributionCargoHome = Join-Path $env:RUNNER_TEMP 'rl5-attribution-home'
           $target = Join-Path $env:RUNNER_TEMP 'rl5-attribution-target'
           $build = Join-Path $env:RUNNER_TEMP 'rl5-attribution-build'
-          foreach ($p in @($home,$target,$build)) { if (Test-Path -LiteralPath $p) { throw 'scratch unavailable' } }
-          New-Item -ItemType Directory -Path $home | Out-Null
+          foreach ($p in @($attributionCargoHome,$target,$build)) { if (Test-Path -LiteralPath $p) { throw 'scratch unavailable' } }
+          New-Item -ItemType Directory -Path $attributionCargoHome | Out-Null
           $source = Join-Path $env:GITHUB_WORKSPACE 'current'
-          python -B study/rust/state/study/windows_reader_build_attribution.py --source $source --target $target --build-dir $build --cargo $cargo --cargo-digest $digest --cargo-home $home --scratch $env:RUNNER_TEMP | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'rl5-build-attribution.json')
+          python -B study/rust/state/study/windows_reader_build_attribution.py --source $source --target $target --build-dir $build --cargo $cargo --cargo-digest $digest --cargo-home $attributionCargoHome --scratch $env:RUNNER_TEMP | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'rl5-build-attribution.json')
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Record unavailable outcome
         if: failure()
