@@ -5,7 +5,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
 
 from cooperative_direct_checkpoint import ACTIVE, Marker, full_tree, same_tree, validate_creation
 
@@ -93,14 +92,14 @@ class DirectCheckpoint(unittest.TestCase):
             self.retire_owner()
             replacement.write_bytes(b"")
             with self.assertRaises(PermissionError): os.replace(replacement, self.path)
+            held.verify(b"")
             original = held.path
             try:
                 held.path = replacement
-                different = held._windows_open()
+                with self.assertRaises(RuntimeError): held.verify(b"")
             finally:
                 held.path = original
-            with patch.object(held, "_windows_open", return_value=different):
-                with self.assertRaises(RuntimeError): held.verify(b"")
+            held.verify(b"")
         else:
             replacement.chmod(0o600)
             os.replace(replacement, self.path)
