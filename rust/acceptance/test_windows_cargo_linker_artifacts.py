@@ -27,7 +27,7 @@ class Artifacts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             with self.assertRaises(artifacts.ArtifactFailure) as caught: artifacts.inspect(Path(temp), 'win32-x64')
             self.assertEqual(caught.exception.stage, 'archive-discovery')
-            self.assertEqual(caught.exception.archive_glob, 'zero')
+            self.assertEqual(caught.exception.archive_glob, 'unavailable')
             root = Path(temp)
             for name in ('first', 'second'):
                 out = root / ('release/build/native_archive_observation-' + name + '/out')

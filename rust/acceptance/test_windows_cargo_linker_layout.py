@@ -78,7 +78,9 @@ class Layout(unittest.TestCase):
             root = Path(temp); fixture = root / 'fixture'; fixture.mkdir()
             build, target = root / 'build', root / 'target'; build.mkdir(); target.mkdir()
             out = build / 'release/build/native_archive_observation-123/out'; out.mkdir(parents=True)
-            normalized = str(out).replace('/', '\\')
+            raw = str(out)
+            normalized = raw.replace('\\', '/') if '\\' in raw else raw.replace('/', '\\')
+            self.assertNotEqual(normalized, raw)
             row = dict(reason='build-script-executed', package_id='path+' + fixture.as_uri() + '#native_archive_observation@0.0.0',
                        out_dir=str(out), linked_libs=['static=generated_probe', 'extra'],
                        linked_paths=['native=' + normalized, 'native=elsewhere'])

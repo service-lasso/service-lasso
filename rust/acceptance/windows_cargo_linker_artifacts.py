@@ -35,7 +35,9 @@ def inspect(root, host):
         stage = 'archive-discovery'
         archives = list(root.glob('*/build/native_archive_observation-*/out/generated_probe.lib'))
         if len(archives) != 1:
-            archive_glob = 'zero' if not archives else 'multiple'
+            # pathlib wildcard traversal can suppress directory scan errors;
+            # no observed matches therefore cannot establish absence.
+            archive_glob = 'unavailable' if not archives else 'multiple'
             raise ValueError('generated artifact unavailable')
         archive = archives[0]
         stage = 'object-discovery'

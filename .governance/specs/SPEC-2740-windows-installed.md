@@ -564,6 +564,14 @@ output-directory search entries, and zero/multiple/unavailable archive-glob
 results. It may inspect only the source-bound output directory after separately
 holding and validating its owned directory chain even if metadata differs; this
 is observation only and does not alter the original archive admission.
+The existing pathlib wildcard suppresses scan errors, so an empty result is
+unavailable rather than evidence of zero archives. A future zero observation
+requires a separately checked complete traversal; visible multiple matches may
+still be reported as multiple.
+ARM64 run 53135999385 stopped in the portable normalized-path control before
+native comparison because converting forward slashes was a no-op on its native
+backslash path. The control must construct a distinct separator representation
+on either host and assert that it differs before testing normalization.
 
 A separate hosted-input Windows ConPTY diagnostic may exercise the real cold
 catalog installer, retained-terminal keyboard flow and supervised gateway path
