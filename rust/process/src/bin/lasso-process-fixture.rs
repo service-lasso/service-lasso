@@ -128,7 +128,8 @@ fn main() {
                     .is_ok_and(|n| buf[..n].starts_with(b"GET /health "))
                 {
                     if args[1] == "never-http" {
-                        thread::sleep(Duration::from_secs(3));
+                        std::fs::write(&args[3], b"requested").unwrap();
+                        thread::sleep(Duration::from_secs(10));
                         continue;
                     }
                     if matches!(args[1].as_str(), "exit-http" | "trickle-http") {

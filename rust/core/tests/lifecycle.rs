@@ -1392,6 +1392,31 @@ fn owned_slow_http_rolls_back_on_exit_and_trickle() {
 }
 
 #[test]
+fn owned_http_response_cannot_exceed_whole_start_deadline() {
+    let stack = Stack::new();
+    let marker = stack._dir.path().join("requested");
+    put(
+        &stack.services,
+        "web",
+        json!({
+            "executable":tool("fixture"),"args":["never-http",stack.port.to_string(),marker],
+            "ports":{"service":stack.port},"depend_on":["db"],
+            "healthchecks":[{"type":"http","url":"http://127.0.0.1:${SERVICE_PORT}/health",
+                "timeout":15000,"start_period":350,"retries":1}]
+        }),
+    );
+    let mut rt = stack.open().unwrap();
+    let start = Instant::now();
+    assert!(call(&mut rt, "start", "web").is_err());
+    let elapsed = start.elapsed();
+    assert_eq!(fs::read(marker).unwrap(), b"requested");
+    assert!(elapsed >= Duration::from_millis(5500), "{elapsed:?}");
+    assert!(elapsed < Duration::from_secs(8), "{elapsed:?}");
+    assert!(!rt.running("web") && !rt.running("db"));
+    rt.shutdown().unwrap();
+}
+
+#[test]
 fn ordered_readiness_honors_required_retries_and_rolls_back_owned_children() {
     let stack = Stack::new();
     let target = |args: &str, checks: Value| {
