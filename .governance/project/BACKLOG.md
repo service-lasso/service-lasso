@@ -130,6 +130,10 @@ Development #2498 under #2274 covers stateless MCP HTTP reconnect evidence in SP
 - #2193 · SPEC-2193 DIAG-1..5 · Closed staging failure boundaries and exact archive assertions; shared prerequisite for #2302/#2331.
 - #2689 · SPEC-2689 P1–P2 · Closed PTY helper download observations in required Linux staging.
 
+
+Development #2501 under #2274 covers bounded HTTP connection custody in SPEC-2501 C1-C2.
+
+
 - #2173 · SPEC-2173 / SPEC-2089 · Admit paired Rust TUI release 2026.12.20-124c24d.
 
 - #2066 / TUI #190 in_progress. SPEC-2066-admin-read-projections AP-1..8.
@@ -2357,3 +2361,5 @@ and #2517 prepared checkout remain separate, unsupported boundaries.
 - #2464 follow-up — SPEC-2464 C4: distinguish late fixture-owned cleanup from refusal mutation in postmerge crash trial using bounded closed observation and unchanged byte-tree assertions.
 - #2777 · Development · SPEC-2777 S1–S3 · Bind service approval to expected publisher identity.
 - #2782 · Development · SPEC-2782 S1–S3 · Correct catalog test certificate KeyUsage encoding.
+
+- #2787 — SPEC-2787 B1–B2 covers current and prior Cargo output separation and catalog probe placement in the installed rehearsal.

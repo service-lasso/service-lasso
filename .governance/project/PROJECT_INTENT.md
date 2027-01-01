@@ -133,6 +133,10 @@ Development #2498 under #2274 covers stateless MCP HTTP reconnect evidence in SP
 
 Development #2372 · SPEC-2372 U1–U2/P1 admits exact verified update candidates through the existing guarded operator install operation; preserves v1 and closed clients.
 
+
+Development #2501 under #2274 covers bounded HTTP connection custody in SPEC-2501 C1-C2.
+
+
 Development #2150 / SPEC-002 AC-4CG.1977 makes root npm run tui build current official TUI develop on every invocation, with explicit local source override and ordinary interactive/environment authentication; packaged launches remain separate.
 
 Development #2167 / SPEC-002 AC-4CG.1977 selects the Rust operator for npm run tui and retains npm run tui:go for legacy operator workflows.
@@ -2106,3 +2110,4 @@ Development #2464 follow-up: SPEC-2464 C4 requires verified fixture-owned crash 
 
 SPEC-2777 binds an operator-confirmed publisher identity to service approval.
 SPEC-2782 keeps test certificate fixtures interoperable with independent consumers.
+Development #2787 binds the native rehearsal to separate build outputs per source and a dedicated catalog target under SPEC-2787 B1–B2.
