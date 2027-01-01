@@ -5,6 +5,8 @@ on:
     paths:
       - .github/workflows/retained-windows-custody-errors.yml
       - rust/state/study/windows_diagnostic.py
+      - rust/state/study/test_windows_diagnostic.py
+      - rust/state/study/test_windows_snapshot.py
 permissions:
   contents: read
 jobs:
@@ -27,6 +29,8 @@ jobs:
           $ErrorActionPreference = 'Stop'
           if ((git rev-parse HEAD).Trim() -ne $env:GITHUB_SHA) { throw 'source mismatch' }
           if ((python -c 'import sysconfig; print(sysconfig.get_platform())').Trim() -ne '${{ matrix.platform }}') { throw 'platform mismatch' }
+          python -B -m unittest discover -s rust/state/study -p test_windows_diagnostic.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           python rust/state/study/windows_diagnostic.py | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'custody-errors.json')
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Preserve closed receipt

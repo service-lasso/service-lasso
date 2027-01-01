@@ -8,6 +8,19 @@ NAMES = ('test_hardlink_and_preopened_writer_refuse',
          'test_same_size_replacement_after_enumeration_refuses',
          'test_reparse_point_refuses')
 CLASSES = {'AssertionError','RuntimeError','ValueError','OSError','FileNotFoundError','PermissionError'}
+STAGES = {
+    'fixture root': 'root', 'fixture handle unavailable': 'handle',
+    'fixture handle identity': 'handle-identity', 'fixture handle type': 'handle-type',
+    'fixture named identity': 'named-identity', 'fixture security unavailable': 'security',
+    'fixture security size': 'security-size', 'fixture security release': 'security-release',
+    'fixture file size': 'file-size', 'fixture file read': 'file-read',
+    'fixture file changed': 'file-changed', 'fixture directory changed': 'directory-changed',
+    'fixture namespace changed': 'namespace-changed', 'fixture member changed': 'member-changed',
+    'fixture chain type': 'chain-type', 'fixture chain unavailable': 'chain-open',
+    'fixture chain identity': 'chain-identity', 'fixture chain changed': 'chain-changed',
+    'fixture chain close': 'chain-close', 'fixture handle close': 'handle-close',
+}
+
 
 class Closed(unittest.TestResult):
     def __init__(self):
@@ -21,6 +34,12 @@ class Closed(unittest.TestResult):
             row['class'] = nameclass if nameclass in CLASSES else 'other'
             code = getattr(exc, 'winerror', None)
             row['winerror'] = code if type(code) is int and 0 <= code <= 65535 else None
+            try:
+                message = str(exc)
+                row['stage'] = STAGES.get(message, 'replacement-not-reached' if message == 'False is not true : replacement-hook-not-reached' else 'unavailable')
+            except Exception:
+                row['stage'] = 'unavailable'
+
         self.rows[name] = row
     def addSuccess(self,test): super().addSuccess(test); self.record(test,'pass')
     def addError(self,test,err): super().addError(test,err); self.record(test,'error',err)

@@ -34,6 +34,7 @@ class WindowsSnapshot(unittest.TestCase):
         import windows_snapshot
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp); member = root / "member"; member.write_bytes(b"fixture")
+            windows_snapshot.snapshot(root)  # Require the ordinary baseline before the negative.
             handle = windows_snapshot.kernel.CreateFileW(str(member), 0x00040000, 7, None, 3, 0x00200000, None)
             if not handle or handle == windows_snapshot.INVALID:
                 self.fail("security writer unavailable")
@@ -46,6 +47,7 @@ class WindowsSnapshot(unittest.TestCase):
         import windows_snapshot
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp); member = root / "member"; member.write_bytes(b"old")
+            windows_snapshot.snapshot(root)  # Require baseline success before replacement.
             original = Path.lstat
             swapped = False
             def replace_after_stat(path, *args, **kwargs):
@@ -58,12 +60,13 @@ class WindowsSnapshot(unittest.TestCase):
                 return result
             with patch.object(Path, "lstat", replace_after_stat):
                 with self.assertRaises(ValueError): windows_snapshot.snapshot(root)
-            self.assertTrue(swapped)
+            self.assertTrue(swapped, "replacement-hook-not-reached")
 
     def test_reparse_point_refuses(self):
         import windows_snapshot
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp); target = root / "target"; target.mkdir()
+            windows_snapshot.snapshot(root)  # Require baseline success before link creation.
             try:
                 os.symlink(target, root / "link", target_is_directory=True)
             except OSError:
