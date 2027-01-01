@@ -1,5 +1,7 @@
 #[path = "../browser.rs"]
 mod browser;
+#[path = "../capacity.rs"]
+mod capacity;
 #[path = "../command_owner.rs"]
 mod command_owner;
 #[path = "../declarations.rs"]
@@ -2359,7 +2361,7 @@ async fn main() -> Result<()> {
             host,
         });
     let (drain, drained) = oneshot::channel();
-    let serving = axum::serve(listener, app)
+    let serving = axum::serve(capacity::Bounded::new(listener), app)
         .with_graceful_shutdown(async {
             let _ = drained.await;
         })
