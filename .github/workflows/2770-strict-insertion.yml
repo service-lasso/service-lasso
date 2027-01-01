@@ -1,0 +1,91 @@
+name: Windows generated strict insertion observation
+on:
+  push:
+    branches: [feature/2770-staging-insertion]
+    paths: [.github/workflows/2770-strict-insertion.yml, rust/state/tests/windows_strict_insertion.rs]
+permissions:
+  contents: read
+jobs:
+  rename:
+    name: Generated staged rename (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select native Windows ARM64 toolchain
+        if: matrix.os == 'windows-11-arm'
+        run: |
+          rustup toolchain install stable-aarch64-pc-windows-msvc --profile minimal --component rustfmt
+          rustup default stable-aarch64-pc-windows-msvc
+      - name: Run generated-only staged rename comparison
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $source = (git rev-parse HEAD).Trim()
+          $sourceOk = $source -match '^[0-9a-f]{40}$' -and $source -eq $env:GITHUB_SHA
+          $runOk = $env:GITHUB_RUN_ID -match '^[0-9]+$' -and $env:GITHUB_RUN_ATTEMPT -match '^[0-9]+$'
+          $buildStatus = 'not-run'; $code = 1; $text = ''
+          if ($sourceOk -and $runOk) {
+            $buildLog = Join-Path $env:RUNNER_TEMP 'wp6-build-private.log'
+            cargo test --locked --manifest-path rust/state/Cargo.toml --test windows_strict_insertion --no-run *> $buildLog
+            if ($LASTEXITCODE -eq 0) {
+              $buildStatus = 'passed'
+              $log = Join-Path $env:RUNNER_TEMP 'wp6-private.log'
+              cargo test --locked --manifest-path rust/state/Cargo.toml --test windows_strict_insertion -- --exact inert_strict_insertion_comparison --nocapture *> $log
+              $code = $LASTEXITCODE
+              $text = if (Test-Path $log) { Get-Content -Raw $log } else { '' }
+            } else { $buildStatus = 'failed' }
+          }
+          if ($null -eq $text) { $text = '' }
+          $pattern = 'WP6_CASE=(strict|add-file);ordinary-collision=refused;insert=(allowed|access-denied|sharing-violation);final-collision=(refused|unavailable)'
+          $caseRecords = [regex]::Matches($text, $pattern)
+          $valid = $caseRecords.Count -eq 2 -and $caseRecords[0].Groups[1].Value -eq 'strict' -and $caseRecords[1].Groups[1].Value -eq 'add-file'
+          if ($valid) { foreach ($case in $caseRecords) { if (($case.Groups[2].Value -eq 'allowed') -ne ($case.Groups[3].Value -eq 'refused')) { $valid = $false } } }
+          $testStarts = [regex]::Matches($text, 'WP6_TEST_STARTED').Count
+          $caseStarts = [regex]::Matches($text, 'WP6_CASE_STARTED=(strict|add-file)')
+          $roots = [regex]::Matches($text, 'WP6_ROOT_CREATED').Count
+          $verifiedCount = [regex]::Matches($text, 'WP6_CLEANUP=verified').Count
+          $uncertainCount = [regex]::Matches($text, 'WP6_CLEANUP=uncertain').Count
+          $stageOrder = @('parents-held','source-and-collision-held','source-identity-verified','collision-identity-verified','source-bytes-verified','collision-bytes-verified','collision-namespace-verified','ordinary-collision-refused','insertion-observed','final-collision-observed')
+          $stages = @([regex]::Matches($text, 'WP6_STAGE=([a-z-]+)(?=\r?\n|$)') | ForEach-Object { $_.Groups[1].Value })
+          $stageValid = [regex]::Matches($text, 'WP6_STAGE=').Count -eq $stages.Count -and $stages.Count -le ($stageOrder.Count * $caseStarts.Count) -and $stages.Count -le (2 * $stageOrder.Count)
+          for ($i = 0; $i -lt $stages.Count; $i++) { if ($stages[$i] -ne $stageOrder[$i % $stageOrder.Count]) { $stageValid = $false } }
+          if ($caseStarts.Count -gt 1 -and $stages.Count -lt $stageOrder.Count) { $stageValid = $false }
+          $lastStage = if (-not $stageValid) { 'invalid' } elseif ($stages.Count -gt 0) { $stages[-1] } else { 'not-established' }
+          $failures = [regex]::Matches($text, 'WP6_FAILURE=(access-denied|sharing-violation|invalid-parameter|collision|other|panic)')
+          $failure = if ($failures.Count -eq 1) { $failures[0].Groups[1].Value } else { 'not-established' }
+          $callRecords = [regex]::Matches($text, 'WP6_COLLISION_CALL=(collision|access-denied|sharing-violation|invalid-parameter|other|unexpected-success)(?=\r?\n|$)')
+          $checkRecords = [regex]::Matches($text, 'WP6_COLLISION_REVALIDATION=(verified|collision|access-denied|sharing-violation|invalid-parameter|other)(?=\r?\n|$)')
+          $callsValid = $callRecords.Count -le 2 -and [regex]::Matches($text, 'WP6_COLLISION_CALL=').Count -eq $callRecords.Count
+          $checksValid = $checkRecords.Count -le 2 -and [regex]::Matches($text, 'WP6_COLLISION_REVALIDATION=').Count -eq $checkRecords.Count
+          function ClosedRecord($records, [bool]$valid, [int]$index) {
+            if (-not $valid) { return 'invalid' }
+            if ($index -lt $records.Count) { return $records[$index].Groups[1].Value }
+            return 'not-established'
+          }
+          $recordControl = [regex]::Matches('WP6_COLLISION_CALL=collision', 'WP6_COLLISION_CALL=(collision)')
+          if ((ClosedRecord $recordControl $true 0) -ne 'collision' -or (ClosedRecord $recordControl $true 1) -ne 'not-established' -or (ClosedRecord $recordControl $false 0) -ne 'invalid') { throw 'closed record control failed' }
+          $callFirst = ClosedRecord $callRecords $callsValid 0
+          $callSecond = ClosedRecord $callRecords $callsValid 1
+          $checkFirst = ClosedRecord $checkRecords $checksValid 0
+          $checkSecond = ClosedRecord $checkRecords $checksValid 1
+          $cleanup = if ($uncertainCount -gt 0) { 'uncertain' } elseif ($verifiedCount -eq 2 -and $roots -eq 2 -and $caseStarts.Count -eq 2) { 'verified' } elseif ($verifiedCount -gt 0 -and $verifiedCount -eq $roots -and $roots -eq $caseStarts.Count) { 'verified-attempted' } else { 'not-established' }
+          $observed = $code -eq 0 -and $buildStatus -eq 'passed' -and $testStarts -eq 1 -and $caseStarts.Count -eq 2 -and $caseStarts[0].Groups[1].Value -eq 'strict' -and $caseStarts[1].Groups[1].Value -eq 'add-file' -and $roots -eq 2 -and $stageValid -and $stages.Count -eq (2 * $stageOrder.Count) -and $callsValid -and $checksValid -and $callRecords.Count -eq 2 -and $checkRecords.Count -eq 2 -and $callRecords[0].Groups[1].Value -eq 'collision' -and $callRecords[1].Groups[1].Value -eq 'collision' -and $checkRecords[0].Groups[1].Value -eq 'verified' -and $checkRecords[1].Groups[1].Value -eq 'verified' -and $valid -and $cleanup -eq 'verified' -and ([regex]::Matches($text, 'WP6_RESULT=observed').Count -eq 1)
+          function CaseValue($row) { return [ordered]@{ordinaryCollision='refused'; insertion=$row.Groups[2].Value; finalCollision=$row.Groups[3].Value} }
+          $receipt = [ordered]@{schema='service-lasso.si4.v1'; source=$(if ($sourceOk) { $source } else { 'invalid' }); run=$(if ($runOk) { $env:GITHUB_RUN_ID } else { 'invalid' }); attempt=$(if ($runOk) { $env:GITHUB_RUN_ATTEMPT } else { 'invalid' }); host='${{ matrix.os }}'; outcome=$(if ($observed) { 'observed' } else { 'failed' }); build=$buildStatus; testStartedCount=$testStarts; caseStartedCount=$caseStarts.Count; rootCreatedCount=$roots; caseCompletedCount=$caseRecords.Count; testCompleteness=$(if ($observed) { 'complete' } else { 'incomplete' }); lastStage=$lastStage; failure=$failure; collisionCallFirst=$callFirst; collisionCallSecond=$callSecond; collisionRevalidationFirst=$checkFirst; collisionRevalidationSecond=$checkSecond; verifiedCleanupCount=$verifiedCount; uncertainCleanupCount=$uncertainCount; strict=$(if ($valid) { CaseValue $caseRecords[0] } else { 'not-established' }); addFile=$(if ($valid) { CaseValue $caseRecords[1] } else { 'not-established' }); cleanup=$cleanup; imageLaunch=$false; productAuthority=$false; loaderApproved=$false}
+          $receipt | ConvertTo-Json -Compress -Depth 5 | Set-Content -Encoding utf8 (Join-Path $env:RUNNER_TEMP 'si4-receipt.json')
+          $receipt | ConvertTo-Json -Compress -Depth 5
+          if (-not $observed) { exit 1 }
+      - name: Preserve closed receipt
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: si4-${{ matrix.os }}
+          path: ${{ runner.temp }}/si4-receipt.json
+          if-no-files-found: warn
