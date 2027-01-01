@@ -23,6 +23,7 @@ pub enum CommandOrigin<'a> {
     DeclaredSchedule {
         workflow: &'a str,
         schedule: &'a str,
+        due_ms: Option<u64>,
     },
 }
 #[derive(Clone, Copy)]
@@ -271,6 +272,13 @@ fn bind_environment(
     params: &V,
     payload: &action_payload::Payload,
 ) -> Result<()> {
+    if let CommandOrigin::DeclaredSchedule { due_ms, .. } = origin {
+        env.retain(|k, _| !k.eq_ignore_ascii_case("SERVICE_LASSO_SCHEDULE_DUE_MS"));
+        env.insert(
+            "SERVICE_LASSO_SCHEDULE_DUE_MS".into(),
+            due_ms.map(|v| v.to_string()).unwrap_or_default(),
+        );
+    }
     // Windows environment keys are case insensitive. Never leave a shadow
     // variable which could change the meaning of a supervisor-owned field.
     env.retain(|k, _| !k.to_ascii_uppercase().starts_with("SERVICE_LASSO_ACTION_"));
@@ -361,5 +369,34 @@ fn command_environment_separates_inputs_and_overrides_shadow_metadata() -> Resul
     assert_eq!(env["SERVICE_LASSO_ACTION_PAYLOAD_SOURCE"], "mixed");
     assert_eq!(env["SERVICE_LASSO_TARGET_ACTION_ID"], "capture");
     assert_eq!(env.len(), 12);
+    Ok(())
+}
+
+#[test]
+fn declared_due_slot_replaces_shadow_without_changing_manual_environment() -> Result<()> {
+    let payload = action_payload::resolve(None, None, None)?;
+    let mut env = BTreeMap::from([("Service_Lasso_Schedule_Due_Ms".into(), "forged".into())]);
+    bind_environment(
+        &mut env,
+        "plain",
+        CommandOrigin::DeclaredSchedule {
+            workflow: "demo.plain.fast",
+            schedule: "fast",
+            due_ms: Some(1234),
+        },
+        &json!({}),
+        &payload,
+    )?;
+    assert_eq!(env["SERVICE_LASSO_SCHEDULE_DUE_MS"], "1234");
+    assert!(!env.contains_key("Service_Lasso_Schedule_Due_Ms"));
+    let mut manual = BTreeMap::from([("Service_Lasso_Schedule_Due_Ms".into(), "original".into())]);
+    bind_environment(
+        &mut manual,
+        "plain",
+        CommandOrigin::Manual,
+        &json!({}),
+        &payload,
+    )?;
+    assert_eq!(manual["Service_Lasso_Schedule_Due_Ms"], "original");
     Ok(())
 }

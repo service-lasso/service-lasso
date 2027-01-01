@@ -205,11 +205,8 @@ fn main() {
                 .append(true)
                 .open("data/declared-effects")
                 .unwrap();
-            let observed = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_millis();
-            writeln!(file, "{schedule} {observed}").unwrap();
+            let due = env("SERVICE_LASSO_SCHEDULE_DUE_MS").parse::<u64>().unwrap();
+            writeln!(file, "{schedule} {due}").unwrap();
             file.sync_all().unwrap();
         }
         Some("task-first") => std::fs::write("data/first", b"ok").unwrap(),

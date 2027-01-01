@@ -139,7 +139,9 @@ try:
         for name,at in effects():
             if name==schedule:
                 assert at>=root["due_at_ms"]
-                actual.append((at-root["due_at_ms"])//step_ms)
+                index,extra=divmod(at-root["due_at_ms"],step_ms)
+                assert not extra
+                actual.append(index)
         assert len(actual)==len(set(actual)) and set(actual)==expected
     until(lambda:sum(name=="fast" for name,_ in effects())>=2,timeout=20)
     request(prefix+first+"/cancel",data=body,status=202)

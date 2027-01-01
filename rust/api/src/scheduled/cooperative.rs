@@ -34,6 +34,7 @@ fn input<'a>(service: &'a V, params: &'a V, direct: bool) -> CommandInput<'a> {
             CommandOrigin::DeclaredSchedule {
                 workflow: service["workflowId"].as_str().unwrap_or(""),
                 schedule: service["scheduleId"].as_str().unwrap_or(""),
+                due_ms: None,
             }
         } else if service["source"] == "manual" {
             CommandOrigin::Manual
@@ -364,6 +365,17 @@ impl CooperativeExecutor for Commands<'_> {
     fn start(&mut self, c: Claim<'_>) -> Observation {
         let t = &c.run.tasks[c.task];
         let s = &c.run.service;
+        let mut command = input(s, &t.parameters, c.binding.stored.is_some());
+        if let CommandOrigin::DeclaredSchedule {
+            workflow, schedule, ..
+        } = command.origin
+        {
+            command.origin = CommandOrigin::DeclaredSchedule {
+                workflow,
+                schedule,
+                due_ms: Some(c.run.due_at_ms),
+            };
+        }
         if self
             .rt
             .claim_workflow(
@@ -372,7 +384,7 @@ impl CooperativeExecutor for Commands<'_> {
                 &key(c.run, c.task, c.attempt),
                 s["manifest"]["id"].as_str().unwrap_or(""),
                 &t.action_id,
-                input(s, &t.parameters, c.binding.stored.is_some()),
+                command,
             )
             .is_err()
         {
