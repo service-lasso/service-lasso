@@ -44,3 +44,4 @@ rust/state/tests/windows_mutex_2804_child_diagnostic.rs text eol=lf
 rust/state/tests/windows_mutex_2804_reopen_diagnostic.rs text eol=lf
 rust/state/tests/windows_mutex_2804_inherited.rs text eol=lf
 rust/state/tests/windows_mutex_2804_reopen_attributes.rs text eol=lf
+rust/state/tests/windows_mutex_2804_named.rs text eol=lf
