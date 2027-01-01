@@ -724,3 +724,14 @@ rollback, installed or product qualification follows. Any missing identity,
 failed build, ambiguous cleanup or incomplete receipt refuses. Exact controller,
 source/image binding, negative controls and native workflow require distinct
 review before execution; the old failures remain separate.
+
+The separate 02e3a72e ARM create-only run completed both held-linker builds in
+all three source cases with observed helper cleanup, but current fixture image
+admission returned unavailable and no fixture comparison ran. Preserve those
+failed results. A separate reviewed current-only generated diagnostic may
+report fixed entry/completion stages for the existing bounded output read,
+native image hold, verification and close. It must retain the exact build,
+source, host, held tool, Job, deadline and cleanup checks, emit no image bytes,
+paths or raw errors, and treat failed or ambiguous observation as unavailable.
+It may not run the generated fixture or a prior reader. Exact instrumentation,
+negative controls and workflow require independent review before execution.
