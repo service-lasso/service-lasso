@@ -9,7 +9,9 @@ mod io;
 mod json;
 mod legacy;
 mod native_guard;
+mod native_markers;
 pub use native_guard::{WorkerGuardLease, acquire_worker_guard};
+pub use native_markers::{NativeMarkerObservation, observe_native_markers};
 mod native_instance;
 pub use native_instance::{
     HttpContinuation, NativeInstance, native_catalog_id, native_lease_available,
