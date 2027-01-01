@@ -1,0 +1,90 @@
+# Issue-branch generated observation only; exact review required before push.
+name: SI-25 ARM source-build phase attribution
+on:
+  push:
+    branches: [feature/2770-staging-insertion]
+    paths: [.github/workflows/2770-arm-build-attribution.yml]
+permissions:
+  contents: read
+jobs:
+  feasibility:
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: ${{ github.sha }}
+          path: study
+          persist-credentials: false
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: 226da3aee5042725c6b0a23f7a92ddd2159bf30d
+          path: core
+          persist-credentials: false
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          repository: service-lasso/service-lasso-tui
+          ref: 378f5e462b4eaef8108e9d4a6fbd6e209011de70
+          path: tui
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13.18'
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.11'
+          cache: false
+      - name: Prepare exact Rust toolchain
+        run: rustup toolchain install 1.99.0 --profile minimal
+      - name: Verify clean exact source and helper trees
+        run: |
+          test "$(git -C study rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git -C study status --porcelain --untracked-files=all)"
+          test "$(git -C core rev-parse HEAD)" = 226da3aee5042725c6b0a23f7a92ddd2159bf30d
+          test -z "$(git -C core status --porcelain --untracked-files=all)"
+          test "$(git -C tui rev-parse HEAD)" = 378f5e462b4eaef8108e9d4a6fbd6e209011de70
+          test -z "$(git -C tui status --porcelain --untracked-files=all)"
+          "${pythonLocation}/bin/python3" -IB - <<'PYCODE'
+          from pathlib import Path
+          import hashlib
+          for name, expected in (('si10','a7c46e5ab81edde3d30034133317b30e0985fb914086b64a3749c1bf0931bf9f'),
+                                 ('si25','0c3e86447b8570f71b2654ea12cd6641e0ba50513c9ec3b39cecb3072694cb63')):
+              root=Path('study/rust/launcher/packaging')/name
+              h=hashlib.sha256()
+              for f in sorted(root.iterdir(),key=lambda x:x.name):
+                  if not f.is_file() or f.is_symlink(): raise ValueError('helper tree unavailable')
+                  h.update(f.name.encode('ascii')+b'\0'+hashlib.sha256(f.read_bytes()).digest())
+              if h.hexdigest()!=expected: raise ValueError('helper tree unavailable')
+          PYCODE
+      - name: Run pure helper controls
+        run: |
+          "${pythonLocation}/bin/python3" -IB -m unittest discover -s study/rust/launcher/packaging/si10 -p 'test_*.py'
+          "${pythonLocation}/bin/python3" -IB -m unittest discover -s study/rust/launcher/packaging/si25 -p 'test_*.py'
+      - name: Verify generated PID custody controls
+        run: |
+          umask 077
+          "${pythonLocation}/bin/python3" -IB study/rust/launcher/packaging/si10/pid_controls.py adoption > "$RUNNER_TEMP/si25-pid-adoption.json"
+          "${pythonLocation}/bin/python3" -IB study/rust/launcher/packaging/si10/pid_controls.py parent-death > "$RUNNER_TEMP/si25-pid-death.json"
+          "${pythonLocation}/bin/python3" -IB - <<'PYCODE'
+          import json, os
+          from pathlib import Path
+          root=Path(os.environ['RUNNER_TEMP'])
+          assert json.loads((root/'si25-pid-adoption.json').read_bytes()) == {'schema':'service-lasso.si10-pid-control.v1','qualified':False,'adoptedOrphanBlocked':True}
+          assert json.loads((root/'si25-pid-death.json').read_bytes()) == {'schema':'service-lasso.si10-pid-control.v1','qualified':False,'parentDeathObserved':True}
+          PYCODE
+      - name: Observe closed source-build phases
+        run: |
+          umask 077
+          code=0
+          "${pythonLocation}/bin/python3" -IB study/rust/launcher/packaging/si25/run.py --core "$GITHUB_WORKSPACE/core" --tui "$GITHUB_WORKSPACE/tui" --temp "$RUNNER_TEMP" > "$RUNNER_TEMP/si25-receipt.json" || code=$?
+          test "$code" -eq 0
+      - name: Retain closed receipt only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: si25-attribution-linux-arm64
+          path: |
+            ${{ runner.temp }}/si25-receipt.json
+            ${{ runner.temp }}/si25-pid-adoption.json
+            ${{ runner.temp }}/si25-pid-death.json
+          if-no-files-found: error
