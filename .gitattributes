@@ -33,3 +33,7 @@ scripts/verify-operator-e2e-fixture.mjs text eol=lf
 
 # npm bin linking normalizes the workspace CLI shebang; keep checkout bytes stable.
 packages/core/cli.js text eol=lf
+
+# Keep the generated directory-claim controls bound to their exact Git bytes.
+rust/state/tests/directory_claim_2804.rs text eol=lf
+rust/state/tests/directory_claim_2804_diagnostic.rs text eol=lf

@@ -1,4 +1,4 @@
-# Generated-only, closed diagnostic; exact independent review required before push.
+# Generated-only, closed diagnostic; scoped LF checkout preserves pinned test bytes.
 name: Windows directory claim attribution
 on:
   push:
