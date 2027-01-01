@@ -244,6 +244,8 @@ struct Call {
 struct OwnerIdentity<'a> {
     custody: Option<&'a lasso_state::CommandCustody>,
     guarded: bool,
+    metadata_profiles: Vec<Role>,
+    http_mode: http_mcp::Mode,
     native_published: bool,
     operations: operations::Operations,
     scheduled: lasso_api::scheduled::Scheduled,
@@ -282,7 +284,7 @@ fn error(code: u16, message: &str) -> Response {
         .into_response()
 }
 async fn audit_no_store(request: axum::extract::Request, next: axum::middleware::Next) -> Response {
-    let audit = request.uri().path() == "/api/audit";
+    let audit = matches!(request.uri().path(), "/api/audit" | "/api/mcp/info");
     let mut response = next.run(request).await;
     if audit {
         response
@@ -435,6 +437,14 @@ async fn handler(
         && let Some(reply) = app.http_mcp.early(&method)
     {
         return reply;
+    }
+    if uri.path() == "/api/mcp/info" && method == Method::GET {
+        if let Some(reply) = app.http_mcp.unavailable() {
+            return reply;
+        }
+        if !bytes.is_empty() {
+            return error(400, "invalid_request");
+        }
     }
     let role = if viewer.is_some() {
         Role::Observer
@@ -1064,6 +1074,8 @@ fn actor(
         doctor_auth,
         custody,
         guarded,
+        metadata_profiles,
+        http_mode,
         native_published,
         mut operations,
         mut scheduled,
@@ -1307,6 +1319,23 @@ fn actor(
             let _ = call
                 .reply
                 .send((503, json!({"error":"worker_unavailable"})));
+            continue;
+        }
+        if call.method == "GET" && call.target.split('?').next() == Some("/api/mcp/info") {
+            let reply = if call.stdio || !matches!(call.role, Role::Admin | Role::Observer) {
+                (403, json!({"error":"permission_denied"}))
+            } else {
+                let profiles: Vec<_> = metadata_profiles
+                    .iter()
+                    .copied()
+                    .filter(|r| http_mode.permits(*r))
+                    .collect();
+                (
+                    200,
+                    lasso_api::http_info(&profiles, rt.inventory.services.len()),
+                )
+            };
+            let _ = call.reply.send(reply);
             continue;
         }
         if call.target.split('?').next() == Some("/api/audit") {
@@ -2063,6 +2092,19 @@ async fn main() -> Result<()> {
             == reserved.len(),
         "distinct role credentials required"
     );
+    let http_mode = http_mcp::Mode::configured();
+    let metadata_profiles = [
+        (mcp, Role::McpReader),
+        (audit, Role::AuditReader),
+        (logs, Role::LogReader),
+        (lifecycle, Role::Lifecycle),
+        (configuration, Role::Configuration),
+        (runtime_admin, Role::RuntimeAdmin),
+        (updates_token, Role::Updates),
+    ]
+    .into_iter()
+    .filter_map(|(key, role)| key.map(|_| role))
+    .collect();
     let broker = management::Broker::enrolled(&reserved)?;
     // The production default matches LOCAL_OPERATOR_SESSION_TTL_MS. Operators
     // may shorten, never extend, the absolute lifetime (also used by CI).
@@ -2313,6 +2355,8 @@ async fn main() -> Result<()> {
                 session,
                 custody: custody.as_ref(),
                 guarded: guarded.is_some(),
+                metadata_profiles,
+                http_mode,
                 native_published: instance.is_some(),
                 operations,
                 scheduled,
@@ -2327,7 +2371,7 @@ async fn main() -> Result<()> {
         .layer(axum::extract::DefaultBodyLimit::max(65536))
         .with_state(App {
             native,
-            http_mcp: http_mcp::Mode::configured(),
+            http_mcp: http_mode,
             broker_profile,
             ingress,
             broker,

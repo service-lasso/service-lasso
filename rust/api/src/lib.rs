@@ -14,6 +14,7 @@ pub mod doctor;
 pub mod fleet;
 mod history;
 mod mcp;
+pub use mcp::http_info;
 pub mod mcp_logs;
 pub mod observability;
 pub mod operator;

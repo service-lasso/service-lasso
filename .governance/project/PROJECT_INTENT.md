@@ -2112,5 +2112,6 @@ Development #2513: SPEC-2513 O1–O2 governs an explicit linked workflow/command
 
 Development #2464 follow-up: SPEC-2464 C4 requires verified fixture-owned crash custody and closed difference classification before claiming byte-preserving refusal, retaining original tests and deadlines.
 
+HTTP MCP discovery exposes current admitted profile metadata to authenticated operator readers under SPEC-2581 M1–M2, without adding authority.
 SPEC-2782 keeps test certificate fixtures interoperable with independent consumers.
 Development #2787 binds the native rehearsal to separate build outputs per source and a dedicated catalog target under SPEC-2787 B1–B2.
