@@ -151,6 +151,13 @@ alone. Unknown or unavailable evidence stays unknown. Compare source and
 artifact identities explicitly; a fresh exact-candidate proof and native host
 coverage remain separate. Distinct review is required before execution.
 
+A separately reviewed generated Linux x64 context run of 226da3ae recorded one
+ordinary CLI help refusal and an unchanged fixture. The controller context
+reported memfd_noexec 0, a noexec proc mount and NoNewPrivs 1; child policy,
+image mode and seals were unavailable. These observations do not establish the
+cause of the refusal or qualify client execution. The first unavailable setup
+attempt and the separate successful context receipt are retained independently.
+
 ## SI-10 · Proposed hosted Linux connected-client proof
 
 An additive issue-scoped hosted Linux x64/ARM64 proof may use the existing
