@@ -1,5 +1,6 @@
 """Closed source identities for this isolated Windows development candidate."""
-CORE = "0b8449f58bdf9dee7f0f33dd418b26f32de15083"
+CORE = "0dc12d258cce7fe02c514d4ec40ecda36c07176c"
+CLI = "54049431be9f75f549f32603907973622dff1f6d"
 TUI = "6a68b2d512d099fc06edae0d635b94f7dcd30854"
 TUI_TREE = "c1b243e46fbc33712e6cd4e2be944b889537583e"
 BUILDER = "089ac0d404996d6eaed11bb9e2ef6a5a9b661e72"
@@ -11,6 +12,7 @@ PRODUCER = dict(scope="separate-development-producer", revision=BUILDER, tree=BU
 
 def apply(recipe):
     recipe["REVISIONS"]["core"] = CORE
+    recipe["REVISIONS"]["cli"] = CLI
     recipe["REVISIONS"]["tui"] = TUI
 
 

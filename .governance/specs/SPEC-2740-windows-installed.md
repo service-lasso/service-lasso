@@ -395,3 +395,11 @@ again after the refused ordinary reopen. Repeated or late extra effects fail;
 do not delete or reset the file. Keep each relay receipt unchanged and preserve
 all existing ownership, timeout and recovery boundaries. The separate
 single-action supervised proof retains its own one-effect contract.
+
+A separate current-source Windows trial binds Core 0dc12d258cce7fe02c514d4ec40ecda36c07176c
+and CLI 54049431be9f75f549f32603907973622dff1f6d through the Windows-only
+candidate overlay and matching workflow checkouts. Keep the shared non-Windows
+pins, prior Core/CLI, TUI and producer pins unchanged. Incorporate the landed
+per-source Cargo target and build-directory isolation before the trial. Preserve
+all historical receipts and qualification limits; these source identities alone
+are not a successful native run or release qualification.

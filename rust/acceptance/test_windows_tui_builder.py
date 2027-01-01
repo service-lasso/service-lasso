@@ -1,5 +1,6 @@
 """Development producer identity and refusal controls, not native qualification."""
 import hashlib
+import runpy
 from pathlib import Path
 import tempfile
 import unittest
@@ -10,10 +11,26 @@ import windows_tui_builder as builder
 
 
 class ProducerIdentity(unittest.TestCase):
+    def test_current_windows_pins_leave_shared_recipe_and_prior_pins_unchanged(self):
+        root = Path(__file__).resolve().parents[2]
+        shared = runpy.run_path(str(root / "scripts/installed-hosts.py"))
+        before = dict(shared["REVISIONS"])
+        previous = dict(shared["PREVIOUS"])
+        windows = {"REVISIONS": dict(before)}
+        candidate.apply(windows)
+        self.assertEqual(shared["REVISIONS"], before)
+        self.assertEqual(shared["PREVIOUS"], previous)
+        self.assertEqual(windows["REVISIONS"]["core"], "0dc12d258cce7fe02c514d4ec40ecda36c07176c")
+        self.assertEqual(windows["REVISIONS"]["cli"], "54049431be9f75f549f32603907973622dff1f6d")
+        workflow = (root / ".github/workflows/installed-windows-preflight.yml").read_text()
+        for revision in (candidate.CORE, candidate.CLI, candidate.TUI, candidate.BUILDER,
+                         previous["before-core"], previous["before-cli"]):
+            self.assertEqual(workflow.count("ref: " + revision), 1)
+
     def test_candidate_applies_same_windows_pins(self):
         recipe = {"REVISIONS": {"core": "old", "tui": "old", "cli": "preserved"}}
         candidate.apply(recipe)
-        self.assertEqual(recipe["REVISIONS"], dict(core=candidate.CORE, tui=candidate.TUI, cli="preserved"))
+        self.assertEqual(recipe["REVISIONS"], dict(core=candidate.CORE, tui=candidate.TUI, cli=candidate.CLI))
         self.assertEqual(candidate.PRODUCER["revision"], candidate.BUILDER)
         self.assertEqual(candidate.PRODUCER["tree"], candidate.BUILDER_TREE)
         self.assertEqual(candidate.PRODUCER["scriptSha256"], candidate.BUILDER_SHA256)

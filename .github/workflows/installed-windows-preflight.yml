@@ -278,13 +278,13 @@ jobs:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
           repository: service-lasso/service-lasso
-          ref: 0b8449f58bdf9dee7f0f33dd418b26f32de15083
+          ref: 0dc12d258cce7fe02c514d4ec40ecda36c07176c
           path: sources/core
           persist-credentials: false
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
           repository: service-lasso/service-lasso-cli
-          ref: d0837fbeb16937f30cf5c91d7b7fbc34755a592a
+          ref: 54049431be9f75f549f32603907973622dff1f6d
           path: sources/cli
           persist-credentials: false
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8

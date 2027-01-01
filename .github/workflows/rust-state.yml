@@ -21,22 +21,51 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, windows-11-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Select native Windows ARM64 toolchain
+        if: matrix.os == 'windows-11-arm'
+        run: |
+          rustup toolchain install stable-aarch64-pc-windows-msvc --profile minimal --component rustfmt
+          rustup default stable-aarch64-pc-windows-msvc
       - name: Record toolchains
         run: |
-          rustc --version
+          rustc -vV
           cargo --version
           node --version
       - name: Check formatting
         run: cargo fmt --manifest-path rust/state/Cargo.toml --check
+      - name: Check out pinned previous reader
+        if: runner.os == 'Windows'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 556058342d112866a3d0154f00b8bfd3f6a742e5
+          path: prior-state-reader
+          persist-credentials: false
+      - name: Build pinned previous reader
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          test "$(git -C prior-state-reader rev-parse HEAD)" = 556058342d112866a3d0154f00b8bfd3f6a742e5
+          cargo build --locked --manifest-path prior-state-reader/rust/state/Cargo.toml --bin state-fixture
+          digest=$(sha256sum prior-state-reader/rust/state/target/debug/state-fixture.exe | cut -d' ' -f1)
+          echo "Previous reader SHA-256: $digest"
+          echo "LASSO_PRIOR_STATE_FIXTURE_SHA256=$digest" >> "$GITHUB_ENV"
       - name: Native lease, kill, crash and reopen proofs
         run: cargo test --locked --manifest-path rust/state/Cargo.toml -- --nocapture
+      - name: Verify prior reader after actual Windows process death
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          export LASSO_PRIOR_STATE_FIXTURE="$GITHUB_WORKSPACE/prior-state-reader/rust/state/target/debug/state-fixture.exe"
+          set -o pipefail
+          cargo test --locked --manifest-path rust/state/Cargo.toml --test state pinned_prior_reader_recovers_actual_killed_windows_writer -- --ignored --exact --nocapture | tee prior-reader-result.log
+          grep -F 'test result: ok. 1 passed; 0 failed;' prior-reader-result.log
       - name: Build actual reference readers
         run: |
           npm ci
