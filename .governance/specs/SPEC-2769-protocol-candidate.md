@@ -389,3 +389,9 @@ cause of the prior generic reader failures. Do not change runner settings or
 weaken namespace isolation to obtain a result.
 The x64 job in that same preflight run independently reported the same
 setgroups mapping denial (errno 13). Neither host preflight ran a reader.
+ARM64 helper errors remain unlocalized ValueError results, and the original
+security-writer and reparse negatives did not first prove a successful baseline
+snapshot. Their prior passes therefore do not establish the intended refusals.
+A separately reviewed helper-only diagnostic may report only a closed mapping of
+fixed fixture failure stages and add successful baseline checks before negatives.
+Unknown errors remain unavailable; no reader execution or relaxed check follows.
