@@ -514,3 +514,9 @@ exit and Job active-process-zero within its existing bounded cleanup window.
 Missing or uncertain disposal remains unavailable and cannot authorize later
 work. Exercise a native injected post-resume failure with an observed generated
 child, and preserve the original exception and normal success behavior.
+The constructor's root wait and subsequent Job-empty/held-exit verification
+share one monotonic ten-second cleanup deadline, with no renewed budget or
+grace. Exhaustion remains unverified. Keep the original constructor failure
+primary, chain cleanup uncertainty, and attempt all remaining handle releases.
+Portable delayed-root/descendant and exhaustion controls complement the native
+post-resume child-exit control.

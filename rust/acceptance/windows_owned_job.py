@@ -5,6 +5,8 @@ import os
 import subprocess
 import time
 
+from windows_job_deadline import drain, remaining
+
 if os.name != "nt":
     raise RuntimeError("Windows native custody required")
 
@@ -116,34 +118,39 @@ class OwnedJob:
             finally:
                 if not close(thread):
                     failure()
-        except BaseException:
-            # The job and suspended process were created exclusively by this
-            # controller. Preserve failure even if cleanup succeeds.
+        except BaseException as original:
+            # Cleanup is failure-only and never converts uncertainty to success.
+            # Root and Job waits share one deadline started before termination.
+            deadline = time.monotonic() + 10
+            cleanup_error = None
             try:
                 if self.process is not None:
                     if assigned:
                         if not terminate(self.handle, 1):
                             self.process.kill()
+                        drain(self.process, self, [self.bound] if self.bound is not None else [], deadline, clock=time.monotonic)
                     else:
                         self.process.kill()
-                    self.process.wait(timeout=10)
-                    if assigned:
-                        # Resume may already have created descendants. Do not
-                        # release identities until the owned Job is empty.
-                        self.wait_empty([self.bound] if self.bound is not None else [], 10)
-            finally:
-                try:
-                    if self.bound is not None:
-                        self.bound.close()
-                        self.bound = None
-                finally:
+                        self.process.wait(timeout=remaining(deadline,time.monotonic))
+            except BaseException as error:
+                cleanup_error = error
+            for resource in (self.bound, self.observer):
+                if resource is not None:
                     try:
-                        if self.observer is not None:
-                            self.observer.close()
-                            self.observer = None
-                    finally:
-                        close(self.handle)
-                        self.handle = None
+                        resource.close()
+                    except BaseException as error:
+                        if cleanup_error is None:
+                            cleanup_error = error
+            self.bound = self.observer = None
+            try:
+                if not close(self.handle):
+                    failure()
+            except BaseException as error:
+                if cleanup_error is None:
+                    cleanup_error = error
+            self.handle = None
+            if cleanup_error is not None:
+                raise original from cleanup_error
             raise
 
     def active(self):
@@ -156,18 +163,21 @@ class OwnedJob:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             if self.active() == 0 and all(handle.exited(0) for handle in handles):
-                return
+                if time.monotonic() < deadline:
+                    return
+                break
             time.sleep(.02)
         raise ValueError("owned job did not become empty")
 
     def abort(self, handles, timeout=15):
         # The unnamed job received only this suspended, controller-created
         # root and its descendants. Forced cleanup never counts as a pass.
+        deadline = time.monotonic() + timeout
         if self.active() and not terminate(self.handle, 1):
             failure()
-        self.process.wait(timeout=timeout)
-        self.wait_empty(handles, timeout)
+        drain(self.process, self, handles, deadline, clock=time.monotonic)
         self.close()
+        remaining(deadline,time.monotonic)
 
     def close(self):
         if self.active() != 0:

@@ -6,6 +6,8 @@ on:
       - .github/workflows/windows-linker-comparison-2740.yml
       - scripts/compare-windows-linker-lifetime.py
       - rust/acceptance/windows_owned_members.py
+      - rust/acceptance/windows_job_deadline.py
+      - rust/acceptance/test_windows_job_deadline.py
       - rust/acceptance/windows_owned_job.py
       - rust/acceptance/windows_job_completion.py
       - rust/acceptance/windows_linker_events.py
@@ -50,6 +52,8 @@ jobs:
           architecture: ${{ matrix.arch }}
       - name: Check closed comparison controls
         run: |
+          python -B rust/acceptance/test_windows_job_deadline.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -B rust/acceptance/test_windows_owned_build.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -B rust/acceptance/test_windows_owned_job.py

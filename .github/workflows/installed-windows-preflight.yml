@@ -27,6 +27,8 @@ on:
       - rust/acceptance/test_installed_windows_inputs.py
       - rust/acceptance/windows_process_handles.py
       - rust/acceptance/test_windows_process_handles.py
+      - rust/acceptance/windows_job_deadline.py
+      - rust/acceptance/test_windows_job_deadline.py
       - rust/acceptance/windows_owned_job.py
       - rust/acceptance/test_windows_owned_job.py
       - rust/acceptance/windows_reload_controller.py
@@ -111,6 +113,8 @@ on:
       - rust/acceptance/test_installed_windows_inputs.py
       - rust/acceptance/windows_process_handles.py
       - rust/acceptance/test_windows_process_handles.py
+      - rust/acceptance/windows_job_deadline.py
+      - rust/acceptance/test_windows_job_deadline.py
       - rust/acceptance/windows_owned_job.py
       - rust/acceptance/test_windows_owned_job.py
       - rust/acceptance/windows_reload_controller.py
@@ -246,6 +250,8 @@ jobs:
         run: python -B rust/acceptance/test_windows_preview_summary.py
       - name: Exercise receipt schema controls
         run: python -B rust/acceptance/test_windows_journey_receipt.py
+      - name: Exercise shared Job cleanup deadline
+        run: python -B rust/acceptance/test_windows_job_deadline.py
       - name: Exercise held Windows process controls
         run: python -B rust/acceptance/test_windows_process_handles.py
       - name: Exercise suspended-start and whole-tree exit controls
