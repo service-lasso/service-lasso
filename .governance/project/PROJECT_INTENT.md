@@ -137,6 +137,10 @@ Development #2150 / SPEC-002 AC-4CG.1977 makes root npm run tui build current of
 
 Development #2167 / SPEC-002 AC-4CG.1977 selects the Rust operator for npm run tui and retains npm run tui:go for legacy operator workflows.
 
+
+Development #2505 under #2289 covers native embedding evidence in SPEC-2505 E1-E2.
+
+
 Development for TUI #192 adds [AC-P192](../specs/operator-v2-selected/ADMIN-SOURCES-AMENDMENT.md) for Broker metadata, catalog install, and local instance selection through operator v2.
 
 Development #2065 implements Phase 1 real operator/v2 projections and metadata CAS under [AC-P2065](../specs/operator-v2-selected/PROJECTION-AMENDMENT.md), retaining existing source stores and secret-free closed DTOs. No release or deployment is part of this slice.

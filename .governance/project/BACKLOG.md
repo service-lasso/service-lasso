@@ -130,6 +130,10 @@ Development #2498 under #2274 covers stateless MCP HTTP reconnect evidence in SP
 - #2193 · SPEC-2193 DIAG-1..5 · Closed staging failure boundaries and exact archive assertions; shared prerequisite for #2302/#2331.
 - #2689 · SPEC-2689 P1–P2 · Closed PTY helper download observations in required Linux staging.
 
+
+Development #2505 under #2289 covers native embedding evidence in SPEC-2505 E1-E2.
+
+
 - #2173 · SPEC-2173 / SPEC-2089 · Admit paired Rust TUI release 2026.12.20-124c24d.
 
 - #2066 / TUI #190 in_progress. SPEC-2066-admin-read-projections AP-1..8.

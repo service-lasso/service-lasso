@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import suite_receipts
+import embedding_evidence
 import migration_evidence
 import store_evidence
 import store_binding
@@ -167,7 +168,7 @@ def main():
             check("echo-listener-readiness", lambda: command(sys.executable, "-B", "rust/adoption/migration/test_echo_listener.py"))
             check("protected-setup-readiness", lambda: command("node", HERE / "setup.mjs", BIN))
 
-        check("embedded", lambda: command("node", HERE / "embedded.mjs", BIN))
+        results["embedded"] = embedding_evidence.execute(ROOT, BIN, "embedded")
         check("mcp", mcp)
         check("update-http-fixture-build", lambda: build("api", "--example", "update-http-fixture"))
         check("update-http", lambda: command("node", HERE / "update-http.mjs", BIN))
@@ -182,7 +183,7 @@ def main():
         check("lifecycle-audit-http", lambda: command("node", HERE / "audit-http.mjs", BIN))
         check("dependency-http", lambda: command("node", HERE / "dependency-http.mjs", BIN))
     if args.scope == "all":
-        check("packed-embedding", lambda: command("node", HERE / "packed-embedding.mjs", BIN))
+        results["packed-embedding"] = embedding_evidence.execute(ROOT, BIN, "packed-embedding")
         check("core-build", lambda: build("core", "--bins"))
         check("provider-workspace-build", lambda: build("state", "--bins"))
         check("public-discovery", lambda: command("node", HERE / "discovery.mjs", BIN))
