@@ -2114,5 +2114,5 @@ Development #2464 follow-up: SPEC-2464 C4 requires verified fixture-owned crash 
 
 SPEC-2782 keeps test certificate fixtures interoperable with independent consumers.
 
-#2801 / SPEC-2801 C1–C2 adds only closed, test-only restart range phase attribution without changing runtime gates.
+#2801 / SPEC-2801 C1–C4 preserves closed restart attribution and transfers exact held endpoint reservations into process startup without relaxing collision or readiness gates.
 Development #2787 binds the native rehearsal to separate build outputs per source and a dedicated catalog target under SPEC-2787 B1–B2.
