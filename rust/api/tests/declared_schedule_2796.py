@@ -124,7 +124,8 @@ try:
     before=effects()
     snapshot=ledger.read_bytes()
     prior=Path(sys.argv[2]).resolve(strict=True)
-    check=subprocess.run([prior/"lasso-gateway",work,catalog,prior/"lasso-process-custodian",prior/"lasso-api"],env=dict(PATH="",SERVICE_LASSO_API_TOKEN=admin,LASSO_OBSERVER_TOKEN=observer),cwd=root,input=b"",capture_output=True,timeout=20)
+    suffix=".exe" if os.name=="nt" else ""
+    check=subprocess.run([prior/("lasso-gateway"+suffix),work,catalog,prior/("lasso-process-custodian"+suffix),prior/("lasso-api"+suffix)],env=dict(PATH="",SERVICE_LASSO_API_TOKEN=admin,LASSO_OBSERVER_TOKEN=observer),cwd=root,input=b"",capture_output=True,timeout=20)
     assert check.returncode and b'"ready"' not in check.stdout and ledger.read_bytes()==snapshot and effects()==before
     launch()
     assert submit("plain","after",data=data,status=202)["runId"]==first
