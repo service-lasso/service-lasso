@@ -2358,3 +2358,4 @@ and #2517 prepared checkout remain separate, unsupported boundaries.
 - #2782 · Development · SPEC-2782 S1–S3 · Correct catalog test certificate KeyUsage encoding.
 
 - #2796 / SPEC-2796 C1–C2: declared scheduled command admission, metadata and generated proof.
+- #2787 — SPEC-2787 B1–B2 covers current and prior Cargo output separation and catalog probe placement in the installed rehearsal.
