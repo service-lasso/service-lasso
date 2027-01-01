@@ -674,3 +674,9 @@ Report closed per-case outcomes; do not infer a process identity, actual linker
 invocation, causal fix, native reader compatibility or qualification. Different
 hosted machines and failed or unverified cleanup remain explicit limitations.
 The comparison must not alter or retry the original receipt or run a reader.
+The paired cases may be compared as matching selected tool inputs only when
+closed per-case digests of the held compiler, linker, Rust compiler and three
+selected VC/SDK archive sentinels match, in addition to exact source and native
+host. These digests identify selected held inputs, not actual invocation or the
+entire toolchain; unmatched, missing or unverified inputs make the comparison
+unavailable. The two independent runner environments may still differ.
