@@ -199,6 +199,7 @@ def view(run):
 try:
     previous = Path(sys.argv[2]).resolve(strict=True) if len(sys.argv) == 3 else None
     saved = root / "previous-workspace"
+    subprocess.run([bin_dir / ("state-fixture.exe" if os.name == "nt" else "state-fixture"), work, "create"], check=True, stdout=subprocess.DEVNULL)
     if previous:
         current_bin = bin_dir
         bin_dir = previous
@@ -206,7 +207,6 @@ try:
         stop()
         shutil.copytree(work, saved)
         bin_dir = current_bin
-    subprocess.run([bin_dir / ("state-fixture.exe" if os.name == "nt" else "state-fixture"), work, "create"], check=True, stdout=subprocess.DEVNULL)
     launch()
     submit("serial", "bad", token=observer, status=403)
     request(
