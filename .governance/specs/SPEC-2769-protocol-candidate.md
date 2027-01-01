@@ -602,3 +602,15 @@ marker cannot prevent cleanup or establish it. No paths, arbitrary exceptions,
 raw tool output, fixture execution, previous reader or host-policy change is
 permitted. Exact instrumentation, negative controls and workflow require distinct
 review before another native execution.
+
+The separate ARM64 stage run at 71624e78 reported a failure inside Visual
+Studio root discovery; cleanup remained unverified. Its hosted image identifies
+Visual Studio Enterprise 2026 under the major-version `18` directory and lists
+ARM64 C++ tools and Windows SDK components. The fixed-root study may include
+that documented stock installation alongside its existing 2022 candidates,
+while still requiring exactly one ordinary non-reparse root, held identity,
+native ARM64 tools, SDK inputs, and every existing build and cleanup gate.
+Multiple installations, missing inputs, or uncertain custody remain unavailable.
+The image inventory is a prerequisite observation, not proof of selected or
+invoked tools. Exact candidate and native workflow require separate review;
+no prior reader or fixture execution is authorized by this correction.
