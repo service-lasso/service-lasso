@@ -317,3 +317,24 @@ gates. Its same-session result does not prove cross-session access, product
 arbitration, crash history or launcher/gateway handoff. Never change host
 policy or object access rights to make a control pass. Exact source parity,
 workflow and native trial require distinct review first; retain all prior runs.
+
+## P22 · Read-only selection before first publication
+
+A concrete shared-claim implementation must classify the held, identity-bound
+root without mutation before first native initialization or first legacy cache
+creation. Native, partial or ambiguous state refuses new legacy cache; do not
+use an API that acquires a mutating lease or performs recovery as a classifier.
+A verified existing historical cache preserves its existing selection behavior,
+and explicit fresh bindings retain precedence. Preserve the established
+absent/empty admission differences for launcher and direct gateway. All claim
+participants must keep physical identity bound and revalidate under ownership
+through publication; no claimant may adopt an uncertain interrupted root.
+
+Before product implementation, separately review the classifier's exact
+state/precedence rules, native/legacy winner protocol, absent-root creation,
+launcher-to-gateway handoff and cross-host primitive. Generated controls must
+prove classification itself performs no writes for native live/stopped,
+historical, empty, absent, partial and uncertain roots, plus real dispatcher
+and native admission behavior. No existing root, service data or old dispatcher
+may be repaired, reinterpreted or silently cleaned. Exact architecture and
+implementation require distinct review; no unresolved mutex evidence is waived.
