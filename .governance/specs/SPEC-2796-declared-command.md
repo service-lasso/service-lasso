@@ -17,3 +17,14 @@ Use new isolated generated fixtures to verify recurring real effects, request
 and observer denial, admission/restart deduplication, cancellation and cleanup,
 and refusal before readiness by the pinned prior reader. Preserve the original
 #2472 driver and unsupported inventory; no product release or live state.
+
+## C3 · Occurrence-bound child observation
+
+For declared scheduled commands only, provide the immutable owner-selected due
+slot as additive `SERVICE_LASSO_SCHEDULE_DUE_MS` child metadata. It is derived
+from the persisted cooperative run, never from request fields, and participates
+in the existing command binding and launch revalidation. Manual commands and
+ordinary workflow children retain their previous environment. Use this value in
+the generated fixture to match each actual effect to its exact scheduled slot,
+including compacted slots; reject missing, duplicate, skipped or extra effects.
+No persisted format, authority or permission change follows.
