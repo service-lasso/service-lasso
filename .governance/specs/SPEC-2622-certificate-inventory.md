@@ -42,3 +42,15 @@ roles, unavailable authority, response shape and all native checks. Report a
 fixed reader error category without certificate contents or paths; no production
 permission, validation, fallback or response behavior changes. Actual Windows
 fixture acceptance and the earlier failure remain separate observations.
+
+The first private-services-root fixture trial introduced a native writable
+catalog marker and was refused by catalog admission on Linux; retain that
+fixture failure separately. A private parent alone also did not establish
+Windows child security in the separate generated-marker study. A revised
+test-only fixture may use an exclusively generated private anchor outside the
+services tree and its verified held descriptor to create fresh services,
+provider, data and certificate inputs explicitly. It must not create native
+workspace markers in the services tree, change existing ACLs or weaken the
+unchanged certificate reader. Exact Windows directory/file creation, held and
+named identity, existing-object refusal and reader acceptance require distinct
+review and host proof before claiming the HTTP regression fixed.
