@@ -143,3 +143,31 @@ commit, post-commit identity, replacement refusal, preserved existing bytes
 and both winner orders on each supported host. An owner operation, record
 location, crash recovery mechanism, orphan cleanup, or historical-cache
 coexistence is not authorized merely by this candidate.
+
+
+## D9 · Candidate owner transition and generated controls
+
+For the D8 candidate, generate the binding nonce before preparing the sibling,
+bind it to both proposed sides, and verify the same value while holding the
+root owner lease and applicable shared claim immediately before committing.
+A candidate owner operation may commit one versioned binding within the native
+state journal only after exact input and authority validation; it must not
+create an unreferenced cache itself or discover one by scanning. The published
+native state head is the candidate authority transition, subject to verified
+platform durability and prior-reader behavior. A failed or uncertain commit
+returns unavailable and never treats a sibling as authoritative by inference.
+Live callers require a separately authorized owner-mediated operation; a
+stopped root requires legitimate owner acquisition. No existing owner, lease,
+client authority or recovery behavior is bypassed. This section permits only
+reviewed generated controls of the candidate transition and does not authorize
+user-facing wiring or mutation of existing workspaces.
+
+Controls must cover same-value binding, mismatched or absent nonce and
+identity, generation conflicts, pre-publication and post-publication crash
+phases, repeated calls, conflicting bindings, retained unrelated native
+documents, and no authority from an unreferenced sibling. Retain the generic
+journal tests and independently observe historical readers. Validate source,
+process and fixture custody, and do not extrapolate synthetic control results
+to the installed CLI/TUI, orphan cleanup, cross-session handoff or rollback.
+Exact document schema, idempotence and previous-reader disposition require
+independent review before code or native trials.
