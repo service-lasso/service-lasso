@@ -31,13 +31,32 @@ jobs:
           ref: 226da3aee5042725c6b0a23f7a92ddd2159bf30d
           path: candidate
           persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13.18'
+      - name: Verify pinned Python APIs
+        run: |
+          "${pythonLocation}/bin/python3" -IB - <<'PYCODE'
+          import ctypes, hashlib, os, signal, sys
+          if sys.version_info[:3] != (3,13,18): raise ValueError('python version unavailable')
+          for module, names in ((hashlib,('file_digest',)),
+                                (os,('pidfd_open','pipe2','fork','pread','O_NOFOLLOW','O_DIRECTORY')),
+                                (signal,('pidfd_send_signal',))):
+              if any(not hasattr(module,name) for name in names): raise ValueError('python API unavailable')
+          if (os.open not in os.supports_dir_fd or os.stat not in os.supports_dir_fd or
+                  os.stat not in os.supports_follow_symlinks):
+              raise ValueError('directory API unavailable')
+          libc=ctypes.CDLL(None)
+          if any(not hasattr(libc,name) for name in ('unshare','mount','capset','prctl')):
+              raise ValueError('platform API unavailable')
+          PYCODE
       - name: Verify exact study and native source
         run: |
           test "$(git -C study rev-parse HEAD)" = "$GITHUB_SHA"
           test -z "$(git -C study status --porcelain --untracked-files=all)"
           test "$(git -C candidate rev-parse HEAD)" = 226da3aee5042725c6b0a23f7a92ddd2159bf30d
           test -z "$(git -C candidate status --porcelain --untracked-files=all)"
-          python3 -IB - <<'PYCODE'
+          "${pythonLocation}/bin/python3" -IB - <<'PYCODE'
           from pathlib import Path
           import hashlib
           root=Path('study/rust/launcher/packaging/si10')
@@ -64,15 +83,16 @@ jobs:
           rustup toolchain install 1.99.0 --profile minimal
           cargo +1.99.0 build --locked --release --manifest-path candidate/rust/process/Cargo.toml --target '${{ matrix.triple }}' --bin lasso-process-fixture
           test -z "$(git -C candidate status --porcelain --untracked-files=all)"
-          python3 -IB study/rust/launcher/packaging/si10/build_record.py --source "$GITHUB_WORKSPACE/candidate" --target '${{ matrix.target }}' --fixture "$CARGO_TARGET_DIR/${{ matrix.triple }}/release/lasso-process-fixture" > "$RUNNER_TEMP/si10-build.json"
+          "${pythonLocation}/bin/python3" -IB study/rust/launcher/packaging/si10/build_record.py --source "$GITHUB_WORKSPACE/candidate" --target '${{ matrix.target }}' --fixture "$CARGO_TARGET_DIR/${{ matrix.triple }}/release/lasso-process-fixture" > "$RUNNER_TEMP/si10-build.json"
       - name: Run reviewed pure controls
-        run: python3 -IB -m unittest discover -s study/rust/launcher/packaging/si10 -p 'test_*.py'
+        run: |
+          "${pythonLocation}/bin/python3" -IB -m unittest discover -s study/rust/launcher/packaging/si10 -p 'test_*.py'
       - name: Observe isolated PID namespace custody controls
         run: |
           umask 077
-          python3 -IB study/rust/launcher/packaging/si10/pid_controls.py adoption > "$RUNNER_TEMP/si10-pid-adoption.json"
-          python3 -IB study/rust/launcher/packaging/si10/pid_controls.py parent-death > "$RUNNER_TEMP/si10-pid-death.json"
-          python3 -IB - <<'PYCODE'
+          "${pythonLocation}/bin/python3" -IB study/rust/launcher/packaging/si10/pid_controls.py adoption > "$RUNNER_TEMP/si10-pid-adoption.json"
+          "${pythonLocation}/bin/python3" -IB study/rust/launcher/packaging/si10/pid_controls.py parent-death > "$RUNNER_TEMP/si10-pid-death.json"
+          "${pythonLocation}/bin/python3" -IB - <<'PYCODE'
           import json, os
           from pathlib import Path
           root=Path(os.environ['RUNNER_TEMP'])
@@ -86,8 +106,8 @@ jobs:
           CARGO_TARGET_DIR: ${{ runner.temp }}/si10-fixture-target
         run: |
           umask 077
-          python3 -IB study/rust/launcher/packaging/si10/main.py --source "$GITHUB_WORKSPACE/candidate" --fixture "$CARGO_TARGET_DIR/${{ matrix.triple }}/release/lasso-process-fixture" --build-record "$RUNNER_TEMP/si10-build.json" --artifact-zip "$RUNNER_TEMP/si10-candidate.zip" --target '${{ matrix.target }}' > "$RUNNER_TEMP/si10-receipt.json"
-          python3 -IB - <<'PYCODE'
+          "${pythonLocation}/bin/python3" -IB study/rust/launcher/packaging/si10/main.py --source "$GITHUB_WORKSPACE/candidate" --fixture "$CARGO_TARGET_DIR/${{ matrix.triple }}/release/lasso-process-fixture" --build-record "$RUNNER_TEMP/si10-build.json" --artifact-zip "$RUNNER_TEMP/si10-candidate.zip" --target '${{ matrix.target }}' > "$RUNNER_TEMP/si10-receipt.json"
+          "${pythonLocation}/bin/python3" -IB - <<'PYCODE'
           import json, os, re
           from pathlib import Path
           result=json.loads((Path(os.environ['RUNNER_TEMP'])/'si10-receipt.json').read_bytes())
