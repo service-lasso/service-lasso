@@ -410,3 +410,18 @@ never substitute an unbound PID or infer a cause from a warning. Keep all
 existing source, no-new-privileges, private PID namespace, bounded capture,
 cleanup and no-release boundaries. Exercise actual callback custody-failure,
 held/unavailable exit and closed stderr paths before any hosted execution.
+
+## SI-23 · Observe distribution ancestor metadata
+
+The pinned launcher validates every ancestor of the generated executable's
+parent for no symlink, no group/other write and ownership by effective UID or
+UID 0. SI-10 maps only the invoking UID in its generated user namespace; an
+unmapped host-owned ancestor may have a different visible owner. This is a
+hypothesis, not an attributed failure.
+
+A separately reviewed no-client observation may check the generated home and
+its ancestors from PID 1 after namespace entry, using no-follow metadata and
+the same fixed admission predicates. Report only closed ownership/mode/type
+categories or unavailable; do not emit paths or UID values, modify filesystem
+metadata, change mappings, relax isolation, or assert causation. Preserve all
+prior receipts and run pure predicate/error controls before native execution.
