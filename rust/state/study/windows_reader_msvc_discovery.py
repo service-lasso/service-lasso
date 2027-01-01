@@ -3,6 +3,7 @@ import os
 import stat
 
 ROOTS = (
+    r'C:\Program Files\Microsoft Visual Studio\18\Enterprise',
     r'C:\Program Files\Microsoft Visual Studio\2022\Enterprise',
     r'C:\Program Files\Microsoft Visual Studio\2022\BuildTools',
     r'C:\Program Files (x86)\Microsoft Visual Studio\2022\Enterprise',

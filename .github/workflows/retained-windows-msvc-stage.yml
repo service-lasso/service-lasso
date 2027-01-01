@@ -1,4 +1,4 @@
-# Separate generated current-source build attribution; no fixture execution.
+# Separate generated current-source build attribution with documented VS 18 root; no fixture execution.
 name: Retained Windows MSVC stage attribution
 on:
   push:
