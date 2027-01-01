@@ -709,3 +709,18 @@ invocation. Preserve all previous results, exact source, host/toolchain, Job,
 exit, timeout and cleanup gates; no prior reader or generated workspace fixture
 runs. Exact copy/dependency custody, controls and workflow require separate
 review before native execution.
+
+The independently reviewed generated current-only ARM64 build at 3f628499
+completed with the held requested Rust-linker copy, Cargo exit zero, Job empty
+and held-root exit within the existing deadline, and observed capture and
+helper cleanup. The result does not prove which linker was invoked. A separate
+reviewed ARM64 create-only comparison may build current and each pinned prior
+state fixture with the same held-copy selection and all existing source,
+toolchain, image, Job, exit, deadline and cleanup gates, using distinct fresh
+build, target and linker-copy roots. Recheck each source and image digest before
+and after the generated fixture comparison and bind the closed receipt to the
+actual source and image hashes. No earlier reader executes and no recovery,
+rollback, installed or product qualification follows. Any missing identity,
+failed build, ambiguous cleanup or incomplete receipt refuses. Exact controller,
+source/image binding, negative controls and native workflow require distinct
+review before execution; the old failures remain separate.
