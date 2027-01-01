@@ -14,3 +14,30 @@ S3. Exercise inventory refresh, same-identity continuity, changed publisher,
 changed fingerprint, explicit reapproval and supported verified rotation, using
 functional state and gate tests. Integrate only after #2777 and reconcile with
 #2779's producer semantics.
+
+
+S4. The native owner must durably retain an explicitly approved publisher and
+certificate identity, method and associated trust decisions across a clean
+owner restart and retained-supervisor recovery. Reload the same identity only;
+a changed publisher or fingerprint remains awaiting explicit approval unless
+a separately supported verified rotation establishes it. Inventory-provided
+labels, display values, a missing identity or a prior approval for another
+identity cannot create approval. Preserve publisher/service scope, revocation,
+expiry and audit behavior.
+
+S5. Bind durable trust changes to the native owner's existing exclusive lease
+and generation. A success response or startup auto-approval must not be
+reported as durably effective until its validated state transition is committed;
+failed, partial, corrupt, unsupported or ambiguous storage must fail closed
+without silently replacing existing records or approving from inventory.
+Do not mutate trust on denied requests. Preserve existing unbound records
+without treating missing identity as authority. Exact versioned storage,
+recovery and compatibility require distinct design review before code.
+
+S6. Exercise manual and supported automatic approval, same identity after
+clean restart and retained-supervisor replacement/recovery, changed identity
+refusal and explicit reapproval, absent/invalid storage, commit failure and
+separate service/publisher state. Verify real gateway API and client readback
+against the same stored identity, preserving original #2779 failure evidence.
+The older combined Linux observation is not proof of root cause or of a fix;
+#2777 must land before #2785 integration, and native host checks remain required.
