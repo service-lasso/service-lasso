@@ -1449,4 +1449,5 @@ Recorded from merged `develop` history (tip `dd97fe7`, 2026-11-29); no unchecked
 - [ ] #2454 / SPEC-2383 L2383-3/L2383-5: qualify explicit baseline bootstrap; actual native fresh-policy and legacy transactional effects differ, so preserve the disclosed parity limit.
 - #2673 / SPEC-2673 T1–T3: repair observed ordinary Darwin fast-task completion; native Intel/ARM gates remain pending.
 
+- [ ] #2540 / SPEC-2540 C1–C3: integrate guarded diagnostics bundle after #2539; verify generated gateway fixture and durable Inbox.
 - #2782: verify interoperable catalog certificate fixtures (SPEC-2782).
