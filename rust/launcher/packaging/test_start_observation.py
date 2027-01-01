@@ -13,6 +13,7 @@ class Observation(unittest.TestCase):
   self.assertEqual(row['firstFailure'],'start-status')
   self.assertEqual(row['errorCategory'],'timeout')
   self.assertEqual(row['stopMode'],'eof')
+  self.assertRegex(row['driverSha256'],r'^[0-9a-f]{64}$')
   self.assertEqual(row['fixtureStarted'],'unavailable')
   self.assertEqual(row['fixtureTreeExited'],'unavailable')
   self.assertNotIn('private',out.getvalue())

@@ -56,12 +56,14 @@ class StartObservation:
   self.source=revision if re.fullmatch(r'[0-9a-f]{40}',revision) else 'invalid'
   self.target=target if target in ('linux-x64','linux-arm64','win32-x64','win32-arm64') else 'invalid'
   self.archive=pin if re.fullmatch(r'[0-9a-f]{64}',pin) else 'invalid'
+  try:self.driver=digest(Path(__file__).read_bytes())
+  except OSError:self.driver='unavailable'
   self.stop='unavailable';self.stage='setup';self.failure='none';self.dashboard='unavailable';self.fixture='unavailable';self.tree='unavailable';self.owner='unavailable';self.staging='unavailable';self.cleanup='not-attempted';self.error='none'
  def fail(self,error):
   if self.failure=='none':
    self.failure=self.stage;self.error='timeout' if isinstance(error,TimeoutError) else 'other'
  def emit(self):
-  row={'schema':'service-lasso.package-start-2800.v1','source':self.source,'target':self.target,'archiveSha256':self.archive,'stopMode':self.stop,'stage':self.stage,'firstFailure':self.failure,'errorCategory':self.error,'dashboardReported':self.dashboard,'fixtureStarted':self.fixture,'fixtureTreeExited':self.tree,'launcherExited':self.owner,'componentStaging':self.staging,'ownerCleanup':self.cleanup}
+  row={'schema':'service-lasso.package-start-2800.v1','source':self.source,'target':self.target,'archiveSha256':self.archive,'driverSha256':self.driver,'stopMode':self.stop,'stage':self.stage,'firstFailure':self.failure,'errorCategory':self.error,'dashboardReported':self.dashboard,'fixtureStarted':self.fixture,'fixtureTreeExited':self.tree,'launcherExited':self.owner,'componentStaging':self.staging,'ownerCleanup':self.cleanup}
   try:print('PACKAGE_START_2800='+json.dumps(row,sort_keys=True),file=sys.stderr,flush=True)
   except Exception:pass
 
