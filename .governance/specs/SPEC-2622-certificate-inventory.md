@@ -30,3 +30,15 @@ On Unix, create the new @localcert generation directory with mode 0700
 before materialization. Keep existing directories unchanged. Do not relax
 ownership checks to read a group-writable generation. Check setup and
 restart under umask 0002 in the integrated #2379 fixture.
+
+## C5 · Generated Windows certificate fixture
+Keep the Windows failures at 8a94147f: the generated real-HTTP test received
+an unavailable leaf where it expected a readable certificate. Its ambient
+fixture permissions are a possible cause, not established by that assertion.
+A test-only correction may create the generated provider beneath an existing
+private generated parent, and must verify the unchanged owner-validated
+certificate reader can read the leaf before the HTTP assertions. Preserve both
+roles, unavailable authority, response shape and all native checks. Report a
+fixed reader error category without certificate contents or paths; no production
+permission, validation, fallback or response behavior changes. Actual Windows
+fixture acceptance and the earlier failure remain separate observations.
