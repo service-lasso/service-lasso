@@ -659,3 +659,6 @@ paths or process output, arbitrary process discovery, new waits, deadline
 extension, process termination or inferred natural exit is permitted. Preserve
 all prior receipts and cleanup behavior; forced cleanup cannot become success.
 No prior reader, workspace fixture or product claim follows.
+The member lifetime checks may use zero-time handle observations only; they add
+no blocking wait and do not authorize termination or claim a stable process
+identity after the held handle is released.
