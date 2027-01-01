@@ -78,7 +78,7 @@ def validate_events(raw):
                 not re.fullmatch(r'(?:[0-9]{1,2}\.[0-9]{1,3}|unavailable)',row['version'])):
             raise ValueError('libc version unavailable')
         statuses={'owner-exit':{'running','exit-zero','exit-nonzero','signaled','unavailable'},
-                  'owner-stderr':{'glibc-version-missing','loader-refused','launcher-refused','unavailable'}}
+                  'owner-stderr':{'glibc-version-missing','loader-refused','launcher-refused','glibc-weak-warning','unavailable'}}
         if row['stage'] in statuses and (row['outcome']!='passed' or row['status'] not in statuses[row['stage']]):
             raise ValueError('owner status unavailable')
         result.append(row)
@@ -96,7 +96,7 @@ def controller_libc():
 
 
 def initialization_label(stderr):
-    if re.search(rb"version [`']GLIBC_2\.39['`] not found",stderr):
+    if re.search(rb"(?<!weak )version [`']GLIBC_2\.39['`] not found",stderr):
         return 'glibc_version_missing'
     if b'Fresh cache initialization failed.' in stderr:
         return 'initialization_refused'
@@ -119,6 +119,7 @@ def owner_stderr_status(raw):
     if initialization_label(raw)=='glibc_version_missing': return 'glibc-version-missing'
     if b'error while loading shared libraries:' in raw: return 'loader-refused'
     if b'Service Lasso could not launch the verified client.' in raw: return 'launcher-refused'
+    if re.search(rb"weak version [`']GLIBC_2\.39['`] not found",raw): return 'glibc-weak-warning'
     return 'unavailable'
 
 

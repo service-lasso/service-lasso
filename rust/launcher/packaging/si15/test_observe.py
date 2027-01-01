@@ -91,6 +91,12 @@ class ClosedControls(unittest.TestCase):
         self.assertEqual(observe.owner_stderr_status(b"private version `GLIBC_2.39' not found"),'glibc-version-missing')
         self.assertEqual(observe.owner_stderr_status(b'error while loading shared libraries: private'),'loader-refused')
         self.assertEqual(observe.owner_stderr_status(b'Service Lasso could not launch the verified client.'),'launcher-refused')
+        weak=b"weak version `GLIBC_2.39' not found"
+        strong=b"version `GLIBC_2.39' not found"
+        self.assertEqual(observe.initialization_label(weak),'initialization')
+        self.assertEqual(observe.owner_stderr_status(weak),'glibc-weak-warning')
+        self.assertEqual(observe.owner_stderr_status(weak+b'\n'+strong),'glibc-version-missing')
+        self.assertEqual(observe.owner_stderr_status(weak+b'\nerror while loading shared libraries: private'),'loader-refused')
         self.assertEqual(observe.owner_stderr_status(b'private path'),'unavailable')
         self.assertEqual(observe.owner_stderr_status(b'x'*4097),'unavailable')
         row={'stage':'owner-exit','outcome':'passed','category':'none','status':'exit-nonzero'}
