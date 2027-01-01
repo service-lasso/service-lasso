@@ -170,3 +170,12 @@ must use generated roots, retain uncertain failures and redact credentials,
 paths and raw terminal output. It does not authorize user-workspace migration,
 Windows execution, release or a substitute for the unresolved old-dispatcher
 compatibility boundary. #2772 remains draft until its complete acceptance.
+
+SI-10 requires exact archive and extracted image hashes on each host, ordinary
+launcher dispatch for acquisition, and reuse with network access absent. After
+the original owned process tree has exited, start a verified new owner against
+the same workspace and prove stable workspace/service data identity, rather than
+claiming the same process survived. The TUI proof must directly observe the
+generated service rendered in an attached terminal and a clean terminal exit.
+Distinguish published Node CLI from Rust CLI when selecting public assets. A
+concrete fixture and workflow still require distinct review before execution.
