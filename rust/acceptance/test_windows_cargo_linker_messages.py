@@ -19,6 +19,7 @@ class Messages(unittest.TestCase):
         fresh=phase=='build'
         return [artifact('ring','0.17.14','custom-build',fresh),
                 artifact('native_archive_observation','0.0.0','custom-build',fresh),
+                artifact('serde_derive','1.0.230','proc-macro',fresh),
                 artifact('native_archive_observation','0.0.0','bin',False,'generated.exe' if fresh else None),
                 {'reason':'build-finished','success':True}]
 
@@ -33,7 +34,7 @@ class Messages(unittest.TestCase):
 
     def test_refuses_missing_duplicate_and_wrong_phase(self):
         check=self.rows('check')
-        for rows,phase in ((check[1:],'check'),(check+[check[0]],'check'),(check,'build'),
+        for rows,phase in ((check[1:],'check'),([row for row in check if row.get('target',{}).get('kind')!=['proc-macro']],'check'),(check+[check[0]],'check'),(check,'build'),
                            (self.rows('build'),'check'),(check[:-1],'check')):
             with self.assertRaises(ValueError):messages.project(encode(rows),phase)
         wrong=self.rows('check');wrong[0]=artifact('ring','0.17.13','custom-build',False)

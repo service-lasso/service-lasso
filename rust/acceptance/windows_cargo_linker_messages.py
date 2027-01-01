@@ -54,7 +54,7 @@ def project(raw,phase):
         if 'bin' in kind:
             if name!=ROOT: raise ValueError('cargo message unavailable')
             bins.append((fresh,row.get('executable')))
-    if not {'ring',ROOT} <= set(scripts) or finished!=[True] or len(bins)!=1:
+    if not {'ring',ROOT} <= set(scripts) or set(proc_macros)!={'serde_derive'} or finished!=[True] or len(bins)!=1:
         raise ValueError('cargo message unavailable')
     if phase=='check':
         if any(scripts.values()) or any(proc_macros.values()) or bins[0][0] or bins[0][1] is not None:

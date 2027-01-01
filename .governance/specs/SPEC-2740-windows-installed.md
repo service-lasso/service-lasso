@@ -520,3 +520,10 @@ grace. Exhaustion remains unverified. Keep the original constructor failure
 primary, chain cleanup uncertainty, and attempt all remaining handle releases.
 Portable delayed-root/descendant and exhaustion controls complement the native
 post-resume child-exit control.
+
+The generated Cargo fixture also pins Core's serde/serde_derive 1.0.230 and
+uses a derive macro, so the diagnostic explicitly exercises a host proc-macro
+link alongside the host build scripts and target binary. Its complete resolved
+lock remains matched by version, source and checksum to the pinned Core lock.
+Keep C compilation/archive evidence distinct from Rust host/target linker
+witnesses; phase-only witnesses must not be described as per-output binding.
