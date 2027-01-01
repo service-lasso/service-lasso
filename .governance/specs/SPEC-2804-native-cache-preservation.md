@@ -365,3 +365,14 @@ single test ran, and its fixed receipt may state only the covered subset. This
 is test-only, not product selection, mutation freedom under concurrent writers,
 Windows ACL custody or shared-claim qualification. Exact source/workflow and
 closed output require distinct review before native execution.
+
+## P25 · Windows generated redirected-marker control
+
+A separate reviewed Windows generated control may attempt to create a
+redirected `.service-lasso` using the standard OS symlink API inside a fresh
+private fixture, then require the read-only marker observation to refuse and
+preserve both the link and generated target snapshot. If host policy does not
+allow creation, report unavailable without changing privileges or retrying.
+Windows unreadable-root evidence remains separate. This is not a product,
+concurrent-writer, general reparse or ACL-custody claim. Exact code, cleanup,
+closed receipt and native workflow require independent review before execution.
