@@ -20,6 +20,7 @@ if __name__ == "__main__":
             del os.environ[_key]
     os.environ["PYTHONPYCACHEPREFIX"] = _cache.name
 
+import installed_cancellation
 import installed_catalog
 import installed_reload
 import installed_routes
@@ -49,7 +50,7 @@ def identities(pins):
 
 
 def validate(pins, hashes, receipts):
-    require(receipts.keys() == {"direct", "routes", "catalog", "reload", "refusals"}, "journey set")
+    require(receipts.keys() == {"direct", "routes", "catalog", "reload", "refusals", "cancellation"}, "journey set")
     pair = pins["releases"]["current"]
     tui = pins["tui"]
     direct = receipts["direct"]
@@ -95,6 +96,16 @@ def validate(pins, hashes, receipts):
                                           coreArchive=pair["core"]["sha256"], tuiArchive=tui["sha256"],
                                           processFixture=hashes["lasso-process-fixture"])), "keyboard runs")
 
+    trials = [dict(kind=kind, status="cancelled", lostReply=lost, executePosts=1, cancelPosts=1,
+                   declinedReviewNoPost=True, sameRootRead=True, liveProcessHandlesDrained=2,
+                   noRepeatedCancellation=True, nativeKeyboard=True, terminalRestored=True,
+                   columns=cols, rows=rows)
+              for kind in ("action", "setup") for cols, rows in ((80, 24), (120, 36))
+              for lost in (False, True)]
+    require(same(receipts["cancellation"], dict(qualified=False, scope="linux-x64-installed-cancellation",
+                 runs=trials, interruptedDriverExits=7, coreArchive=pair["core"]["sha256"],
+                 cliArchive=pair["cli"]["sha256"], tuiArchive=tui["sha256"])), "installed cancellation")
+
 
 def source_identity(revision):
     require(re.fullmatch(r"[0-9a-f]{40}", revision) is not None, "test source revision")
@@ -124,6 +135,7 @@ def run(pin_file, repo, source_revision):
         ("catalog", installed_catalog.run),
         ("direct", installed_suite.run),
         ("reload", lambda p: installed_reload.run(p, repo)),
+        ("cancellation", lambda p: installed_cancellation.run(p, repo)),
     ]:
         source_identity(source_revision)
         require(read(pin_file, 65536) == raw, "pin set changed")
