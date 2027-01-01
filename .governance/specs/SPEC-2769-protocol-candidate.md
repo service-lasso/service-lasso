@@ -387,3 +387,5 @@ mapping with permission denied (errno 13); it did not open a reader or study
 fixture. This shows a runner restriction in that preflight, not the specific
 cause of the prior generic reader failures. Do not change runner settings or
 weaken namespace isolation to obtain a result.
+The x64 job in that same preflight run independently reported the same
+setgroups mapping denial (errno 13). Neither host preflight ran a reader.
