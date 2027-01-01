@@ -394,3 +394,19 @@ other fixed loader and launcher categories, and continue reporting primary,
 exit and cleanup observations independently. Test weak-only, strong-only,
 mixed and unrecognized messages before any new hosted run. Do not change
 product execution, isolation, source pins, process custody, or expose stderr.
+
+## SI-22 · Attribution before owner custody
+
+SI-21 run 53108885260 separately observed initialization and spawn pass, then
+owner custody fail ENOENT before readiness; its existing readiness-only stderr
+and exit observation did not run. Preserve that receipt and do not infer why
+the owner disappeared.
+
+A separately reviewed no-client x64 observation may hold a pidfd for the
+unreaped directly spawned owner immediately after spawn and report its fixed
+exit and bounded stderr categories for any subsequent primary failure,
+including custody failure. An unavailable pidfd must remain unavailable;
+never substitute an unbound PID or infer a cause from a warning. Keep all
+existing source, no-new-privileges, private PID namespace, bounded capture,
+cleanup and no-release boundaries. Exercise actual callback custody-failure,
+held/unavailable exit and closed stderr paths before any hosted execution.
