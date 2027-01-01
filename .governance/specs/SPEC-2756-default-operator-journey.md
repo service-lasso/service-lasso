@@ -107,3 +107,39 @@ gateway handoff under the reviewed #2804 protocol. Do not treat an unproven
 cross-session lock or incomplete stage as success. Exact location, binding,
 platform semantics and historical/nonempty-root handling require independent
 architecture review before user-facing wiring or publication.
+
+
+## D8 · Single root-side publication candidate
+
+Evaluate one owner-coordinated root-side commit as the sole authority for a
+new sibling cache. Before that commit, a newly created private sibling is
+unreferenced and inert: discovery must never scan for, infer, adopt, delete or
+execute it. Interruption before publication preserves it without granting
+authority; interruption after publication requires the committed binding and
+all held/named identity and security checks to agree before use. A missing,
+duplicate, partial, uncertain or replaced binding or sibling refuses without
+mutating existing contents. Ordinary parent contents and existing cache bodies
+remain unchanged. The design must define bounded orphan disposition without
+implicit deletion or later adoption, and prove storage exhaustion behavior.
+
+The current native workspace ID derives from filesystem identity and is not
+by itself a durable generation identity. A transient owner locator likewise is
+not a persistent workspace identity. For a live or stopped existing native root,
+a binding must instead be established by a separately reviewed native-owner
+operation under its actual lease and state protocol, or refuse until such an
+operation is available. Do not infer authority from physical IDs, a sibling
+receipt, a cache name, or a nonauthoritative marker observation. The operation
+must preserve existing documents and service data, serialize competing writers,
+bind the exact root and sibling, and specify recovery at every publication
+phase. A first-use path needs equivalent coordination across client, launcher
+and direct gateway; a completed cache alone is not a commit.
+
+Before implementation or wiring, independently review the exact record and
+commit protocol, prior-reader behavior and reader fencing, version/skew
+compatibility, physical custody in mutable parents, durable publication and
+interruption, stale records and identity reuse, cross-session claim and owner
+handoff. Generated controls must establish pre-commit inertness, the single
+commit, post-commit identity, replacement refusal, preserved existing bytes
+and both winner orders on each supported host. An owner operation, record
+location, crash recovery mechanism, orphan cleanup, or historical-cache
+coexistence is not authorized merely by this candidate.

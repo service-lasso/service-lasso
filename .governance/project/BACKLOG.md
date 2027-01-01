@@ -2364,4 +2364,4 @@ and #2517 prepared checkout remain separate, unsupported boundaries.
 
 - #2787 — SPEC-2787 B1–B2 covers current and prior Cargo output separation and catalog probe placement in the installed rehearsal.
 
-- #2756 — SPEC-2756 D1–D7: reconcile actual default operator/native workspace journey, with reviewed admission, custody and installed host proof.
+- #2756 — SPEC-2756 D1–D8: reconcile actual default operator/native workspace journey, with reviewed admission, custody and installed host proof.
