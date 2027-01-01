@@ -259,6 +259,18 @@ fn unchanged(root: &Path, expected: bool) -> io::Result<()> {
     Ok(())
 }
 
+// A live native lease may prevent reading its lock file on Windows. This checks
+// marker observation and held/named root identity only, not live-tree bytes.
+fn live_marker(root: &Path, expected: bool) -> io::Result<()> {
+    let held = root_handle(root)?;
+    let id = identity(&held)?;
+    if observe(root)? != expected || identity(&held)? != id || identity(&root_handle(root)?)? != id
+    {
+        return Err(io::Error::other("live-marker-changed"));
+    }
+    Ok(())
+}
+
 fn unchanged_error(root: &Path) -> io::Result<()> {
     let held = root_handle(root)?;
     let id = identity(&held)?;
@@ -313,8 +325,10 @@ fn generated_product_marker_observation() -> io::Result<()> {
     eprintln!("MARKER_2756_STAGE=native");
     let native = base.join("native");
     let live = lasso_state::create_private_workspace(&native).map_err(io::Error::other)?;
-    unchanged(&native, false)?;
+    eprintln!("MARKER_2756_STAGE=native-live");
+    live_marker(&native, false)?;
     drop(live);
+    eprintln!("MARKER_2756_STAGE=native-closed");
     unchanged(&native, false)?;
     for (index, marker) in [
         "native-state",

@@ -1,0 +1,42 @@
+name: Generated live marker fixture ARM64
+on:
+  push:
+    branches: [feature/2756-default-operator-journey]
+    paths: [.github/workflows/operator-marker-live-2756-arm.yml]
+permissions:
+  contents: read
+jobs:
+  marker:
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    steps:
+      - name: Check out exact source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Select native toolchain
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          rustup toolchain install stable-aarch64-pc-windows-msvc --profile minimal
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          'RUSTUP_TOOLCHAIN=stable-aarch64-pc-windows-msvc' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Verify source and native host
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $head = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $head.Trim() -ne $env:GITHUB_SHA) { throw 'source unavailable' }
+          $status = git status --porcelain --untracked-files=all
+          if ($LASTEXITCODE -ne 0 -or $status) { throw 'source unavailable' }
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath rust/state/tests/native_marker_observation_2756.rs).Hash.ToLowerInvariant()
+          if ($hash -ne 'e230085c422ab4760abd16735d60a6556a13f974cd836f61a318aaae4877b6a2') { throw 'test unavailable' }
+          $hostInfo = rustc -vV
+          if ($LASTEXITCODE -ne 0 -or -not ($hostInfo | Where-Object { $_ -ceq 'host: aarch64-pc-windows-msvc' })) { throw 'host unavailable' }
+      - name: Observe generated marker fixture
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo test --locked --manifest-path rust/state/Cargo.toml --test native_marker_observation_2756 generated_product_marker_observation -- --exact --nocapture
+          if ($LASTEXITCODE -ne 0) { exit 1 }
