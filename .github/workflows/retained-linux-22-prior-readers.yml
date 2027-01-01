@@ -1,0 +1,101 @@
+name: Generated Linux 22.04 prior reader controls
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/2769-retained-launcher]
+    paths: [.github/workflows/retained-linux-22-prior-readers.yml]
+permissions:
+  contents: read
+jobs:
+  study:
+    name: Generated ${{ matrix.host.name }} reader ${{ matrix.reader }}
+    strategy:
+      fail-fast: false
+      matrix:
+        host:
+          - { name: linux-x64, os: ubuntu-22.04, triple: x86_64-unknown-linux-gnu, machine: x86_64 }
+          - { name: linux-arm64, os: ubuntu-22.04-arm, triple: aarch64-unknown-linux-gnu, machine: aarch64 }
+        reader:
+          - 697d6a4f30e8e8ffcf8ae0cae28eba42a54bcf0c
+          - 0b8449f58bdf9dee7f0f33dd418b26f32de15083
+          - 556058342d112866a3d0154f00b8bfd3f6a742e5
+    runs-on: ${{ matrix.host.os }}
+    timeout-minutes: 20
+    steps:
+      - name: Load reviewed study candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 558a372714c96409bb4e971ab0ba6f8e0d31152d
+          path: study
+          persist-credentials: false
+      - name: Load exact prior reader source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.reader }}
+          path: reader
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13.18'
+      - name: Build and run generated-only controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          failure_receipt() {
+            emitted=false
+            if [ -s "$RUNNER_TEMP/rl5-result.json" ]; then emitted=true; fi
+            printf '{"status":"failed","phase":"unavailable","resultEmitted":%s}\n' "$emitted" > "$RUNNER_TEMP/rl5-failure.json"
+          }
+          trap failure_receipt ERR
+          umask 077
+          "${pythonLocation}/bin/python3" -IB -c 'import os, sys; assert sys.version_info[:3] == (3, 13, 18); assert all(hasattr(os, x) for x in ("unshare", "CLONE_NEWUSER", "CLONE_NEWNS", "CLONE_NEWPID", "memfd_create", "MFD_ALLOW_SEALING"))'
+          test "$(git -C study rev-parse HEAD)" = 558a372714c96409bb4e971ab0ba6f8e0d31152d
+          test "$(git -C reader rev-parse HEAD)" = '${{ matrix.reader }}'
+          test -z "$(git -C study status --porcelain)"
+          test -z "$(git -C reader status --porcelain)"
+          rustc -vV | grep -Fx 'host: ${{ matrix.host.triple }}'
+          test "$("${pythonLocation}/bin/python3" -IB -c 'import platform; print(platform.machine())')" = '${{ matrix.host.machine }}'
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/rl5-target"
+          test ! -e "$CARGO_TARGET_DIR"
+          cargo build --locked --manifest-path reader/rust/state/Cargo.toml --bin state-fixture
+          source_binary="$CARGO_TARGET_DIR/debug/state-fixture"
+          digest=$(sha256sum "$source_binary" | cut -d' ' -f1)
+          [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
+          mkdir "$RUNNER_TEMP/rl5-input"
+          cp --reflink=never "$source_binary" "$RUNNER_TEMP/rl5-input/reader"
+          chmod 700 "$RUNNER_TEMP/rl5-input/reader"
+          test "$(stat -c %h "$RUNNER_TEMP/rl5-input/reader")" = 1
+          test "$(sha256sum "$RUNNER_TEMP/rl5-input/reader" | cut -d' ' -f1)" = "$digest"
+          mkdir "$RUNNER_TEMP/rl5-generated"
+          "${pythonLocation}/bin/python3" -B study/rust/state/study/linux_study.py --scratch "$RUNNER_TEMP/rl5-generated" --reader "$RUNNER_TEMP/rl5-input/reader" --source '${{ matrix.reader }}' --sha256 "$digest" > "$RUNNER_TEMP/rl5-result.json"
+          "${pythonLocation}/bin/python3" -IB - "$RUNNER_TEMP/rl5-result.json" '${{ matrix.reader }}' "$digest" '${{ matrix.host.machine }}' <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding='utf-8') as stream: receipt = json.load(stream)
+          assert receipt['declaredSource'] == sys.argv[2] and receipt['binarySha256'] == sys.argv[3]
+          assert receipt['platform'] == 'linux' and receipt['architecture'] == sys.argv[4]
+          assert receipt['rootFence'] == 'private-bind-mount' and receipt['processFence'] == 'private-pid-namespace'
+          rows = receipt['results']
+          assert [row['phase'] for row in rows] == ['ordinary','candidate','staged-journal','partial-journal','journal','restaged','published','accepted','committed']
+          assert [row['outcome'] for row in rows] == ['opened'] * 4 + ['refused'] * 5
+          assert all(row['snapshot'] == 'matched' for row in rows)
+          PY
+          cat "$RUNNER_TEMP/rl5-result.json"
+      - name: Preserve closed receipt
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rl5-22-result-${{ matrix.host.name }}-${{ matrix.reader }}
+          path: |
+            ${{ runner.temp }}/rl5-result.json
+            ${{ runner.temp }}/rl5-failure.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Preserve generated fixture on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rl5-22-failure-${{ matrix.host.name }}-${{ matrix.reader }}
+          path: ${{ runner.temp }}/rl5-generated
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
