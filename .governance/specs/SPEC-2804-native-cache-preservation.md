@@ -305,3 +305,15 @@ control with the same source, identity, no-follow, host and failure gates.
 Both results remain exclusive generated-runner observations; prior ReOpenFile
 failures, cross-session, product arbitration and interruption/handoff limits
 remain distinct. Exact x64 workflow and trigger require independent review.
+
+## P21 · Generated Global-namespace mechanics
+
+The reviewed P19 ARM64 control established only session-local named-open mutex
+mechanics. A separate generated-only observation may substitute the Windows
+Global namespace for the Local test namespace, retaining exact held
+parent/root identities, ordinary-directory checks, explicit current-owner-only
+object descriptor, no-follow/share, contention, recursion, release and failure
+gates. Its same-session result does not prove cross-session access, product
+arbitration, crash history or launcher/gateway handoff. Never change host
+policy or object access rights to make a control pass. Exact source parity,
+workflow and native trial require distinct review first; retain all prior runs.
