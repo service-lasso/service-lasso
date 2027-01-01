@@ -110,6 +110,10 @@ Development #2280 · SPEC-2280 RESP-1..4 / PROOF-1. Preserve terminal command re
 Development #2279 extends SPEC-2202 R5 through SPEC-2279 CAL-1/POL-1/POL-2/INT-1/PROOF-1: declared calendar/timezone scheduling, explicit bounded native policy semantics, and automated isolated effects/recovery. Engine #2296 is delivered; canonical gateway integration follows delivered #2251/#2281. Live adoption and release remain excluded.
 
 
+Development #2597 under #2272 covers read-only health history custody in SPEC-2597 S1-S2.
+
+
+
 - **#2441 · Action permissions**
 Preserve the trusted action actor across native scheduled and manual execution under SPEC-2441 P1–P2.
 Development #2278 · SPEC-2278 EXEC-1..3 / PAY-1..2 / PROOF-1. Execute validated manifest-owned native command actions under existing custody and authorization.

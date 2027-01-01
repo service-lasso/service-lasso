@@ -114,6 +114,10 @@ Development #2537 under #2379 covers staging repeat verification in SPEC-2537 C1
 - #2431 / SPEC-2431 Q1-Q4. Native operator Queue record, projection, review and guarded remediation.
 - #2319: SPEC-2319 R1-R4; owned durable native Inbox metadata ledger and truthful closed counts for #2316.
 
+
+Development #2597 under #2272 covers read-only health history custody in SPEC-2597 S1-S2.
+
+
 - #2194 · SPEC-2194 R0/R4 · Supervised recovery contracts and combined acceptance.
 - #2195 · SPEC-2194 R1 · Authenticated generation readiness and lifetime.
 - #2196 · SPEC-2194 R2 · Stable endpoint, automatic restart and local rollback.

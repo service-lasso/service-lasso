@@ -5,6 +5,8 @@
 mod command_custody;
 pub use command_custody::CommandCustody;
 mod broker;
+mod health_source;
+pub use health_source::HealthSource;
 mod io;
 mod json;
 mod legacy;
