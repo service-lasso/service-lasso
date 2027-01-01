@@ -1,0 +1,10 @@
+# Development · #2804 · Preserve native roots during first operator acquisition
+
+## P1 · Selection and preservation
+Before a new legacy operator cache is created, the launcher must establish whether the selected workspace is already a dedicated native lane, including a cleanly stopped lane. If so, refuse new legacy-cache creation without changing the workspace or existing service data. Do not delete, move, recover, adopt or reinterpret any existing object. Preserve valid existing historical offline caches, separately selected client roots, and explicit #2770 fresh bindings and their precedence. Informational commands retain their current non-creating behavior. This does not implement default same-root coexistence or repair an existing collision.
+
+## P2 · Concurrent initialization
+A native initialization and a first legacy-cache creation targeting the same absent or empty root must not both publish incompatible state. Any admission mechanism must establish exclusion or a race-free winning claim before mutation; a pathname existence check alone cannot prove that. If the client wins, native initialization may refuse without modifying the cache; if native custody wins, the client must refuse without creating the cache. Uncertain identity, overlap or concurrent ownership must fail closed without deletion or adoption. Do not relax the native workspace root check or introduce a new authority for existing state.
+
+## P3 · Proof and sequencing
+Require distinct architecture review before implementation. Exercise the actual CLI and TUI dispatcher against generated runtime-first and stopped native roots, absent and empty separate roots, historical valid offline caches and explicit fresh bindings where available; verify unsuccessful acquisition, exact retained state and clean native restart. Add controlled concurrent-initialization proof, negative and data-identity regressions. Sequence launcher integration with #2772; require applicable native hosts, normal protected review/checks and postmerge verification. No live roots, release, deployment or migration.
