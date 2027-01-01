@@ -2106,3 +2106,5 @@ Development #2464 follow-up: SPEC-2464 C4 requires verified fixture-owned crash 
 
 Development #2778 / SPEC-2778 NC1–NC3 restores SPEC-2366 public operator certificate inventory on the native gateway without changing v1 trust.
 SPEC-2782 keeps test certificate fixtures interoperable with independent consumers.
+
+#2622 under #2379 covers read-only operator certificate inventory under SPEC-2622 C1–C3.

@@ -360,10 +360,22 @@ fn native_certificate_inventory_http_contract() {
     drop(lasso_state::create_private_workspace(&workspace).unwrap());
     let provider = dir.path().join("services/@localcert");
     fs::create_dir_all(provider.join("data")).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&provider, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::set_permissions(provider.join("data"), fs::Permissions::from_mode(0o700)).unwrap();
+    }
     fs::write(provider.join("service.json"), json!({"id":"@localcert","name":"Local certificates","executable":tool("fixture"),"args":["sleep"]}).to_string()).unwrap();
     fs::write(
         provider.join("data/mkcert.pem"),
         include_bytes!("fixtures/operator-certificate.pem"),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    fs::set_permissions(
+        provider.join("data/mkcert.pem"),
+        std::os::unix::fs::PermissionsExt::from_mode(0o600),
     )
     .unwrap();
     let (mut owner, host) = launch(dir);

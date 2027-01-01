@@ -2358,3 +2358,5 @@ and #2517 prepared checkout remain separate, unsupported boundaries.
 
 - #2778: Native operator v2 certificate inventory; SPEC-2778 NC1–NC3.
 - #2782 · Development · SPEC-2782 S1–S3 · Correct catalog test certificate KeyUsage encoding.
+
+- #2622 · SPEC-2622 C1–C3 · Serve fixed certificate validity rows to the Rust TUI.

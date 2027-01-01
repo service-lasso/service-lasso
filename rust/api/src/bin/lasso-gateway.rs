@@ -1345,15 +1345,6 @@ fn actor(
         }
         let mut q = query(&mut rt, engine.epoch, &call, &binding)?;
         trust.apply_to_query(&mut q);
-        if certificate_inventory::route(&q) {
-            let reply = certificate_inventory::read(
-                &q,
-                &rt.inventory.root,
-                rt.inventory.services.contains_key("@localcert"),
-            );
-            let _ = call.reply.send(reply);
-            continue;
-        }
         if lasso_api::trust::route(&q.method, &q.target).is_some() {
             if lasso_api::trust::is_certificates(&q.method, &q.target) {
                 q.body = json!({"trustSource":{"certificates":lasso_api::trust::capture_tls_certificates_for(rt.workspace_root(), &rt.inventory.root)}});
@@ -1724,6 +1715,8 @@ fn actor(
                                 Err(_) => (503, json!({"error":"metadata_unavailable"})),
                             }
                         }
+                    } else if q.target.split('?').next() == Some("/api/operator/v2/certificates") {
+                        certificate_inventory::read(&rt, &q, &d)
                     } else if q.target.split('?').next()
                         == Some("/api/operator/v2/resource-samples")
                     {
