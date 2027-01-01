@@ -2112,5 +2112,6 @@ Development #2513: SPEC-2513 O1–O2 governs an explicit linked workflow/command
 
 Development #2464 follow-up: SPEC-2464 C4 requires verified fixture-owned crash custody and closed difference classification before claiming byte-preserving refusal, retaining original tests and deadlines.
 
+SPEC-2781 S1–S7 maintains certificate-bound approval across inventory changes, clean owner restart and retained-supervisor recovery; explicit identity evidence and fail-closed persistence remain required.
 SPEC-2782 keeps test certificate fixtures interoperable with independent consumers.
 Development #2787 binds the native rehearsal to separate build outputs per source and a dedicated catalog target under SPEC-2787 B1–B2.

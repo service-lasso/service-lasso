@@ -797,3 +797,391 @@ fn positive_x509_trust_source_publisher_rows_include_metadata() {
     assert_eq!(cert["spkiFingerprint"], fingerprint("spki-x"));
     assert_eq!(cert["expiryStatus"], "expiring_soon");
 }
+
+#[test]
+fn approval_does_not_follow_changed_inventory_identity() {
+    let original = service("svc", "publisher-a", 90);
+    let mut state = TrustState::default();
+    let decide = |state: &mut TrustState, method: &str, target: &str, services: Vec<V>| {
+        state
+            .decide(&query(Role::Admin, method, target, json!({}), services))
+            .unwrap()
+    };
+    assert_eq!(
+        decide(
+            &mut state,
+            "POST",
+            "/api/v1/trust/services/svc/approve",
+            vec![original.clone()]
+        )
+        .status,
+        200
+    );
+    let unchanged = decide(
+        &mut state,
+        "GET",
+        "/api/v1/trust/services",
+        vec![original.clone()],
+    );
+    assert_eq!(
+        unchanged.result["services"][0]["approvalStatus"],
+        "approved"
+    );
+    let mut replaced = original.clone();
+    replaced["trust"]["certFingerprint"] = json!(fingerprint("replacement"));
+    let changed = decide(
+        &mut state,
+        "GET",
+        "/api/v1/trust/services",
+        vec![replaced.clone()],
+    );
+    assert_eq!(
+        changed.result["services"][0]["approvalStatus"],
+        "awaiting_approval"
+    );
+    assert_eq!(
+        decide(
+            &mut state,
+            "POST",
+            "/api/v1/trust/services/svc/approve",
+            vec![replaced.clone()]
+        )
+        .status,
+        200
+    );
+    let reapproved = decide(&mut state, "GET", "/api/v1/trust/services", vec![replaced]);
+    assert_eq!(
+        reapproved.result["services"][0]["approvalStatus"],
+        "approved"
+    );
+    let different = decide(
+        &mut state,
+        "GET",
+        "/api/v1/trust/services",
+        vec![service("svc", "publisher-b", 90)],
+    );
+    assert_eq!(
+        different.result["services"][0]["approvalStatus"],
+        "awaiting_approval"
+    );
+}
+
+#[test]
+fn auto_approval_is_bound_to_exact_inventory_identity() {
+    let original = service("svc", "publisher-a", 90);
+    let mut state = TrustState::default();
+    let started = state
+        .decide(&query(
+            Role::Admin,
+            "POST",
+            "/api/services/svc/start",
+            json!({"confirm":true,"autoApprove":true}),
+            vec![original.clone()],
+        ))
+        .unwrap();
+    assert_eq!(started.status, 200);
+    let same = state
+        .decide(&query(
+            Role::Admin,
+            "GET",
+            "/api/v1/trust/services",
+            V::Null,
+            vec![original.clone()],
+        ))
+        .unwrap();
+    assert_eq!(same.result["services"][0]["approvalStatus"], "approved");
+    let mut changed = original;
+    changed["trust"]["certFingerprint"] = json!(fingerprint("changed"));
+    let replaced = state
+        .decide(&query(
+            Role::Admin,
+            "GET",
+            "/api/v1/trust/services",
+            V::Null,
+            vec![changed],
+        ))
+        .unwrap();
+    assert_eq!(
+        replaced.result["services"][0]["approvalStatus"],
+        "awaiting_approval"
+    );
+}
+
+#[test]
+fn legacy_unbound_state_cannot_authorize_a_certificate() {
+    let mut state: TrustState = serde_json::from_value(json!({"publishers":{"publisher-a":{"approved":"operator"}}, "services":{"svc":{"approved":"operator"}}})).unwrap();
+    let result = state
+        .decide(&query(
+            Role::Admin,
+            "GET",
+            "/api/v1/trust/services",
+            V::Null,
+            vec![service("svc", "publisher-a", 90)],
+        ))
+        .unwrap();
+    assert_eq!(
+        result.result["services"][0]["approvalStatus"],
+        "awaiting_approval"
+    );
+}
+
+#[test]
+fn inventory_approval_labels_do_not_bypass_identity_binding() {
+    let mut state = TrustState::default();
+    let original = service("svc", "publisher-a", 90);
+    let approved = state
+        .decide(&query(
+            Role::Admin,
+            "POST",
+            "/api/v1/trust/services/svc/approve",
+            json!({}),
+            vec![original.clone()],
+        ))
+        .unwrap();
+    assert_eq!(approved.status, 200);
+    let mut changed = original;
+    changed["trust"]["certFingerprint"] = json!(fingerprint("replacement"));
+    changed["trust"]["approvalStatus"] = json!("approved");
+    changed["trust"]["approvalMethod"] = json!("operator");
+    let result = state
+        .decide(&query(
+            Role::Admin,
+            "GET",
+            "/api/v1/trust/services",
+            V::Null,
+            vec![changed],
+        ))
+        .unwrap();
+    assert_eq!(
+        result.result["services"][0]["approvalStatus"],
+        "awaiting_approval"
+    );
+}
+
+#[test]
+fn prepare_and_startup_auto_approvals_are_identity_bound() {
+    let original = service("svc", "publisher-a", 90);
+    for startup in [false, true] {
+        let mut state = TrustState::default();
+        if startup {
+            assert_eq!(
+                state.auto_approve_pending(std::slice::from_ref(&original), "startup"),
+                1
+            );
+        } else {
+            let mut q = query(
+                Role::Admin,
+                "POST",
+                "/api/services/svc/start",
+                json!({"confirm": true, "autoApprove": true}),
+                vec![original.clone()],
+            );
+            assert!(
+                state
+                    .prepare_start(
+                        &mut q,
+                        "svc",
+                        &json!({"confirm": true, "autoApprove": true})
+                    )
+                    .unwrap()
+                    .is_some()
+            );
+        }
+        let mut changed = original.clone();
+        changed["trust"]["certFingerprint"] = json!(fingerprint("changed"));
+        let result = state
+            .decide(&query(
+                Role::Admin,
+                "GET",
+                "/api/v1/trust/services",
+                V::Null,
+                vec![changed],
+            ))
+            .unwrap();
+        assert_eq!(
+            result.result["services"][0]["approvalStatus"],
+            "awaiting_approval"
+        );
+    }
+}
+
+#[test]
+fn missing_identity_cannot_report_or_record_successful_approval() {
+    let mut row = service("svc", "publisher-a", 90);
+    row["trust"]
+        .as_object_mut()
+        .unwrap()
+        .remove("certFingerprint");
+    let mut state = TrustState::default();
+    let before = state.audit_events().len();
+    let manual = state
+        .decide(&query(
+            Role::Admin,
+            "POST",
+            "/api/v1/trust/services/svc/approve",
+            json!({}),
+            vec![row.clone()],
+        ))
+        .unwrap();
+    assert_eq!(manual.status, 409);
+    assert_eq!(manual.result["error"], "publisher_identity_unavailable");
+    let auto = state
+        .decide(&query(
+            Role::Admin,
+            "POST",
+            "/api/services/svc/start",
+            json!({"confirm":true,"autoApprove":true}),
+            vec![row.clone()],
+        ))
+        .unwrap();
+    assert_eq!(auto.status, 409);
+    assert_eq!(state.auto_approve_pending(&[row], "startup"), 0);
+    assert_eq!(state.audit_events().len(), before);
+}
+
+#[test]
+fn owner_document_roundtrip_preserves_explicit_identity_and_audit_shapes() {
+    let original = service("svc-a", "publisher-a", 90);
+    let other = service("svc-b", "publisher-b", 90);
+    let services = vec![original.clone(), other.clone()];
+    let mut state = TrustState::default();
+    let approved = state
+        .decide(&query(
+            Role::Admin,
+            "POST",
+            "/api/v1/trust/services/svc-a/approve",
+            json!({"reason":""}),
+            services.clone(),
+        ))
+        .unwrap();
+    assert_eq!(approved.status, 200);
+    let document = state.document().unwrap();
+    let mut restored = TrustState::from_document(Some(document)).unwrap();
+    let get = |state: &mut TrustState, row: V| {
+        state
+            .decide(&query(
+                Role::Admin,
+                "GET",
+                "/api/v1/trust/services",
+                V::Null,
+                vec![row],
+            ))
+            .unwrap()
+            .result["services"][0]["approvalStatus"]
+            .clone()
+    };
+    assert_eq!(get(&mut restored, original.clone()), "approved");
+    let mut changed = original.clone();
+    changed["trust"]["certFingerprint"] = json!(fingerprint("different"));
+    assert_eq!(get(&mut restored, changed), "awaiting_approval");
+    assert_eq!(
+        get(&mut restored, service("svc-a", "different-publisher", 90)),
+        "awaiting_approval"
+    );
+    assert_eq!(
+        restored.auto_approve_pending(&[other], "startup-auto-approve"),
+        1
+    );
+    assert_eq!(
+        restored
+            .decide(&query(
+                Role::Admin,
+                "POST",
+                "/api/v1/trust/publishers/publisher-a/revoke",
+                json!({"reason":"reviewed"}),
+                services.clone()
+            ))
+            .unwrap()
+            .status,
+        200
+    );
+    assert_eq!(
+        restored
+            .decide(&query(
+                Role::Admin,
+                "POST",
+                "/api/v1/trust/services/svc-a/insecure",
+                json!({"allowInsecureExecution":true,"reason":"fixture"}),
+                services
+            ))
+            .unwrap()
+            .status,
+        200
+    );
+    let record = restored.document().unwrap();
+    let audit = record["state"]["audit"].as_array().unwrap();
+    for action in [
+        "trust.publisher.approved",
+        "trust.publisher.auto_approved",
+        "trust.publisher.revoked",
+        "trust.service.insecure_updated",
+    ] {
+        assert!(audit.iter().any(|row| row["action"] == action));
+    }
+    assert_eq!(TrustState::from_document(Some(record)).unwrap(), restored);
+}
+
+#[test]
+fn owner_document_rejects_malformed_bounds_and_keeps_legacy_unbound() {
+    let empty = TrustState::default().document().unwrap();
+    assert_eq!(
+        TrustState::from_document(None).unwrap(),
+        TrustState::default()
+    );
+    let mut bad = Vec::new();
+    let mut value = empty.clone();
+    value["schema"] = json!("unknown");
+    bad.push(value);
+    let mut value = empty.clone();
+    value["extra"] = json!(true);
+    bad.push(value);
+    let mut value = empty.clone();
+    value["state"].as_object_mut().unwrap().remove("audit");
+    bad.push(value);
+    let mut value = empty.clone();
+    value["state"]["publishers"] = json!([]);
+    bad.push(value);
+    let mut value = empty.clone();
+    value["state"]["publishers"]["x"] = json!({"approved":"operator","unknown":true});
+    bad.push(value);
+    let mut value = empty.clone();
+    value["state"]["publishers"]["x"] =
+        json!({"approved":"operator","fingerprint":"x".repeat(513)});
+    bad.push(value);
+    let mut value = empty.clone();
+    let mut many = serde_json::Map::new();
+    for index in 0..2049 {
+        many.insert(format!("publisher-{index}"), json!({}));
+    }
+    value["state"]["publishers"] = V::Object(many);
+    bad.push(value);
+    let mut value = empty.clone();
+    value["state"]["audit"] = json!([{}]);
+    bad.push(value);
+    let mut value = empty.clone();
+    value["state"]["audit"] = json!(vec![json!({}); 257]);
+    bad.push(value);
+    let mut value = empty.clone();
+    value["state"]["services"] = json!({"x":{"insecure_reason":"x".repeat(128*1024)}});
+    bad.push(value);
+    for value in bad {
+        assert!(TrustState::from_document(Some(value)).is_err());
+    }
+    let mut legacy = empty;
+    legacy["state"]["publishers"]["publisher-a"] = json!({"approved":"operator"});
+    legacy["state"]["services"]["svc-a"] = json!({"approved":"operator"});
+    let mut restored = TrustState::from_document(Some(legacy)).unwrap();
+    let listed = restored
+        .decide(&query(
+            Role::Admin,
+            "GET",
+            "/api/v1/trust/services",
+            V::Null,
+            vec![service("svc-a", "publisher-a", 90)],
+        ))
+        .unwrap();
+    assert_eq!(
+        listed.result["services"][0]["approvalStatus"],
+        "awaiting_approval"
+    );
+}

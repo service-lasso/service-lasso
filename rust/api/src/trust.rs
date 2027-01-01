@@ -645,10 +645,13 @@ impl ServiceProjection {
     }
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct PublisherOverride {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     approved: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fingerprint: Option<String>,
     #[serde(default, skip_serializing_if = "is_false")]
     revoked: bool,
 }
@@ -657,10 +660,15 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ServiceOverride {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     approved: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    publisher_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fingerprint: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     allow_insecure_execution: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -669,35 +677,221 @@ struct ServiceOverride {
     insecure_reason: Option<String>,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TrustState {
     #[serde(default)]
     publishers: BTreeMap<String, PublisherOverride>,
     #[serde(default)]
     services: BTreeMap<String, ServiceOverride>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     audit: Vec<V>,
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoredTrustState {
+    schema: String,
+    state: TrustState,
+}
+
 impl TrustState {
+    /// Decode only the owner document; absence is an empty, nonauthoritative state.
+    pub fn from_document(value: Option<V>) -> anyhow::Result<Self> {
+        let Some(value) = value else {
+            return Ok(Self::default());
+        };
+        anyhow::ensure!(
+            serde_json::to_vec(&value)?.len() <= 128 * 1024,
+            "trust state too large"
+        );
+        let state = value
+            .get("state")
+            .and_then(V::as_object)
+            .ok_or_else(|| anyhow::anyhow!("invalid trust state"))?;
+        anyhow::ensure!(
+            state.len() == 3
+                && ["publishers", "services", "audit"]
+                    .iter()
+                    .all(|key| state.contains_key(*key)),
+            "invalid trust state sections"
+        );
+        let record: StoredTrustState = serde_json::from_value(value)?;
+        anyhow::ensure!(
+            record.schema == "service-lasso.trust-state.v1",
+            "unsupported trust state"
+        );
+        record.state.validate_document()?;
+        Ok(record.state)
+    }
+
+    /// Serialize the exact owner state after validation, never a caller-selected record.
+    pub fn document(&self) -> anyhow::Result<V> {
+        self.validate_document()?;
+        let value = serde_json::to_value(StoredTrustState {
+            schema: "service-lasso.trust-state.v1".into(),
+            state: self.clone(),
+        })?;
+        anyhow::ensure!(
+            serde_json::to_vec(&value)?.len() <= 128 * 1024,
+            "trust state too large"
+        );
+        Ok(value)
+    }
+
+    fn validate_document(&self) -> anyhow::Result<()> {
+        fn text(value: &str, max: usize, empty: bool) -> bool {
+            (empty || !value.trim().is_empty())
+                && value.len() <= max
+                && !value.chars().any(char::is_control)
+        }
+        fn optional(value: &Option<String>) -> bool {
+            value.as_deref().is_none_or(|value| text(value, 512, false))
+        }
+        fn method(value: &Option<String>) -> bool {
+            value
+                .as_deref()
+                .is_none_or(|value| matches!(value, "operator" | "auto_approved"))
+        }
+        fn audit(value: &V) -> bool {
+            const KEYS: [&str; 14] = [
+                "id",
+                "timestamp",
+                "source",
+                "action",
+                "actor",
+                "subject",
+                "serviceId",
+                "publisherId",
+                "approvalMethod",
+                "outcome",
+                "statusCode",
+                "summary",
+                "reason",
+                "correlationId",
+            ];
+            let Some(row) = value.as_object() else {
+                return false;
+            };
+            if row.len() != KEYS.len() || !KEYS.iter().all(|key| row.contains_key(*key)) {
+                return false;
+            }
+            if ![
+                "id",
+                "timestamp",
+                "source",
+                "action",
+                "actor",
+                "subject",
+                "outcome",
+                "summary",
+                "correlationId",
+            ]
+            .iter()
+            .all(|key| {
+                row[*key]
+                    .as_str()
+                    .is_some_and(|value| text(value, 1024, false))
+            }) {
+                return false;
+            }
+            if !["serviceId", "publisherId"].iter().all(|key| {
+                row[*key].is_null()
+                    || row[*key]
+                        .as_str()
+                        .is_some_and(|value| text(value, 512, false))
+            }) {
+                return false;
+            }
+            if !(row["reason"].is_null()
+                || row["reason"]
+                    .as_str()
+                    .is_some_and(|value| text(value, 512, true)))
+            {
+                return false;
+            }
+            if !(row["approvalMethod"].is_null()
+                || matches!(
+                    row["approvalMethod"].as_str(),
+                    Some("operator" | "auto_approved")
+                ))
+            {
+                return false;
+            }
+            row["source"] == "trust-api"
+                && row["outcome"] == "success"
+                && row["statusCode"] == 200
+                && matches!(
+                    row["action"].as_str(),
+                    Some(
+                        "trust.publisher.approved"
+                            | "trust.publisher.auto_approved"
+                            | "trust.publisher.revoked"
+                            | "trust.service.insecure_updated"
+                    )
+                )
+                && row["timestamp"]
+                    .as_str()
+                    .is_some_and(|value| DateTime::parse_from_rfc3339(value).is_ok())
+        }
+        anyhow::ensure!(
+            self.publishers.len() <= 2048
+                && self.services.len() <= 2048
+                && self.audit.len() <= 256
+                && self.audit.iter().all(audit),
+            "invalid trust state limits or audit"
+        );
+        for (id, item) in &self.publishers {
+            anyhow::ensure!(
+                text(id, 512, false) && method(&item.approved) && optional(&item.fingerprint),
+                "invalid publisher trust"
+            );
+        }
+        for (id, item) in &self.services {
+            anyhow::ensure!(
+                text(id, 512, false)
+                    && method(&item.approved)
+                    && optional(&item.publisher_id)
+                    && optional(&item.fingerprint)
+                    && optional(&item.insecure_reason),
+                "invalid service trust"
+            );
+        }
+        Ok(())
+    }
+
     pub fn audit_events(&self) -> &[V] {
         &self.audit
     }
 
     fn apply_to_projection(&self, projection: &mut ServiceProjection) {
+        // Inventory status is descriptive, not evidence that this exact certificate
+        // was approved by this owner. Reconstruct approval only from bound state.
+        if projection.certified {
+            projection.approved = false;
+            projection.approval_method = None;
+        }
         if let Some(publisher) = &projection.base.publisher_id
             && let Some(over) = self.publishers.get(publisher)
         {
             if over.revoked {
                 projection.revoked = true;
             }
-            if let Some(method) = &over.approved {
+            if let Some(method) = &over.approved
+                && over.fingerprint.is_some()
+                && over.fingerprint == projection.base.fingerprint
+            {
                 projection.approved = true;
                 projection.approval_method = Some(method.clone());
             }
         }
         if let Some(over) = self.services.get(&projection.service_id) {
-            if let Some(method) = &over.approved {
+            if let Some(method) = &over.approved
+                && over.publisher_id.is_some()
+                && over.fingerprint.is_some()
+                && over.publisher_id == projection.base.publisher_id
+                && over.fingerprint == projection.base.fingerprint
+            {
                 projection.approved = true;
                 projection.approval_method = Some(method.clone());
             }
@@ -745,16 +939,24 @@ impl TrustState {
         self.audit.push(event);
     }
 
-    fn approve(&mut self, service: Option<&str>, publisher: Option<&str>, method: &str) {
-        let publisher = publisher.map(str::to_owned);
-        let service = service.map(str::to_owned);
-        if let Some(publisher) = publisher {
-            let entry = self.publishers.entry(publisher).or_default();
-            entry.approved = Some(method.to_owned());
-        }
+    fn approve(
+        &mut self,
+        service: Option<&str>,
+        publisher: Option<&str>,
+        fingerprint: Option<&str>,
+        method: &str,
+    ) {
+        let (Some(publisher), Some(fingerprint)) = (publisher, fingerprint) else {
+            return;
+        };
+        let entry = self.publishers.entry(publisher.to_owned()).or_default();
+        entry.approved = Some(method.to_owned());
+        entry.fingerprint = Some(fingerprint.to_owned());
         if let Some(service) = service {
-            let entry = self.services.entry(service).or_default();
+            let entry = self.services.entry(service.to_owned()).or_default();
             entry.approved = Some(method.to_owned());
+            entry.publisher_id = Some(publisher.to_owned());
+            entry.fingerprint = Some(fingerprint.to_owned());
         }
     }
 
@@ -771,13 +973,21 @@ impl TrustState {
         match route {
             Route::Approve(id) => {
                 let method = approval_method(&q.body).unwrap_or_else(|| "operator".into());
-                let publisher = q
+                let projection = q
                     .services
                     .iter()
                     .find(|row| row["id"] == id || row["serviceId"] == id)
-                    .map(|row| self.project_row(row, now))
-                    .and_then(|p| p.base.publisher_id);
-                self.approve(Some(&id), publisher.as_deref(), &method);
+                    .map(|row| self.project_row(row, now));
+                self.approve(
+                    Some(&id),
+                    projection
+                        .as_ref()
+                        .and_then(|p| p.base.publisher_id.as_deref()),
+                    projection
+                        .as_ref()
+                        .and_then(|p| p.base.fingerprint.as_deref()),
+                    &method,
+                );
                 if let Some(event) = result.get("auditEvent").cloned() {
                     self.record_event(event);
                 }
@@ -812,7 +1022,7 @@ impl TrustState {
         let method = auto["approvalMethod"].as_str().unwrap_or("auto_approved");
         let service = auto["serviceId"].as_str();
         let publisher = auto["publisherId"].as_str();
-        self.approve(service, publisher, method);
+        self.approve(service, publisher, auto["certFingerprint"].as_str(), method);
         if let Some(event) = auto.get("auditEvent").cloned()
             && event.is_object()
         {
@@ -912,6 +1122,12 @@ impl TrustState {
             }
             _ => return Ok(None),
         }
+        if projection.base.publisher_id.is_none() || projection.base.fingerprint.is_none() {
+            return Err((
+                409,
+                json!({"error":"publisher_identity_unavailable","code":"publisher_identity_unavailable"}),
+            ));
+        }
         let publisher = projection.base.publisher_id.clone();
         let event = audit_event(
             "trust.publisher.auto_approved",
@@ -924,7 +1140,12 @@ impl TrustState {
             Some("auto_approved"),
             publisher.as_deref(),
         );
-        self.approve(Some(service_id), publisher.as_deref(), "auto_approved");
+        self.approve(
+            Some(service_id),
+            publisher.as_deref(),
+            projection.base.fingerprint.as_deref(),
+            "auto_approved",
+        );
         self.record_event(event.clone());
         self.apply_to_query(q);
         Ok(Some(event))
@@ -940,6 +1161,8 @@ impl TrustState {
             if !projection.certified
                 || projection.allow_exec
                 || projection.approval_status != "awaiting_approval"
+                || projection.base.publisher_id.is_none()
+                || projection.base.fingerprint.is_none()
             {
                 continue;
             }
@@ -960,6 +1183,7 @@ impl TrustState {
             self.approve(
                 Some(&projection.service_id),
                 projection.base.publisher_id.as_deref(),
+                projection.base.fingerprint.as_deref(),
                 "auto_approved",
             );
             self.record_event(event);
@@ -1441,6 +1665,9 @@ fn evaluate(q: &Query, route: Route) -> Decision {
             let Some(method) = approval_method(&q.body) else {
                 return reject(q, 400, "invalid_request");
             };
+            if projection.base.publisher_id.is_none() || projection.base.fingerprint.is_none() {
+                return reject(q, 409, "publisher_identity_unavailable");
+            }
             if projection.expired {
                 return reject_message(
                     q,
@@ -1632,6 +1859,9 @@ pub fn start_gate(q: &Query) -> Option<Decision> {
     let auto = q.body.get("autoApprove").and_then(V::as_bool) == Some(true);
     match projection.approval_status.as_str() {
         "awaiting_approval" if auto => {
+            if projection.base.publisher_id.is_none() || projection.base.fingerprint.is_none() {
+                return Some(reject(q, 409, "publisher_identity_unavailable"));
+            }
             let method = "auto_approved";
             let event = audit_event(
                 "trust.publisher.auto_approved",
@@ -1653,6 +1883,7 @@ pub fn start_gate(q: &Query) -> Option<Decision> {
                     "autoApproval": {
                         "serviceId": id,
                         "publisherId": projection.base.publisher_id,
+                        "certFingerprint": projection.base.fingerprint,
                         "approvalMethod": method,
                         "auditEvent": event,
                     }
