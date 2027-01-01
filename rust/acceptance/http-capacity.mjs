@@ -104,6 +104,7 @@ try {
 console.log(
   JSON.stringify({
     ok: true,
+    trial: process.argv[3],
     held: 128,
     resumed: 1,
     shutdownWithPartialRequests: true,

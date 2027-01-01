@@ -25,6 +25,26 @@ def check(pins, receipt):
             return
         raise AssertionError("changed transport observations accepted")
 
+    refuse(lambda r: r.pop("http"))
+    refuse(lambda r: r["http"].update(qualified=True))
+    refuse(lambda r: r["http"]["outside"].clear())
+    for name in receipt["http"]["comparisons"]:
+        refuse(lambda r: r["http"]["comparisons"].pop(name))
+        refuse(lambda r: r["http"]["comparisons"][name].update(ok=1))
+    for name in ("config", "discovery"):
+        refuse(lambda r: r["http"]["comparisons"][name]["passed"].pop())
+        refuse(lambda r: r["http"]["comparisons"][name]["outsideNativeProof"].pop())
+    refuse(lambda r: r["http"]["comparisons"]["config"].update(fixtureDisposition="retained"))
+    refuse(lambda r: r["http"]["comparisons"]["diagnostics-bundle"].update(refusals=8))
+    for name in receipt["http"]["continuity"]:
+        refuse(lambda r: r["http"]["continuity"].pop(name))
+        refuse(lambda r: r["http"]["continuity"][name].update(trial=""))
+        refuse(lambda r: r["http"]["continuity"][name].update(ok=1))
+    refuse(lambda r: r["http"]["continuity"].update(
+        {"http-capacity-3": r["http"]["continuity"]["http-capacity-2"]}))
+    refuse(lambda r: r["http"]["continuity"]["resume"].update(workerRecovered=False))
+    refuse(lambda r: r["http"]["continuity"]["mcp-http-continuity"].update(reconnected=3))
+    refuse(lambda r: r["http"]["continuity"]["http-capacity-2"].update(held=127))
     for field in ("tools", "resources", "templates"):
         refuse(lambda r: r["stdio"]["observed"][field].pop())
         refuse(lambda r: r["stdio"]["observed"][field].__setitem__(0, "unobserved"))
