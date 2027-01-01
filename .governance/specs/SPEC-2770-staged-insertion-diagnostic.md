@@ -486,3 +486,20 @@ to prove namespace teardown blocks execution. Review exact code and controls
 for host/foreign-process exclusion, fork/reparent races, denied signaling,
 partial start, surviving descendants, parent death and bounded timeout before
 any trial. No host settings, product checks or release authority change.
+
+## SI-28 · Atomically held outer namespace init
+
+A worker that exits before its PID1 is identified leaves an unbound-init race;
+SI-27 must not infer cleanup from a later PID lookup or process-group signal.
+A separately reviewed generated-only Linux design may create the outer PID1 as
+the host controller's direct child using an atomic clone3 PID descriptor, with
+new user, mount and PID namespaces and no fallback if unsupported or denied.
+The child must install the parent-death signal and check a held parent descriptor
+before allowing any descendant or product execution. The host maps only the
+calling UID/GID, holds the init descriptor through every path, verifies exact
+identity and namespace, and waits actual init exit after timeout or termination.
+Handshake EOF, parent death, map error, missing private proc or identity mismatch
+must refuse before product execution. Retain both outer ECHILD gates, all SI-10
+proof gates and existing source/host restrictions. Atomically binding PID1
+alone does not prove descendant teardown; separate held-child, reparenting,
+parent-death and partial-start native controls and exact review remain required.
