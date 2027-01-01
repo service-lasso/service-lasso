@@ -784,3 +784,24 @@ nonzero index, PE/digest checks and close-failure refusal. The strict one-link
 reader and destination checks remain unchanged; no arbitrary multi-link or
 preexisting-writer safety follows. Exact code, negative controls and distinct
 workflow review remain required before another generated trial.
+
+The separately reviewed 490f7455 ARM create-only run matched generated current
+and prior fixture creation for all three pinned sources, with strict held
+single-link image copies and observed process-tree exit; it did not run a
+separate reader inspection. A distinct reviewed ARM generated-phase study may
+now use fresh current-created roots and each exact source-built prior fixture
+copy to inspect the existing nine ordinary, pre-journal and published-floor
+shapes. Bind each prior image before process resume and hold/recheck image and
+ancestor identities through verified full Job exit. Hold the generated parent
+and each root; take complete bounded no-follow identity/content/security
+snapshots before and after, and require the expected exact opening, candidate
+removal or published-floor refusal without unrelated changes. Distinguish an
+expected closed reader refusal from process, capture or custody failure; a
+nonzero exit alone is insufficient. Any timeout, forced abort, unknown tree
+exit, identity or snapshot difference stops the study and remains unverified.
+Use the same source, image, Job, deadline and cleanup gates in the same fresh
+runner; no preexisting workspace is selected. This generated observation does
+not resolve the preopened security-writer failure or establish rollback,
+installed compatibility, arbitrary-writer safety or product qualification.
+Exact phase controller, reader response categories, negative controls and
+native workflow require independent review before execution.
