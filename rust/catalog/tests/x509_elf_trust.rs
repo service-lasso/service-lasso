@@ -132,7 +132,8 @@ fn basic_constraints(is_ca: bool) -> Vec<u8> {
 }
 
 fn key_usage(bit: u8) -> Vec<u8> {
-    tlv(0x03, &[7, bit])
+    assert_ne!(bit, 0);
+    tlv(0x03, &[bit.trailing_zeros() as u8, bit])
 }
 
 fn eku_extension(oids: &[&str]) -> Vec<u8> {
@@ -1105,4 +1106,51 @@ fn foreign_host_selection_is_rejected() {
             .contains("artifact host differs from current process"),
         "{acquired}"
     );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn fixture_key_usage_is_accepted_by_openssl() {
+    use std::process::Command;
+    let chain = valid_chain(
+        "Test Root CA",
+        &[OID_EKU_CODE_SIGNING],
+        (2024, 1, 1),
+        (2030, 1, 1),
+    );
+    let directory = tempfile::tempdir().unwrap();
+    let bundle = directory.path().join("chain.pem");
+    fs::write(&bundle, &chain.bundle_pem).unwrap();
+    let parts: Vec<_> = chain
+        .bundle_pem
+        .split_inclusive("-----END CERTIFICATE-----\n")
+        .filter(|p| p.contains("BEGIN CERTIFICATE"))
+        .collect();
+    assert_eq!(parts.len(), 3);
+    for (idx, expected) in [
+        (0, "Digital Signature"),
+        (1, "Certificate Sign"),
+        (2, "Certificate Sign"),
+    ] {
+        let path = directory.path().join(format!("cert-{idx}.pem"));
+        fs::write(&path, parts[idx]).unwrap();
+        let out = Command::new("openssl")
+            .args(["x509", "-in"])
+            .arg(&path)
+            .args(["-noout", "-text"])
+            .output()
+            .expect("openssl required for interoperability regression");
+        assert!(out.status.success());
+        let text = String::from_utf8(out.stdout).unwrap();
+        assert!(
+            text.contains(expected),
+            "missing {expected} in certificate KeyUsage"
+        );
+    }
+    // DER named-bit lists must not claim that a set bit is unused.
+    for bit in [0x80u8, 0x04] {
+        let usage = key_usage(bit);
+        assert_eq!(usage[2], bit.trailing_zeros() as u8);
+        assert_eq!(usage[3] & ((1 << usage[2]) - 1), 0);
+    }
 }
