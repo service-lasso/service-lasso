@@ -774,3 +774,13 @@ source, Job, exit and cleanup gates. This does not establish safety of arbitrary
 multi-link files, exclude preexisting writers, run a prior reader or qualify
 recovery. Exact source and destination custody, controls and workflow require
 independent review before native execution.
+
+The 301d7370 held-copy create attempt returned unavailable in all three ARM
+cases before fixture comparison. Static inspection identified that its inherited
+named-identity check still required one link, so it could not admit the observed
+multi-link source. A source-only positive-link named check may correct that
+inconsistency while preserving no-follow file open, named/held physical identity,
+nonzero index, PE/digest checks and close-failure refusal. The strict one-link
+reader and destination checks remain unchanged; no arbitrary multi-link or
+preexisting-writer safety follows. Exact code, negative controls and distinct
+workflow review remain required before another generated trial.
