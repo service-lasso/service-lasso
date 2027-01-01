@@ -64,3 +64,10 @@ native-first controls. Launcher with an existing empty workspace and direct
 gateway with an absent workspace already refuse; preserve those behaviors and
 do not turn them into new supported inputs. Eight unforced overlaps observed a
 client-first result only and do not prove either ordering under forced pauses.
+
+The generated control's temporary-directory constructor supplies a pathname;
+an indistinguishable substitution before its first no-follow open is outside
+its evidence. The test is limited to an exclusive generated runner root with no
+unmanaged writers. Child probes must use a capability inherited from the held
+generated root, not accept a caller-selected path; a direct invocation without
+that capability must refuse and leave an existing root untouched.
