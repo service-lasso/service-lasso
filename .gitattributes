@@ -49,3 +49,4 @@ rust/state/tests/windows_mutex_2804_global.rs text eol=lf
 rust/state/tests/read_only_markers_2804.rs text eol=lf
 rust/state/tests/read_only_redirect_2804.rs text eol=lf
 rust/state/tests/linux_directory_publication_2804.rs text eol=lf
+rust/state/tests/windows_directory_publication_2804.rs text eol=lf
