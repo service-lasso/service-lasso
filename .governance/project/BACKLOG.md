@@ -2358,3 +2358,4 @@ and #2517 prepared checkout remain separate, unsupported boundaries.
 - #2782 · Development · SPEC-2782 S1–S3 · Correct catalog test certificate KeyUsage encoding.
 
 - #2793 · SPEC-2793 P1–P2 · Compare generated reference and native HTTP metadata in migration rehearsal.
+- #2787 — SPEC-2787 B1–B2 covers current and prior Cargo output separation and catalog probe placement in the installed rehearsal.

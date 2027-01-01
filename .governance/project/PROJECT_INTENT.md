@@ -2107,3 +2107,4 @@ Development #2464 follow-up: SPEC-2464 C4 requires verified fixture-owned crash 
 SPEC-2782 keeps test certificate fixtures interoperable with independent consumers.
 
 SPEC-2793 requires independent generated reference HTTP metadata comparison before retiring the bounded migration parity gap.
+Development #2787 binds the native rehearsal to separate build outputs per source and a dedicated catalog target under SPEC-2787 B1–B2.
