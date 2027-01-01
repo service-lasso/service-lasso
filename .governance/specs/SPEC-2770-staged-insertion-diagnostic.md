@@ -150,3 +150,23 @@ unsealed fallback, change executable permissions or infer a cause from EACCES
 alone. Unknown or unavailable evidence stays unknown. Compare source and
 artifact identities explicitly; a fresh exact-candidate proof and native host
 coverage remain separate. Distinct review is required before execution.
+
+## SI-10 · Proposed hosted Linux connected-client proof
+
+An additive issue-scoped hosted Linux x64/ARM64 proof may use the existing
+native package lane as a source of the exact verified #2772 candidate archive,
+its matching generated service fixture and separately pinned CLI/TUI assets.
+It must create fresh private roots, explicitly initialize the empty external
+cache, start the real owned runtime and demonstrate a successful connected CLI
+and an actual attached TUI, then cleanly restart the same native owner and
+prove both cache reuse and retained service data identity. Bind source, archive,
+client asset and host identities in a closed receipt; do not treat help or the
+launcher-only TUI version as connected execution. Preserve every existing
+package and custody assertion and all failed local evidence.
+
+This is a proposal only. A concrete fixture, terminal/custody design and
+workflow require distinct review before any trigger or execution. The proof
+must use generated roots, retain uncertain failures and redact credentials,
+paths and raw terminal output. It does not authorize user-workspace migration,
+Windows execution, release or a substitute for the unresolved old-dispatcher
+compatibility boundary. #2772 remains draft until its complete acceptance.
