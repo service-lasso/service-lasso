@@ -378,3 +378,7 @@ fixture, and their generic failure receipt did not identify a stage. A separate
 hosted preflight may report fixed namespace setup stages and closed exception
 classes or numeric errno on native Linux x64 and ARM64. It must not invoke a
 reader, alter runner configuration, relax isolation, or replace those failures.
+The failed Windows helper controls may likewise be diagnosed in a separate
+run using only fixed test names, closed failure/error classes, and numeric OS
+error codes. Do not emit exception text, paths, state content, or invoke readers;
+retain both original host failures and the first ARM64 diagnostic.
