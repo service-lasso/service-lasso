@@ -244,3 +244,20 @@ nonparticipants. Exact fixture, process-tree cleanup, image/source binding,
 negative controls and host scope require independent review before execution.
 Observe actual child ancestry and separate owner refusal stage from occupancy
 and missing service-manifest failures.
+
+
+## D12 evidence · Generated Linux owner baseline
+
+On generated isolated Linux x64 roots with source-bound Core `422a0623`, the
+launcher with absent root, direct gateway with pre-existing empty root, and
+launcher with initialized no-document root each reached ready twice. During
+each owner lifetime an independent native lease contender refused with the
+lease-held result. The observed owner images exited, the private PID namespace
+was empty, and the same root and generated state survived restart. No custodian was observed in the
+ready-time process roster. Launcher/empty and gateway/absent returned
+nonzero without changing their root shape; their precise refusal stage was
+unavailable. Receipt SHA-256 is
+`0a29d7153d9fc2fc3d6bab00f57a67d2d932c0568f657751be60be2c9a1ed589`.
+Earlier identity and roster attempts remain separate failed evidence. This
+observes the existing post-start native lease, not a pre-start shared claim,
+operator admission, old-dispatcher safety or the default client journey.
