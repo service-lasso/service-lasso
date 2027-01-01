@@ -57,3 +57,10 @@ ARM64. Unsupported or ambiguous host behavior blocks this protocol; it must not
 silently fall back to an unlocked check. If the primitive cannot meet the
 contract on a required host, revise the architecture rather than claim parity.
 The control is no product, migration, loader or release evidence.
+
+The exact 0dc12d25 generated baseline distinguishes launcher with absent
+workspace and direct gateway with existing private empty workspace as valid
+native-first controls. Launcher with an existing empty workspace and direct
+gateway with an absent workspace already refuse; preserve those behaviors and
+do not turn them into new supported inputs. Eight unforced overlaps observed a
+client-first result only and do not prove either ordering under forced pauses.
