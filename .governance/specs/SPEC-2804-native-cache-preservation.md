@@ -231,3 +231,13 @@ labels, with missing or malformed sequences unavailable; preserve all prior
 checks, generated custody and failure evidence. A stage reached is not proof
 that its operation succeeded. Exact implementation, parity limits and workflow
 require distinct review before native execution.
+
+## P15 · Child directory reopen return attribution
+
+The P14 ARM64 observation reached the child directory reopen call but did not
+establish its return or cause. A separately reviewed generated-only follow-up
+may report the fixed return categories for that call: success, selected numeric
+Windows errors 5, 6, 32 and 87, and other/unavailable. No raw system text,
+paths, changed access flags, retry or product inference is permitted. Preserve
+all existing identity, sharing and failure checks and prior receipts. Exact
+instrumentation and closed parser require independent review before execution.
