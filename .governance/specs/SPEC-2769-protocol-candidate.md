@@ -515,6 +515,9 @@ stop before further cases on unverified cleanup. This isolated create-only
 comparison is not proof of old-reader recovery, Windows writer exclusion,
 rollback or product compatibility. Exact implementation, native failure
 controls and workflow require review before execution.
+Here `readerInspection: false` means no separate `inspect` action on a prepared
+phase. A historical fixture's `create` itself invokes its workspace-open path
+on its newly created empty root; this observation does execute that path.
 
 The source-bound fixture workflow must use separate newly created Cargo target
 and build directories for the pinned current and prior sources, clean exact
