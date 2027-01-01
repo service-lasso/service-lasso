@@ -680,3 +680,18 @@ selected VC/SDK archive sentinels match, in addition to exact source and native
 host. These digests identify selected held inputs, not actual invocation or the
 entire toolchain; unmatched, missing or unverified inputs make the comparison
 unavailable. The two independent runner environments may still differ.
+
+The reviewed comparison at 3e3ecfae observed Cargo exit zero followed by an
+unverified Job drain in its default case, while its separately hosted lld-link
+case returned a nonzero Cargo exit with only a generic compile-summary text
+match. Selected held-input digests matched; these results do not establish
+actual linker invocation, complete environment equivalence or a causal fix.
+A separate current-source-only diagnostic may classify fixed rustc option,
+target/backend and linker-discovery text in the bounded complete stderr of the
+lld-link case. The classifier must reject malformed, partial, overflowed or
+unavailable capture, expose only fixed match categories and retain unknown as
+unknown; matching text is not a cause or an invocation witness. Preserve the
+same native host, clean source, held tool inputs, Job, deadline and cleanup
+gates, all prior receipts, and the prohibition on running a fixture or prior
+reader. Exact patterns, negative controls and workflow require distinct review
+before native execution.
