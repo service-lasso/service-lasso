@@ -416,3 +416,10 @@ unchanged directory identity and security checks into fixed closed diagnostic
 stages, and prevent context cleanup from masking the held-root rename outcome.
 Keep the same five controls, physical checks and no-reader boundary. No native
 cause or compatibility follows without a separately reviewed rerun.
+The c05085c5 ARM64 diagnostic reported three directory-identity errors, a
+rename-allowed failure and one reparse pass, without a reader. A source audit
+found the directory identity row was overwritten by a child-file row before
+the directory recheck; keep those values separate and add a generated mixed
+file/directory baseline. Preserve the unexpected rename as an unresolved
+custody failure, not evidence of a safe held root. Any further Windows run is
+helper-only, separately reviewed, and cannot enable a reader.
