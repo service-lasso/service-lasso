@@ -1,5 +1,6 @@
 """Actual source-built distribution qualification. No production adoption."""
-import argparse,copy,gzip,hashlib,http.client,io,json,os,queue,shutil,signal,subprocess,tempfile,threading,time
+import argparse,copy,gzip,hashlib,http.client,io,json,os,queue,shutil,signal,subprocess,sys,tempfile,threading,time
+import re
 from pathlib import Path
 MAX=512*1024*1024
 ADMIN='qualification-owner-000000000000000000000000'
@@ -50,6 +51,40 @@ def verify(directory,version,revision,target,pin):
  if provenance['sourceRevision']!=revision or provenance['version']!=version or provenance['target']!=target or provenance['productionAdmission']is not False or provenance['languageRuntimes']!=[]:raise ValueError('provenance_identity')
  if provenance['files']!={name:digest(value[0])for name,value in held.items()if name!='core-provenance.json'}:raise ValueError('provenance_inventory')
  return held
+class StartObservation:
+ def __init__(self,revision,target,pin):
+  self.source=revision if re.fullmatch(r'[0-9a-f]{40}',revision) else 'invalid'
+  self.target=target if target in ('linux-x64','linux-arm64','win32-x64','win32-arm64') else 'invalid'
+  self.archive=pin if re.fullmatch(r'[0-9a-f]{64}',pin) else 'invalid'
+  try:self.driver=digest(Path(__file__).read_bytes())
+  except OSError:self.driver='unavailable'
+  self.stop='unavailable';self.stage='setup';self.failure='none';self.dashboard='unavailable';self.fixture='unavailable';self.tree='unavailable';self.owner='unavailable';self.staging='unavailable';self.cleanup='not-attempted';self.error='none'
+ def fail(self,error):
+  if self.failure=='none':
+   self.failure=self.stage;self.error='timeout' if isinstance(error,TimeoutError) else 'other'
+ def emit(self):
+  row={'schema':'service-lasso.package-start-2800.v1','source':self.source,'target':self.target,'archiveSha256':self.archive,'driverSha256':self.driver,'stopMode':self.stop,'stage':self.stage,'firstFailure':self.failure,'errorCategory':self.error,'dashboardReported':self.dashboard,'fixtureStarted':self.fixture,'fixtureTreeExited':self.tree,'launcherExited':self.owner,'componentStaging':self.staging,'ownerCleanup':self.cleanup}
+  try:print('PACKAGE_START_2800='+json.dumps(row,sort_keys=True),file=sys.stderr,flush=True)
+  except Exception:pass
+
+def finish_child(child,observation,pending):
+ try:
+  observation.cleanup='started'
+  if child.poll()is None:
+   if not child.stdin.closed:child.stdin.close()
+   try:child.wait(timeout=20)
+   except subprocess.TimeoutExpired:
+    child.terminate()
+    try:child.wait(timeout=20)
+    except subprocess.TimeoutExpired:child.kill();child.wait();raise
+  if child.poll()is not None:observation.owner='exited'
+  observation.cleanup='completed'
+ except BaseException as error:
+  observation.cleanup='failed'
+  if not pending:
+   observation.stage='owner-cleanup';observation.fail(error)
+   raise
+
 def qualify(directory,version,revision,target,pin,fixture,cli=None):
  held=verify(directory,version,revision,target,pin);suffix='.exe'if target.startswith('win32-')else''
  with tempfile.TemporaryDirectory(prefix='native-core-proof-',dir=Path.home())as home:
@@ -70,55 +105,75 @@ def qualify(directory,version,revision,target,pin,fixture,cli=None):
   services=home/'services';(services/'demo').mkdir(parents=True)
   (services/'demo/service.json').write_text(json.dumps({'id':'demo','name':'Demo','executable':str(fixture),'args':['sleep']}))
   active={**env,'SERVICE_LASSO_API_TOKEN':ADMIN,'LASSO_OBSERVER_TOKEN':OBSERVER}
+  observation=StartObservation(revision,target,pin)
   for stop in ['eof','signal','command']:
-   child=subprocess.Popen([str(executable),'serve','--noautostart','--services-root',str(services),'--workspace-root',str(home/('workspace-'+stop))],env=active,cwd=home,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name=='nt' else 0)
+   observation.stop=stop;observation.stage='launch';observation.dashboard='unavailable';observation.fixture='unavailable';observation.tree='unavailable';observation.owner='unavailable';observation.staging='unavailable';observation.cleanup='not-attempted'
+   try:
+    child=subprocess.Popen([str(executable),'serve','--noautostart','--services-root',str(services),'--workspace-root',str(home/('workspace-'+stop))],env=active,cwd=home,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name=='nt' else 0)
+   except BaseException as error:
+    observation.fail(error);observation.emit();raise
    lines=queue.Queue();threading.Thread(target=lambda:[lines.put(line)for line in child.stdout],daemon=True).start()
    host=None
    try:
+    observation.stage='readiness'
     try:ready=json.loads(lines.get(timeout=20))
     except queue.Empty:
      if child.poll()is not None:raise AssertionError(('no_readiness',child.returncode,child.stderr.read()))
      raise
     host=ready['api'].removeprefix('http://')
     def request(path,body=None):
+     observation.stage={'/api/health':'health','/api/dashboard':'dashboard','/api/services/demo/start':'start','/api/runtime/instance':'instance'}.get(path,'other-request')+'-connect'
      connection=http.client.HTTPConnection(host,timeout=5);headers={'x-service-lasso-admin-token':ADMIN}
      if body is not None:headers['content-type']='application/json'
-     connection.request('POST'if body is not None else'GET',path,None if body is None else json.dumps(body),headers);response=connection.getresponse();data=json.loads(response.read());connection.close();assert response.status==200,(path,response.status,data);return data
+     connection.request('POST'if body is not None else'GET',path,None if body is None else json.dumps(body),headers)
+     observation.stage=observation.stage.removesuffix('-connect')+'-status'
+     response=connection.getresponse();observation.stage=observation.stage.removesuffix('-status')+'-body'
+     data=json.loads(response.read());connection.close();assert response.status==200,(path,response.status,data);return data
     assert request('/api/health')['api']['version']==version
     assert request('/api/dashboard')['summary']['servicesRunning']==0
+    observation.dashboard='zero-running'
     request('/api/services/demo/start',{'confirm':True});assert request('/api/dashboard')['summary']['servicesRunning']==1
+    observation.dashboard='one-running'
+    observation.stage='cli-check'
     if cli:
      result=subprocess.run([str(cli),'--core-url',ready['api'],'service','list','--json'],env={**active,'SERVICE_LASSO_CORE_TOKEN':ADMIN},cwd=home,capture_output=True,text=True,timeout=15);assert result.returncode==0,result.stderr;assert 'demo'in result.stdout
     native_words=['--workspace-root',str(home/('workspace-'+stop)),'--services-root',str(services),'--json']
+    observation.stage='instance-command'
     instance=subprocess.run([str(executable),'instance',*native_words],env=active,cwd=home,capture_output=True,text=True,timeout=15)
     assert instance.returncode==0,instance.stderr
     live=json.loads(instance.stdout);assert live['nativeBinding']==request('/api/runtime/instance')['nativeBinding']
     assert live['instance']['version']==version
     observer={k:v for k,v in active.items()if k!='SERVICE_LASSO_API_TOKEN'}
+    observation.stage='observer-instance'
     read=subprocess.run([str(executable),'instance',*native_words],env=observer,cwd=home,capture_output=True,text=True,timeout=15)
     assert read.returncode==0 and json.loads(read.stdout)['nativeBinding']==live['nativeBinding']
+    observation.stage='observer-stop'
     denied=subprocess.run([str(executable),'stop',*native_words],env=observer,cwd=home,capture_output=True,text=True,timeout=15)
     assert denied.returncode==1 and json.loads(denied.stdout)['ok']is False
     assert request('/api/dashboard')['summary']['servicesRunning']==1
+    observation.stage='stop'
     if stop=='command':
      stopped=subprocess.run([str(executable),'stop',*native_words],env=active,cwd=home,capture_output=True,text=True,timeout=40)
      assert stopped.returncode==0,(stopped.stdout,stopped.stderr)
      assert json.loads(stopped.stdout)['outcome']=='stopped'and json.loads(stopped.stdout)['stoppedServices']==['demo']
     elif stop=='eof':child.stdin.close()
     else:child.send_signal(signal.CTRL_BREAK_EVENT if os.name=='nt'else signal.SIGTERM)
+    observation.stage='owner-wait'
     assert child.wait(timeout=20)==0,(stop,child.returncode,child.stderr.read())
+    observation.owner='exited';observation.stage='staging-check'
     clean_staging()
+    observation.staging='verified'
+    observation.stage='listener-check'
     try:
      connection=http.client.HTTPConnection(host,timeout=1);connection.request('GET','/api/health');connection.getresponse();raise AssertionError('listener survived')
     except (ConnectionError,OSError):pass
+   except BaseException as error:
+    observation.fail(error)
+    raise
    finally:
-    if child.poll()is None:
-     if not child.stdin.closed:child.stdin.close()
-     try:child.wait(timeout=20)
-     except subprocess.TimeoutExpired:
-      child.terminate()
-      try:child.wait(timeout=20)
-      except subprocess.TimeoutExpired:child.kill();child.wait();raise
+    pending=sys.exc_info()[0] is not None
+    try:finish_child(child,observation,pending)
+    finally:observation.emit()
   negatives=0
   original=held['lasso-api'+suffix][0]
   for replacement in [b'changed'+original[7:],b'']:
@@ -136,4 +191,8 @@ def qualify(directory,version,revision,target,pin,fixture,cli=None):
   result=subprocess.run([str(executable),'--version'],env=bad,cwd=home,capture_output=True,text=True,timeout=10);assert result.returncode==0 and result.stdout.strip()==version
   return {'classification':'generated-native-core-distribution-qualification','productionAdmission':False,'sourceRevision':revision,'target':target,'archiveSha256':pin,'actualGateway':True,'actualCustodianService':True,'emptyPath':True,'teardown':['stdin-eof-owned-exit','signal-owned-exit','confirmed-command-stop'],'componentStagingCleanAfter':['normal','early-error','signal'],'tamperedComponentRefusals':negatives,'rustCli':({'sha256':digest(cli.read_bytes())}if cli else None),'remaining':['baseline-bootstrap-2454','configured-port-range-ledger','remaining-legacy-commands','published-release-qualification']}
 if __name__=='__main__':
- p=argparse.ArgumentParser();p.add_argument('--directory',required=True,type=Path);p.add_argument('--version',required=True);p.add_argument('--source-revision',required=True);p.add_argument('--target',required=True);p.add_argument('--archive-sha256',required=True);p.add_argument('--fixture',required=True,type=Path);p.add_argument('--cli',type=Path);a=p.parse_args();print(json.dumps(qualify(a.directory,a.version,a.source_revision,a.target,a.archive_sha256,a.fixture,a.cli)))
+ p=argparse.ArgumentParser();p.add_argument('--directory',required=True,type=Path);p.add_argument('--version',required=True);p.add_argument('--source-revision',required=True);p.add_argument('--target',required=True);p.add_argument('--archive-sha256',required=True);p.add_argument('--fixture',required=True,type=Path);p.add_argument('--cli',type=Path);a=p.parse_args()
+ try:print(json.dumps(qualify(a.directory,a.version,a.source_revision,a.target,a.archive_sha256,a.fixture,a.cli)))
+ except Exception:
+  print('PACKAGE_START_2800_RESULT=failed',file=sys.stderr)
+  sys.exit(1)

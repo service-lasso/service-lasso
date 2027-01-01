@@ -2357,4 +2357,5 @@ and #2517 prepared checkout remain separate, unsupported boundaries.
 - #2464 follow-up — SPEC-2464 C4: distinguish late fixture-owned cleanup from refusal mutation in postmerge crash trial using bounded closed observation and unchanged byte-tree assertions.
 - #2782 · Development · SPEC-2782 S1–S3 · Correct catalog test certificate KeyUsage encoding.
 
+- #2800 · SPEC-2800 P1–P2 · Attribute generated packaged launcher start timeout without retry or weakened custody.
 - #2787 — SPEC-2787 B1–B2 covers current and prior Cargo output separation and catalog probe placement in the installed rehearsal.
