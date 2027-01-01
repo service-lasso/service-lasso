@@ -30,3 +30,9 @@ malformed declarations remain refused. No actor, observer, scheduling, state,
 confirmation or replay authority changes. Exercise real generated effects,
 replay and restart alongside refusal controls; retain earlier evidence and
 keep #2441 open for its wider P2 coverage.
+
+The generated cross-platform permission fixture creates its fresh workspace
+with the existing state fixture's exclusive private-workspace operation before
+launching the owner. Preserve the Windows hosted failure caused by its original
+inherited temporary-directory permissions. This changes fixture setup only;
+the native owner and state permission checks remain unchanged.
