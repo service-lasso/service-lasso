@@ -297,3 +297,23 @@ and test Clippy and a Windows GNU cross-target library Clippy passed; this is
 not a native Windows claim. No product entry point uses the primitive. The
 pre-start owner handoff, cross-session/platform semantics, historical
 nonparticipants and installed CLI/TUI journey remain unproven.
+
+
+## D14 · Generated mutable-parent coordination observation
+
+A separately reviewed generated-only Linux control may take an advisory lock
+on a held, caller-owned parent deliberately configured group-writable, without
+creating or changing a file or child name. Compare two distinct absent sibling
+workspace names under that same parent using independently opened directory
+descriptions and independent processes. Observe exact busy/release behavior,
+no creation under either name, and unchanged parent identity/security and
+contents. Retain generated fixtures and explicitly record cross-workspace
+serialization as interference. Use bounded child cleanup and isolated scratch;
+unknown results remain unavailable. Exact test, custody and wrapper require
+distinct pre-execution review.
+
+The parent lock is coordination only; it does not weaken existing root or
+cache ownership, authorize workspace data, exclude nonparticipating writers,
+or establish safe behavior if the parent or an ancestor can be replaced. It
+is not a product claim or permission change and does not provide Windows,
+per-workspace isolation, owner handoff or default journey qualification.
