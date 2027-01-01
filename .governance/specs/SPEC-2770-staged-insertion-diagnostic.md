@@ -64,3 +64,23 @@ retain uncertain fixtures. Re-review exact implementation and workflow before
 native execution. Results are bounded rename observations only and confer no
 product or loader authority; do not infer a historical cause or repeat failures
 until success.
+
+## SI-5 · Bounded architecture decision after strict-parent observation
+
+ARM64 run 53069281929 at 94554dd6 reports native ordinary collision refusal,
+strict-parent insertion access-denied, ADD_FILE-parent insertion allowed and
+final collision refused, with both generated roots verified cleaned. This rules
+out reporting successful strict-parent insertion for that observed call and
+host. It does not prove the reason for the denial. The x64 twin remains pending
+and must be assessed independently; no result on one host substitutes for the
+other. Preserve the prior WP-5 missing creator WRITE_DAC and all earlier failed
+or uncertain evidence.
+
+The next bounded action is a review-only architecture comparison of any
+candidate that retains the unchanged strict parent and existing authority, with
+no host-policy change, extra permission or user data. Record whether a concrete
+primitive and its custody assumptions can be independently tested; if none is
+identified, keep Windows fresh initialization blocked. ADD_FILE success and
+cooperative #2804 arbitration are not proof of a sealed namespace. Any further
+native execution requires a new explicit scoped specification and distinct
+review; no image, loader, client, installation or release authority follows.
