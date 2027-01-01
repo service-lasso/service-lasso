@@ -535,3 +535,16 @@ handle subsequently releases the OS lock. Generated controls must distinguish
 contention, successful release/reacquisition and refusal after cache corruption.
 The sealed image, post-release custody and equivalence to #2772's held-through-
 launch behavior remain separate pre-wiring obligations.
+
+## D25 · Unwired held selected-slot admission
+
+A separately reviewed Linux catalog prerequisite may inspect an already-held,
+caller-authorized private namespace for an existing selected bundle without
+creating files or directories. It must compare the complete D22 record, retain
+and revalidate bundle/cache identities, refuse unknown entries, redirects,
+malformed or colliding records and acquire only the existing D23 cache lock.
+Absent slot must return absence without creating a namespace, slot or lock.
+The caller's namespace authority, named ancestry and platform-root selection
+are not established by this helper. No launcher caller, staging/publication,
+sealed execution or default journey follows. Exact held-file/record custody,
+offline no-write, collisions, concurrency and failure controls require review.
