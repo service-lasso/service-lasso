@@ -746,3 +746,14 @@ sharing checks must remain unchanged; missing or ambiguous stages are
 unavailable, no raw paths or error values are emitted, and no fixture or prior
 reader executes. Exact delegation, negative controls and workflow need distinct
 review before execution. Preserve all previous failures and receipts.
+
+The separate 7435937d ARM constructor diagnostic observed the existing
+held-chain and target native-open calls return, then the physical-identity method
+raise before named identity or PE validation. A returned native-open call is
+not proof of a valid handle. A separately reviewed current-only diagnostic may
+project fixed success/failure and bounded field categories from the identity
+query already performed by that method; it must not make additional native
+queries, emit numeric values, change validation or cleanup, or infer a cause.
+Unknown and partial observations remain unavailable. Preserve every prior
+failure, and require exact controls and workflow review before execution; no
+fixture or prior reader may run.
