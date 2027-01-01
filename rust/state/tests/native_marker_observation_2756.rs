@@ -207,15 +207,21 @@ fn unchanged_error(root: &Path) -> io::Result<()> {
 
 #[test]
 fn generated_product_marker_observation() -> io::Result<()> {
-    let base = tempfile::tempdir()?;
-    let absent = base.path().join("absent");
+    let temporary = tempfile::tempdir()?;
+    let base = temporary.path().join("private-parent");
+    eprintln!("MARKER_2756_STAGE=private-parent");
+    let _parent = lasso_state::create_private_workspace(&base).map_err(io::Error::other)?;
+    eprintln!("MARKER_2756_STAGE=absent");
+    let absent = base.join("absent");
     if observe(&absent).is_ok() || absent.exists() {
         return Err(io::Error::other("absent"));
     }
-    let empty = base.path().join("empty");
+    eprintln!("MARKER_2756_STAGE=empty");
+    let empty = base.join("empty");
     generated_dir(&empty)?;
     unchanged(&empty, true)?;
-    let legacy = base.path().join("legacy");
+    eprintln!("MARKER_2756_STAGE=legacy");
+    let legacy = base.join("legacy");
     generated_dir(&legacy)?;
     generated_dir(legacy.join(".service-lasso"))?;
     fs::write(
@@ -223,7 +229,8 @@ fn generated_product_marker_observation() -> io::Result<()> {
         b"generated",
     )?;
     unchanged(&legacy, true)?;
-    let native = base.path().join("native");
+    eprintln!("MARKER_2756_STAGE=native");
+    let native = base.join("native");
     let live = lasso_state::create_private_workspace(&native).map_err(io::Error::other)?;
     unchanged(&native, false)?;
     drop(live);
@@ -236,7 +243,8 @@ fn generated_product_marker_observation() -> io::Result<()> {
     .iter()
     .enumerate()
     {
-        let root = base.path().join(format!("marker-{index}"));
+        eprintln!("MARKER_2756_STAGE=marker-{index}");
+        let root = base.join(format!("marker-{index}"));
         generated_dir(&root)?;
         generated_dir(root.join(".service-lasso"))?;
         fs::write(
@@ -245,28 +253,29 @@ fn generated_product_marker_observation() -> io::Result<()> {
         )?;
         unchanged(&root, false)?;
     }
-    let partial = base.path().join("partial");
+    eprintln!("MARKER_2756_STAGE=partial");
+    let partial = base.join("partial");
     generated_dir(&partial)?;
     fs::write(partial.join(".service-lasso"), b"generated")?;
     unchanged_error(&partial)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::symlink;
-        let redirected = base.path().join("redirected");
+        let redirected = base.join("redirected");
         generated_dir(&redirected)?;
         symlink(&legacy, redirected.join(".service-lasso"))?;
         unchanged_error(&redirected)?;
-        let dangling = base.path().join("dangling");
+        let dangling = base.join("dangling");
         generated_dir(&dangling)?;
         generated_dir(dangling.join(".service-lasso"))?;
         symlink(
-            base.path().join("missing"),
+            base.join("missing"),
             dangling.join(".service-lasso/native-state"),
         )?;
         unchanged(&dangling, false)?;
         use std::io::{Read, Seek, SeekFrom};
         use std::os::unix::fs::PermissionsExt;
-        let unreadable = base.path().join("unreadable");
+        let unreadable = base.join("unreadable");
         generated_dir(&unreadable)?;
         fs::write(unreadable.join("sentinel"), b"generated")?;
         let held_root = root_handle(&unreadable)?;
