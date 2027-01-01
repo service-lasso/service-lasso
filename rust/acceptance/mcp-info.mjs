@@ -1,9 +1,24 @@
 // Real generated listeners and unmodified SDK clients. No input workspace.
 import assert from 'node:assert/strict';
+import {request as httpRequest} from 'node:http';
 import {mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+
+async function getWithBody(api, token) {
+  return await new Promise((resolve, reject) => {
+    const req = httpRequest(api + '/api/mcp/info', {
+      method:'GET', headers:{'x-service-lasso-admin-token':token, 'content-length':'2'},
+    }, response => {
+      response.resume();
+      response.on('end', () => resolve(response.statusCode));
+      response.on('error', reject);
+    });
+    req.on('error', reject);
+    req.end('{}');
+  });
+}
 
 async function lists(api, tokens) {
   const names = {tools:new Set(),resources:new Set(),resourceTemplates:new Set()};
@@ -46,6 +61,7 @@ export async function mcpInfo({root,bin,env,admin,observer,scoped,launch,request
       assert.equal(info.body.error,status===404?'mcp_disabled':'invalid_mcp_mode');
       continue;
     }
+    assert.equal(await getWithBody(api,admin),400);
     assert.equal((await request(api,path)).status,401);
     assert.equal((await request(api,path,null,'GET',{authorization:'Bearer '+all[0]})).status,401);
     assert.equal((await request(api,path,admin,'GET',{origin:'https://foreign.invalid'})).status,403);
