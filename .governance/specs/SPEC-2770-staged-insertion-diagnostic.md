@@ -131,3 +131,22 @@ participating-owner proposal in #2804 does not bind old dispatchers, and no
 implicit deletion, migration or rollback repair is authorized. Retain the
 original evidence and keep #2772 draft until a reviewed custody and compatibility
 disposition covers this skew; no native image or loader inference follows.
+
+## SI-9 · Linux sealed execution refusal attribution
+
+The generated 226da3ae public-acquisition trace records successful fresh-image
+sealing followed by execve EACCES for CLI help/version and TUI help in both
+selected-root cases. Legacy help succeeded, while the TUI version response was
+launcher-only. Public acquisition and sealed bytes are not proof that connected
+clients execute. Preserve those observations and the prior-dispatcher skew.
+
+A separately reviewed generated-only diagnostic may record closed, bounded
+facts about the exact calling host and namespace, the sealed image's creation
+flags, mode and seals, and relevant execute-policy/mount observations at the
+original failure boundary. It must preserve original arguments, process
+custody and error, use no user data, and emit no paths, credentials, raw logs or
+unbounded environment. It must not modify host policy, remove a seal, use an
+unsealed fallback, change executable permissions or infer a cause from EACCES
+alone. Unknown or unavailable evidence stays unknown. Compare source and
+artifact identities explicitly; a fresh exact-candidate proof and native host
+coverage remain separate. Distinct review is required before execution.
