@@ -7,7 +7,7 @@ from windows_cargo_linker_witness import PhaseWitness, release
 from windows_job_deadline import remaining
 
 
-def run(argv, *, cwd, env, timeout, job_factory, bind, expected=None, limit=32 * 1024 * 1024):
+def run(argv, *, cwd, env, timeout, job_factory, bind, expected=None, limit=32 * 1024 * 1024, diagnostic=None):
     """Return bounded private output and witness state only after verified exit.
 
     A failed observation never prevents disposal of the owned Job. An empty
@@ -18,10 +18,13 @@ def run(argv, *, cwd, env, timeout, job_factory, bind, expected=None, limit=32 *
     bound = None
     candidates = []
     settled = False
+    observer_failed = False
     deadline = time.monotonic() + timeout
     result = None
     capture = None
     primary = cleanup_error = None
+    disposition = 'unknown'
+    stage = 'spawn'
     try:
             def before_spawn(raw_job):
                 nonlocal observer
@@ -33,22 +36,34 @@ def run(argv, *, cwd, env, timeout, job_factory, bind, expected=None, limit=32 *
                 kwargs['before_spawn'] = before_spawn
             job = job_factory(argv, **kwargs)
             bound = job.bound
+            stage = 'capture-start'
             capture = Capture((job.process.stdout, job.process.stderr), limit)
             capture.start()
+            stage = 'root-wait'
             code = job.process.wait(timeout=remaining(deadline, time.monotonic))
             if observer is not None:
-                candidates = observer.settle()
+                stage = 'observer-settle'
                 settled = True
+                try: candidates = observer.settle()
+                except BaseException:
+                    observer_failed = True
+                    raise
+            stage = 'job-empty'
             job.wait_empty([bound, *candidates], remaining(deadline, time.monotonic))
             remaining(deadline, time.monotonic)
+            stage = 'job-close'
             job.close()
             job = None
+            disposition = 'verified-job-empty'
             remaining(deadline, time.monotonic)
+            stage = 'exit-status'
             if code != 0:
                 raise ValueError('cargo phase unavailable')
+            stage = 'output'
             out, err = capture.finish(deadline, time.monotonic)
             remaining(deadline, time.monotonic)
             result = out, err, bool(candidates)
+            stage = 'handle-close'
     except BaseException as error:
             primary = error
             if job is not None:
@@ -57,13 +72,15 @@ def run(argv, *, cwd, env, timeout, job_factory, bind, expected=None, limit=32 *
                     try:
                         candidates = observer.settle()
                         settled = True
-                    except BaseException:
-                        pass
+                    except BaseException as cleanup:
+                        cleanup_error = cleanup
+                        observer_failed = True
                 try:
                     job.abort(([bound] if bound is not None else []) + candidates)
                     job = None
+                    disposition = 'abort-verified'
                 except BaseException as cleanup:
-                    cleanup_error = cleanup
+                    if cleanup_error is None: cleanup_error = cleanup
             if capture is not None:
                 try:
                     capture.finish(time.monotonic() + 15, time.monotonic)
@@ -78,6 +95,9 @@ def run(argv, *, cwd, env, timeout, job_factory, bind, expected=None, limit=32 *
             try: bound.close()
             except BaseException as cleanup:
                 if cleanup_error is None: cleanup_error = cleanup
+    if diagnostic is not None:
+        diagnostic['disposition'] = 'unknown' if cleanup_error is not None or observer_failed else disposition
+        diagnostic['stage'] = stage
     if primary is not None:
         if cleanup_error is not None: raise primary from cleanup_error
         raise primary

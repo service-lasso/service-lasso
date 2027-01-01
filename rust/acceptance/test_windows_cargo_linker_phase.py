@@ -10,6 +10,7 @@ class PhaseTests(unittest.TestCase):
     def exercise(self, *, observe_error=False, candidates=1, code=0, late_observer=False, late_close=False, partial_capture=False, abort_error=False):
         events = []
         clock = [0.0]
+        diagnostic = {}
         class Held:
             def close(self):
                 events.append('held-close')
@@ -50,13 +51,15 @@ class PhaseTests(unittest.TestCase):
                 expected = RuntimeError if partial_capture else TimeoutError if late_observer or late_close else ValueError
                 with self.assertRaises(expected) as caught:
                     phase.run(['cargo'], cwd='.', env={}, timeout=1, job_factory=Job,
-                              bind=lambda pid: Held(), expected=('linker', Held()))
+                              bind=lambda pid: Held(), expected=('linker', Held()), diagnostic=diagnostic)
                 if abort_error: self.assertIsInstance(caught.exception.__cause__, OSError)
             else:
                 out, err, witnessed = phase.run(['cargo'], cwd='.', env={}, timeout=1,
                                                  job_factory=Job, bind=lambda pid: Held(),
-                                                 expected=('linker', Held()))
+                                                 expected=('linker', Held()), diagnostic=diagnostic)
                 self.assertEqual((out, err, witnessed), (b'output', b'', bool(candidates)))
+        events.append(('disposition', diagnostic['disposition']))
+        events.append(('stage', diagnostic['stage']))
         return events
 
     def test_observed_and_empty_remain_distinct(self):
@@ -76,6 +79,8 @@ class PhaseTests(unittest.TestCase):
     def test_late_observer_exhausts_same_phase_deadline(self):
         events = self.exercise(late_observer=True)
         self.assertIn(('abort', 2), events)
+        self.assertIn(('disposition', 'abort-verified'), events)
+        self.assertIn(('stage', 'job-empty'), events)
         self.assertNotIn(('empty', 2), events)
 
     def test_late_handle_close_cannot_return_success(self):
@@ -90,6 +95,8 @@ class PhaseTests(unittest.TestCase):
         events = self.exercise(observe_error=True, abort_error=True)
         self.assertIn('capture-finish', events)
         self.assertIn('held-close', events)
+        self.assertIn(('disposition', 'unknown'), events)
+        self.assertIn(('stage', 'observer-settle'), events)
 
 
 if __name__ == '__main__': unittest.main()

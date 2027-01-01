@@ -527,3 +527,26 @@ link alongside the host build scripts and target binary. Its complete resolved
 lock remains matched by version, source and checksum to the pinned Core lock.
 Keep C compilation/archive evidence distinct from Rust host/target linker
 witnesses; phase-only witnesses must not be described as per-output binding.
+The generated Cargo diagnostic uses distinct target and intermediate build roots
+for each case, one bounded deadline per phase, and bounded private output
+capture. It may advance after a failed case only when Job disposal and held
+observations are verified; uncertain cleanup ends the sequence. A closed
+trial environment retains only explicit Windows toolchain/platform variables
+and generated home, temporary, application-data and Cargo directories; it does
+not pass unrelated runner variables or credentials to generated processes.
+Reject ambient Cargo configuration in fixture ancestors rather than allow it
+to change either case's compiler or linker selection. A
+receipt binds the exact test source, pinned Core lock blob, host and run,
+tool images, generated source, native object/archive and executable evidence
+without paths or raw tool text, and identifies only the closed failing phase
+boundary. A separately triggered native workflow runs
+both host architectures and preserves failures; no one host qualifies the
+installed product or the full Core ABI.
+
+The installed keyboard fixture must establish that its generated Windows
+APPDATA parent and `service-lasso-tui` leaf are available to the actual client,
+without changing an occupied or foreign leaf. Record a closed observation of
+the fixed custody-unconfirmed/mutations-blocked screen notice separately from
+any saved operation or preview result. Absence of that notice is not proof of
+usable custody. Preserve earlier zero-preview observations and do not infer a
+Windows cause from a separate Linux reproduction.

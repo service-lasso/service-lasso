@@ -1,0 +1,43 @@
+"""Generated native archive proof rejects absent and ambiguous object matches."""
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import windows_cargo_linker_artifacts as artifacts
+from test_windows_cargo_linker_coff import archive, obj
+
+
+class Artifacts(unittest.TestCase):
+    def test_exact_native_member(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            out = root / 'release/build/native_archive_observation-abc/out'
+            out.mkdir(parents=True)
+            member = obj(0x8664)
+            (out / 'generated_probe.lib').write_bytes(archive(member))
+            (out / 'helper.o').write_bytes(member)
+            row = artifacts.inspect(root, 'win32-x64')
+            self.assertTrue(row['objectInArchive'])
+            with self.assertRaises(ValueError): artifacts.inspect(root, 'win32-arm64')
+            (out / 'duplicate.o').write_bytes(member)
+            with self.assertRaises(ValueError): artifacts.inspect(root, 'win32-x64')
+
+    def test_missing_archive_is_unavailable(self):
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaises(ValueError): artifacts.inspect(Path(temp), 'win32-x64')
+
+    def test_aggregate_input_limit_refuses_before_parsing(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            out = root / 'release/build/native_archive_observation-abc/out'
+            out.mkdir(parents=True)
+            for name in ('generated_probe.lib', 'one.o', 'two.o'):
+                (out / name).write_bytes(b'x')
+            with patch.object(artifacts, 'read_bounded', return_value=b'x' * (16 * 1024 * 1024)):
+                with patch.object(artifacts, 'inspect_archive') as parser:
+                    with self.assertRaises(ValueError): artifacts.inspect(root, 'win32-x64')
+                    parser.assert_not_called()
+
+
+if __name__ == '__main__': unittest.main()
