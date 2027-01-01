@@ -855,3 +855,18 @@ unexpected seed mutation or cleanup failure refuses. Preserve the separate
 prior-created unseeded result, all earlier failures and no arbitrary-writer,
 causal-object, recovery or product claim. Exact control and workflow require
 independent review before execution.
+
+The separate 3b0734bb same-root ARM control observed the pinned prior reader
+open the unseeded root and return the fixed owner category after exactly the two
+ordinary seed files were added, with matched reader snapshots. This associates
+the changed response with that seed step but does not identify an object or
+prove an ACL cause. A separate reviewed generated-only control may exclusively
+create the same fixed seed bytes with an explicit owner/DACL descriptor copied
+from the held, named native-state parent. Hold and recheck the parent identity
+and descriptor before/after, bind each exclusive writer to its held/named
+single-link file and exact bytes/security, and retain all source/image/Job,
+response, snapshot and cleanup gates. Unknown descriptor, substitution, write or
+close refuses; no existing data or host policy is changed. Actual reader
+acceptance is an observation, not assumed. Later phase mutation, arbitrary
+writers, recovery and product qualification remain separate obligations. Exact
+native API, negative controls and workflow require independent review first.
