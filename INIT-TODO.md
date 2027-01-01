@@ -1450,3 +1450,4 @@ Recorded from merged `develop` history (tip `dd97fe7`, 2026-11-29); no unchecked
 - #2673 / SPEC-2673 T1–T3: repair observed ordinary Darwin fast-task completion; native Intel/ARM gates remain pending.
 
 - #2777: implement and verify identity-bound approval (SPEC-2777).
+- #2782: verify interoperable catalog certificate fixtures (SPEC-2782).
