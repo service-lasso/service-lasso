@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import windows_linker_size as size
 
 
@@ -24,6 +24,17 @@ class TestSize(unittest.TestCase):
             self.assertNotIn(root, path.read_text())
             with self.assertRaises(FileExistsError): size.write(path, *args)
             with self.assertRaises(ValueError): size.write(Path(root) / 'bad', *args[:-1], 'at-most-64-mib')
+
+    def test_held_identity_checked_around_metadata(self):
+        held = Mock(directory=False, handle=123)
+        held.kernel.GetFileSizeEx.side_effect = lambda handle, result: setattr(result._obj, "value", 65 * 1024 * 1024) or 1
+        with patch.object(size.os, "name", "nt"):
+            self.assertEqual(size.measure(held), "over-64-to-128-mib")
+        self.assertEqual(held.verify.call_count, 2)
+        held.verify.reset_mock(side_effect=True)
+        held.verify.side_effect = [None, ValueError("changed identity")]
+        with patch.object(size.os, "name", "nt"), self.assertRaises(ValueError):
+            size.measure(held)
 
     def test_non_windows_unavailable(self):
         with patch.object(size.os, 'name', 'posix'):
