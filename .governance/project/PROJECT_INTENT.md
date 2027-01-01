@@ -2107,3 +2107,4 @@ Development #2464 follow-up: SPEC-2464 C4 requires verified fixture-owned crash 
 #2261 / SPEC-2261 adds stdio SDK setup replay coverage across a real gateway
 restart, with changed-step refusal and one durable fixture effect; no runtime
 behavior change or issue closure is implied.
+SPEC-2782 keeps test certificate fixtures interoperable with independent consumers.
