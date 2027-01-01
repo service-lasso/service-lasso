@@ -24,6 +24,7 @@ import windows_supervised_recovery
 import windows_tui_builder
 import windows_package_diagnostics
 import windows_core_builder
+import windows_cold_install
 import windows_partial_progress
 from windows_journey_receipt import REMAINING
 
@@ -88,7 +89,7 @@ def run_with_custody(sources, output, host, core_custody):
     try:
         for role in ("cli", "tui"):
             command, archive = phase("cold-" + role,
-                                     lambda: recipe["install"](sources / "core", home, host, role, current[role]))
+                                     lambda: windows_cold_install.run(recipe, sources, home, host, role, current[role], output))
             require(hashlib.sha256(command.read_bytes()).hexdigest() == current[role]["binarySha256"]
                     and hashlib.sha256(archive.read_bytes()).hexdigest() == current[role]["sha256"], "cold identity")
         pins = dict(current=current, prior=previous)
