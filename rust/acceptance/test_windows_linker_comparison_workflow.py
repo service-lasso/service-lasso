@@ -5,7 +5,8 @@ import unittest
 
 WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/windows-linker-comparison-2740.yml"
 EXPECTED = {"${{ runner.temp }}/linker-baseline.json", "${{ runner.temp }}/linker-alternative.json",
-            "${{ runner.temp }}/linker-comparison.json", "${{ runner.temp }}/linker-diagnostic.json"}
+            "${{ runner.temp }}/linker-comparison.json", "${{ runner.temp }}/linker-diagnostic.json",
+            "${{ runner.temp }}/linker-size.json"}
 
 
 def validate(text):
