@@ -34,15 +34,19 @@ jobs:
           source=$(git rev-parse HEAD)
           test "$source" = "$GITHUB_SHA" && test "$(rustc -vV | sed -n 's/^host: //p')" = '${{ matrix.host }}' || exit 1
           export TMPDIR="$RUNNER_TEMP" TMP="$RUNNER_TEMP" TEMP="$RUNNER_TEMP" CARGO_TARGET_DIR="$RUNNER_TEMP/claim-2804-target"
-          cargo test --locked --manifest-path rust/state/Cargo.toml --test directory_claim_2804 -- --exact generated_directory_claim --nocapture > "$RUNNER_TEMP/claim-private.log" 2>&1
-          code=$?
+          code=0
+          cargo test --locked --manifest-path rust/state/Cargo.toml --test directory_claim_2804 -- --exact generated_directory_claim --nocapture > "$RUNNER_TEMP/claim-private.log" 2>&1 || code=$?
           pattern='^(test generated_directory_claim \.\.\. )?CLAIM_2804=observed$'
           controls=$(printf 'CLAIM_2804=observed\ntest generated_directory_claim ... CLAIM_2804=observed\nspoof CLAIM_2804=observed\n' | grep -Ec "$pattern" || true)
           test "$controls" = 2 || exit 1
           count=$(tr -d '\r' < "$RUNNER_TEMP/claim-private.log" | grep -Ec "$pattern" || true)
           outcome=unavailable
-          if [ "$code" -eq 0 ] && [ "$count" -eq 1 ]; then outcome=observed; fi
-          printf '{"schema":"service-lasso.directory-claim-2804.v1","source":"%s","host":"%s","outcome":"%s","productAuthority":false}\n' "$source" '${{ matrix.host }}' "$outcome" > "$RUNNER_TEMP/claim-receipt.json"
+          stage=control-failed
+          if [ "$code" -eq 0 ]; then
+            stage=marker-unavailable
+            if [ "$count" -eq 1 ]; then outcome=observed; stage=control-passed; fi
+          fi
+          printf '{"schema":"service-lasso.directory-claim-2804.v2","source":"%s","host":"%s","outcome":"%s","stage":"%s","productAuthority":false}\n' "$source" '${{ matrix.host }}' "$outcome" "$stage" > "$RUNNER_TEMP/claim-receipt.json"
           cat "$RUNNER_TEMP/claim-receipt.json"
           test "$outcome" = observed
       - name: Preserve closed receipt
