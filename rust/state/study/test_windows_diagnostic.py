@@ -8,13 +8,19 @@ class Dummy:
 
 class Diagnostic(unittest.TestCase):
     def test_only_fixed_stage_is_emitted(self):
-        for message, expected in (("fixture named identity", "named-identity"), ("private /path token", "unavailable")):
+        for message, expected in (("fixture named identity", "named-identity"),
+                                  ("fixture directory identity changed", "directory-identity"),
+                                  ("fixture directory security changed", "directory-security"),
+                                  ("private /path token", "unavailable")):
             result = Closed()
             result.record(Dummy(), "error", (ValueError, ValueError(message), None))
             encoded = json.dumps(result.rows)
             self.assertEqual(result.rows[Dummy._testMethodName]["stage"], expected)
             self.assertNotIn("private", encoded)
             self.assertNotIn("/path", encoded)
+        result = Closed()
+        result.record(Dummy(), "fail", (AssertionError, AssertionError("rename-was-allowed"), None))
+        self.assertEqual(result.rows[Dummy._testMethodName]["stage"], "rename-allowed")
 
     def test_duplicate_or_unknown_test_rejected(self):
         result = Closed()

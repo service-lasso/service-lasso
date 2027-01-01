@@ -15,6 +15,8 @@ STAGES = {
     'fixture security size': 'security-size', 'fixture security release': 'security-release',
     'fixture file size': 'file-size', 'fixture file read': 'file-read',
     'fixture file changed': 'file-changed', 'fixture directory changed': 'directory-changed',
+    'fixture directory identity changed': 'directory-identity',
+    'fixture directory security changed': 'directory-security',
     'fixture namespace changed': 'namespace-changed', 'fixture member changed': 'member-changed',
     'fixture chain type': 'chain-type', 'fixture chain unavailable': 'chain-open',
     'fixture chain identity': 'chain-identity', 'fixture chain changed': 'chain-changed',
@@ -36,7 +38,7 @@ class Closed(unittest.TestResult):
             row['winerror'] = code if type(code) is int and 0 <= code <= 65535 else None
             try:
                 message = str(exc)
-                row['stage'] = STAGES.get(message, 'replacement-not-reached' if message == 'False is not true : replacement-hook-not-reached' else 'unavailable')
+                row['stage'] = STAGES.get(message, 'replacement-not-reached' if message == 'False is not true : replacement-hook-not-reached' else 'rename-allowed' if message == 'rename-was-allowed' else 'unavailable')
             except Exception:
                 row['stage'] = 'unavailable'
 

@@ -152,8 +152,10 @@ def snapshot(root):
             if sorted(entry.name for entry in scan) != [name for name, _ in entries]: raise ValueError("fixture namespace changed")
         after = Info()
         if (not kernel.GetFileInformationByHandle(directory, ctypes.byref(after))
-                or identity(after) != identity(row) or descriptor(directory) != security_before):
-            raise ValueError("fixture directory changed")
+                or identity(after) != identity(row)):
+            raise ValueError("fixture directory identity changed")
+        if descriptor(directory) != security_before:
+            raise ValueError("fixture directory security changed")
         matches_named(path, after, True)
     try:
         # Hold every named ancestor without delete sharing; a final-component
