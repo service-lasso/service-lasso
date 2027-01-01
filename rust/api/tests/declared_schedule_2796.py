@@ -40,7 +40,8 @@ def cmd(*args):
                 timeoutSeconds=20, args=list(args))
 
 fast=dict(cron="*/2 * * * * *",enabled=True,parameters={"slot":7})
-actions=dict(plain=dict(cmd("declared-schedule"), schedules=dict(fast=fast,off=dict(fast,enabled=False))),
+slow=dict(cron="*/5 * * * * *",enabled=True,parameters={"slot":7})
+actions=dict(plain=dict(cmd("declared-schedule"), schedules=dict(fast=fast,slow=slow,off=dict(fast,enabled=False))),
              blocked=dict(cmd("declared-schedule"),permissions=["unknown"],schedules=dict(fast=fast)),
              manual=dict(cmd("declared-schedule"),manualOnly=True,schedules=dict(fast=fast)),
              drift=dict(cmd("declared-schedule"),nativeSubcommandsSha256="0"*64,schedules=dict(fast=fast)))
@@ -115,24 +116,47 @@ try:
         paths=list(state.rglob("declared-effects"))
         return paths[0].read_text().splitlines() if paths else []
     ledger=state/"workflows/ledger.json"
-    def settled(count):
-        rows=json.loads(ledger.read_bytes())["runs"]
+    def snapshot(): return json.loads(ledger.read_bytes())
+    def family(run): return [row for row in snapshot()["runs"] if row["origin"]==run]
+    def stopped(run):
+        rows=family(run)
         if any(row["status"]=="failed" for row in rows): raise AssertionError("scheduled effect failed")
-        return len(effects())>=count and rows[-1]["status"]=="pending" and rows[-1]["due_at_ms"]>time.time()*1000+600
-    until(lambda:settled(2),timeout=20)
+        return rows and all(row["status"] in ("succeeded","cancelled") for row in rows)
+    def account(run, schedule, step_ms):
+        saved=snapshot(); rows=[row for row in saved["runs"] if row["origin"]==run]
+        root=next(row for row in rows if row["id"]==run)
+        floor=saved.get("retired",{}).get(run,root["due_at_ms"])
+        retired,remainder=divmod(floor-root["due_at_ms"],step_ms)
+        assert not remainder and retired>=0
+        assert all(row["status"] in ("succeeded","cancelled") for row in rows)
+        assert effects().count(schedule)==retired+sum(row["tasks"][0]["status"]=="succeeded" for row in rows)
+    until(lambda:effects().count("fast")>=2,timeout=20)
+    request(prefix+first+"/cancel",data=body,status=202)
+    until(lambda:stopped(first),timeout=10)
+    account(first,"fast",2000)
+    slow_data=dict(confirm=True,scheduleId="slow",params={"slot":7})
+    second=submit("plain","slow",data=slow_data,status=202)["runId"]
+    assert submit("plain","slow-again",data=slow_data,status=202)["runId"]==second
+    def settled(run,count):
+        rows=family(run)
+        if any(row["status"]=="failed" for row in rows): raise AssertionError("scheduled effect failed")
+        return effects().count("slow")>=count and rows[-1]["status"]=="pending" and rows[-1]["due_at_ms"]>time.time()*1000+600
+    until(lambda:settled(second,1),timeout=20)
     stop();owner=None
     before=effects()
-    snapshot=ledger.read_bytes()
+    saved=ledger.read_bytes()
     prior=Path(sys.argv[2]).resolve(strict=True)
     suffix=".exe" if os.name=="nt" else ""
     prior_env={k:os.environ[k] for k in ("SystemRoot","TEMP","TMP") if k in os.environ}
     prior_env.update(PATH="",SERVICE_LASSO_API_TOKEN=admin,LASSO_OBSERVER_TOKEN=observer)
     check=subprocess.run([prior/("lasso-gateway"+suffix),work,catalog,prior/("lasso-process-custodian"+suffix),prior/("lasso-api"+suffix)],env=prior_env,cwd=root,input=b"",capture_output=True,timeout=20)
-    assert check.returncode and b'"ready"' not in check.stdout and ledger.read_bytes()==snapshot and effects()==before
+    assert check.returncode and b'"ready"' not in check.stdout and ledger.read_bytes()==saved and effects()==before
     launch()
-    assert submit("plain","after",data=data,status=202)["runId"]==first
-    until(lambda:settled(len(before)+1),timeout=20)
-    request(prefix+first+"/cancel",data=body,status=202)
+    assert submit("plain","after",data=slow_data,status=202)["runId"]==second
+    until(lambda:settled(second,before.count("slow")+1),timeout=20)
+    request(prefix+second+"/cancel",data=body,status=202)
+    until(lambda:stopped(second),timeout=10)
+    account(second,"slow",5000)
     stop();owner=None
     final=effects()
     launch();time.sleep(2.4)

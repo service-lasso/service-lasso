@@ -190,10 +190,11 @@ fn main() {
         Some("task-success") => (),
         Some("declared-schedule") => {
             let env = |name: &str| std::env::var(name).unwrap_or_default();
+            let schedule = env("SERVICE_LASSO_SCHEDULE_ID");
             if env("SERVICE_LASSO_ACTION_ID") != "plain"
                 || env("SERVICE_LASSO_RUN_SOURCE") != "scheduler"
-                || env("SERVICE_LASSO_WORKFLOW_ID") != "demo.plain.fast"
-                || env("SERVICE_LASSO_SCHEDULE_ID") != "fast"
+                || !matches!(schedule.as_str(), "fast" | "slow")
+                || env("SERVICE_LASSO_WORKFLOW_ID") != format!("demo.plain.{schedule}")
                 || !env("SERVICE_LASSO_ACTION_PAYLOAD_REF").is_empty()
                 || env("SERVICE_LASSO_ACTION_PARAMS") != r#"{"slot":7}"#
             {
@@ -204,7 +205,7 @@ fn main() {
                 .append(true)
                 .open("data/declared-effects")
                 .unwrap();
-            writeln!(file, "effect").unwrap();
+            writeln!(file, "{schedule}").unwrap();
             file.sync_all().unwrap();
         }
         Some("task-first") => std::fs::write("data/first", b"ok").unwrap(),
