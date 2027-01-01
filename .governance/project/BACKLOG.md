@@ -2356,3 +2356,5 @@ and #2517 prepared checkout remain separate, unsupported boundaries.
 
 - #2464 follow-up — SPEC-2464 C4: distinguish late fixture-owned cleanup from refusal mutation in postmerge crash trial using bounded closed observation and unchanged byte-tree assertions.
 - #2782 · Development · SPEC-2782 S1–S3 · Correct catalog test certificate KeyUsage encoding.
+
+- #2793 · SPEC-2793 P1–P2 · Compare generated reference and native HTTP metadata in migration rehearsal.
