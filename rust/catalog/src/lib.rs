@@ -6,9 +6,13 @@ mod cold;
 mod fresh_archive;
 #[cfg(target_os = "linux")]
 mod fresh_cache;
+#[cfg(target_os = "linux")]
+mod linux_cache_base;
 pub use fresh_archive::{VerifiedOperatorArchive, verify_fresh_operator_archive};
 #[cfg(target_os = "linux")]
 pub use fresh_cache::{FreshOperatorCache, RecoveredOperatorSlot, SelectedOperatorSlot};
+#[cfg(target_os = "linux")]
+pub use linux_cache_base::linux_cache_base;
 mod operator;
 mod selected_key;
 pub use selected_key::{SelectedOperatorKey, selected_operator_key};
