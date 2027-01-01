@@ -394,3 +394,17 @@ publication, crash recovery, real lane construction, empty-root identity,
 launcher/gateway handoff, product authority or rollback. Concrete host APIs,
 handle sharing, control code and native workflow require distinct review before
 execution; unavailable or unsupported filesystems remain refusal.
+
+## P27 · Generated prepublication interruption
+
+A separately reviewed Linux generated-only control may observe one owned
+prepublication child terminated after creating an inert staged sentinel through
+a held inherited source-parent capability but before any final publication.
+Hold and revalidate the generated root and parents, wait for the exact child,
+check the staged bytes/identity and unchanged absent final name, and report
+uncertain cleanup as unavailable. The child launches no descendants and receives
+no user workspace or final path. The exclusive generated-runner/reviewed-child
+premise excludes caller-forged handles and unmanaged writers. This is not a
+during/after-rename, durability, product orphan-cleanup, cross-session or handoff
+proof. Exact source, timeout, capability custody, wrapper and native execution
+require distinct review before running; Windows requires separate design.
