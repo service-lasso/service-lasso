@@ -1,0 +1,57 @@
+name: Generated PID control phase attribution
+on:
+  push:
+    branches: [feature/2770-staging-insertion]
+    paths: [.github/workflows/2770-pid-attribution.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  observe:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            host: x86_64
+            label: linux-x64
+          - os: ubuntu-24.04-arm
+            host: aarch64
+            label: linux-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - name: Bind exact source and native host
+        env:
+          EXPECTED_HOST: ${{ matrix.host }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          python3 -IB - <<'PYCODE'
+          import hashlib, os, platform
+          from pathlib import Path
+          if platform.machine() != os.environ['EXPECTED_HOST']: raise ValueError('host unavailable')
+          root=Path('rust/launcher/packaging/si11'); h=hashlib.sha256()
+          for file in sorted(root.iterdir(), key=lambda item:item.name):
+              if not file.is_file() or file.is_symlink(): raise ValueError('unexpected tree')
+              h.update(file.name.encode('ascii')+b'\0'+hashlib.sha256(file.read_bytes()).digest())
+          if h.hexdigest() != '88b6b96494f534df01bf6863775a1486842ecbd3995ab3a5464f1eddef428c60': raise ValueError('source unavailable')
+          PYCODE
+      - name: Check closed controls
+        run: |
+          umask 077
+          TMPDIR="$RUNNER_TEMP" python3 -IB -m unittest discover -s rust/launcher/packaging/si11 -p 'test_*.py'
+      - name: Observe exact generated adoption control
+        run: |
+          umask 077
+          TMPDIR="$RUNNER_TEMP" python3 -IB rust/launcher/packaging/si11/observe.py > "$RUNNER_TEMP/si11-receipt.json"
+      - name: Preserve closed receipt
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: si11-${{ matrix.label }}
+          path: ${{ runner.temp }}/si11-receipt.json
+          if-no-files-found: error
