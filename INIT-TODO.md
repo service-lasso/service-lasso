@@ -1450,3 +1450,4 @@ Recorded from merged `develop` history (tip `dd97fe7`, 2026-11-29); no unchecked
 - #2673 / SPEC-2673 T1–T3: repair observed ordinary Darwin fast-task completion; native Intel/ARM gates remain pending.
 
 - #2602: reconcile cancellation evidence with current source-bound controller.
+- #2782: verify interoperable catalog certificate fixtures (SPEC-2782).
