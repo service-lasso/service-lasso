@@ -207,3 +207,20 @@ The diagnostic is not a replay credit, isolation bypass, product qualification,
 or reason to relax SI-10's whole-tree and network requirements. Preserve each
 failure independently. Exact implementation and workflow require distinct
 review before any execution.
+
+## SI-12 · Supported stock runner prerequisite observation
+
+The separately reviewed SI-11 ARM64 observation on the standard 24.04 image
+recorded successful user-namespace creation followed by setgroups EACCES; no
+PID1 or client executed. Preserve that receipt and the earlier SI-10 outcomes.
+The repository exposes no self-hosted runners in the read-only inventory; no
+custom runner access is inferred.
+
+A separately reviewed, generated-only prerequisite observation may run the
+same pinned SI-11 phase diagnostic on GitHub's supported standard
+`ubuntu-22.04` and `ubuntu-22.04-arm` hosted images. It must use their normal
+configuration and access, make no host policy or permission changes, launch no
+client, and retain closed host-specific results. Unknown availability or denied
+operations remain unavailable. These results do not replace 24.04 observations,
+qualify a product or release, or authorize bypassing a runner restriction.
+Exact workflow and trigger need independent review before execution.
