@@ -78,3 +78,17 @@ with a caller-forged inherited handle is outside the control's admission
 boundary; the negative test proves only that a pathname without that capability
 is refused. Do not claim that arbitrary direct invocation is prevented. The
 control must never be pointed at user data or used as product authority.
+
+## P6 · Prior dispatcher skew and rollback boundary
+
+A separate generated #2756 skew trial observed that the current-develop
+0dc12d25 dispatcher, when run against a stopped-then-restarted #2772 fresh root,
+can create a legacy cache lock and cause a later fresh-owner restart to refuse;
+its informational version path left restart intact. A prior state reader is
+not a prior dispatcher and does not cover that mutation. The proposed shared
+claim applies only to participating binaries; an older dispatcher that does not
+acquire it remains outside that guarantee. Preserve that original result and all
+existing state. Do not silently remove the lock, migrate, adopt or infer safe
+rollback. #2772 remains draft until an independently reviewed compatibility
+and custody disposition addresses the skew; any general prior-client claim
+requires actual prior-dispatcher execution, not reader-only evidence.
