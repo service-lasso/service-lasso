@@ -475,3 +475,15 @@ file. After verified owner close, retain the full before/after byte and metadata
 comparison for the marker observation. Do not claim full live-tree byte equality
 from the live check. Native validation, case stages and all owner checks remain
 unchanged. Exact source and host workflow require distinct pre-execution review.
+
+## D21 · Unwired selected-archive verification prerequisite
+
+A separately reviewed catalog-only slice may introduce the bounded pure
+selected-operator archive verifier from exact #2772 draft 226da3ae and extract
+its shared selection validation without changing existing Installer behavior.
+It may expose verified archive bytes as a prerequisite, but has no launcher
+caller, cache layout, network acquisition, executable authority or default
+journey claim. Preserve exact role/host/pin, archive and executable checks and
+all existing negative controls. Verify existing Installer behavior and the
+copied source/test equivalence; review exact code and focused results before
+delivery. This does not transfer #2772 ownership or resolve its pending gates.
