@@ -353,3 +353,18 @@ owner/client handoff. Unknown/pre-existing data and unsupported hosts remain
 fail-closed. Exact code, bounded child cleanup and isolated wrapper require
 independent review before execution; old-dispatcher compatibility is a separate
 actual-binary observation, not inferred from this generated control.
+
+
+## D15 evidence · Generated per-workspace coordination
+
+In one isolated generated Linux x64 namespace, a same-parent/same-name attempt
+observed WouldBlock while a different name under the same parent acquired its
+separate coordination object concurrently. Killing that second holder allowed
+reacquisition without deleting either object. A simulated same-index wrong
+record was refused; object identity/selected metadata and bytes, an unrelated
+file and the absent workspace entries were unchanged at the measured endpoints.
+The reviewed test stdout SHA-256 is
+`49525a2345ce5fbb89a0f4a46e011baa6e742d87a989785aa94050e1a6036a3e`.
+This synthetic test does not establish atomic namespace/object publication, a
+real OS runtime directory, cleanup/split-lock resistance, old-dispatcher
+cooperation, Windows, owner handoff or the installed default journey.
