@@ -564,3 +564,17 @@ repair of unknown or staging objects. A partial/ambiguous structure, collision,
 replacement, split-lock risk or failed current sync refuses. Exact publication,
 crash boundaries and observed recovery require distinct review and controls
 before code or wiring; old dispatchers remain nonparticipants.
+
+## D27 · Generated held-bundle publication controls
+
+A separately reviewed Linux generated-only control may exercise the concrete
+D19/D26 bundle publication with the D22 full record and D23 held cache, under
+an exclusively generated private namespace. Preserve no-replace semantics,
+held identities, no automatic orphan adoption/deletion and closed outcomes.
+Exercise complete publication and existing-final collision, independent
+contenders, interruption before and after rename, injected sync/identity
+failures and unsupported no-replace without claiming during-syscall atomicity
+or universal durability. Uncertain child or namespace cleanup remains
+unavailable. The exact fixture, capability transport, process custody and
+source-bound runner require distinct review before execution. This control is
+not product wiring or host qualification.
