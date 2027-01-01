@@ -85,3 +85,30 @@ class RelayEvidence:
         if not valid: raise ValueError("relay evidence unavailable")
         return dict(phase=phase, dimensions=dimensions, demoPreview=1, reloadAction=1,
                     demoTarget=1, demoExecute=1, otherTarget=0)
+
+
+def validate_receipt(row, keyboard):
+    bindings = ("host", "testSourceRevision", "runId", "runAttempt", "coreRevision", "coreArchive",
+                "gatewayImage", "workerImage", "tuiRevision", "tuiArchive", "tuiImage")
+    if (type(row) is not dict or set(row) != {"qualified", "scope", "phases", *bindings}
+            or row["qualified"] is not False or type(keyboard) is not dict
+            or any(type(row[key]) is not str or row[key] != keyboard.get(key) for key in bindings)
+            or row["scope"] != row["host"] + "-relay-proof"):
+        raise ValueError("relay receipt binding")
+    phases = [("before-replacement", [80,24]), ("same-terminal-post-replacement", [80,24]),
+              ("new-terminal-post-replacement", [120,36])]
+    expected = [dict(phase=phase, dimensions=dimensions, demoPreview=1, reloadAction=1,
+                     demoTarget=1, demoExecute=1, otherTarget=0) for phase, dimensions in phases]
+    if (type(row["phases"]) is not list or row["phases"] != expected
+            or any(type(item[k]) is not int for item in row["phases"] for k in
+                   ("demoPreview", "reloadAction", "demoTarget", "demoExecute", "otherTarget"))):
+        raise ValueError("relay receipt phases")
+    try:
+        native = [keyboard["baseline"], *keyboard["runs"]]
+        if len(native) != 3 or any((item["columns"], item["rows"]) != tuple(dimensions)
+                                   or item["action"] != "service_reload" or item["status"] != "succeeded"
+                                   or type(item["executePosts"]) is not int or item["executePosts"] != 1
+                                   for item, (_, dimensions) in zip(native, phases)):
+            raise ValueError("relay receipt keyboard")
+    except (KeyError, TypeError):
+        raise ValueError("relay receipt keyboard") from None

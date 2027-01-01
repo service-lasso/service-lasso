@@ -3,7 +3,7 @@ import http.server
 import threading
 import time
 import unittest
-from windows_reload_relay_evidence import JoinedRelay, RelayEvidence
+from windows_reload_relay_evidence import JoinedRelay, RelayEvidence, validate_receipt
 from windows_reload_driver import recording_connection
 
 BASE = '/api/operator/v2/services/demo/'
@@ -54,6 +54,25 @@ class Evidence(unittest.TestCase):
         with self.assertRaises(ValueError): project(recorded(GOOD), rows=list(reversed(GOOD)))
         evidence = recorded(GOOD); evidence.begin('GET','/other',None)
         with self.assertRaises(ValueError): project(evidence)
+
+    def test_receipt_binding_and_phase_checks(self):
+        import copy
+        keys = ("host", "testSourceRevision", "runId", "runAttempt", "coreRevision", "coreArchive",
+                "gatewayImage", "workerImage", "tuiRevision", "tuiArchive", "tuiImage")
+        binding = {key: "fixed" for key in keys}
+        native = lambda w,h: dict(columns=w, rows=h, action="service_reload", status="succeeded", executePosts=1)
+        keyboard = dict(binding, baseline=native(80,24), runs=[native(80,24),native(120,36)])
+        row = dict(binding, qualified=False, scope="fixed-relay-proof", phases=[
+            dict(phase=phase, dimensions=dimensions, demoPreview=1, reloadAction=1, demoTarget=1, demoExecute=1, otherTarget=0)
+            for phase, dimensions in (("before-replacement",[80,24]), ("same-terminal-post-replacement",[80,24]),
+                                      ("new-terminal-post-replacement",[120,36]))])
+        validate_receipt(row, keyboard)
+        for mutate in (lambda r:r.update(coreArchive="other"), lambda r:r["phases"][0].update(otherTarget=1),
+                       lambda r:r["phases"].reverse(), lambda r:r["phases"][0].update(demoExecute=True)):
+            altered=copy.deepcopy(row); mutate(altered)
+            with self.assertRaises(ValueError): validate_receipt(altered, keyboard)
+        changed=copy.deepcopy(keyboard); changed["runs"][1]["columns"]=80
+        with self.assertRaises(ValueError): validate_receipt(row, changed)
 
     def test_joined_relay_waits_for_delayed_handler(self):
         started, release, completed = threading.Event(), threading.Event(), threading.Event()

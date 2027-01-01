@@ -361,10 +361,6 @@ def execute(home, output, sources, pin, host, inputs, producer, verify_sources):
                          coreArchive=pin["core"]["sha256"], gatewayImage=expected_images["lasso-gateway.exe"],
                          workerImage=expected_images["lasso-api.exe"], tuiRevision=pin["tui"]["revision"],
                          tuiArchive=pin["tui"]["sha256"], tuiImage=pin["tui"]["binarySha256"], phases=relay_results)
-        require(len(relay_results) == 3, "relay evidence incomplete")
-        with (output / "relay-proof.json").open("x", encoding="utf-8", newline="\n") as stream:
-            json.dump(relay_row, stream, separators=(",", ":"))
-            stream.write("\n")
         progress = dict(qualified=False, scope=host + "-installed-keyboard-partial", host=host,
                         testSourceRevision=os.environ["TEST_SOURCE_SHA"], runId=os.environ["GITHUB_RUN_ID"],
                         runAttempt=os.environ["GITHUB_RUN_ATTEMPT"], coreRevision=pin["core"]["revision"],
@@ -382,6 +378,13 @@ def execute(home, output, sources, pin, host, inputs, producer, verify_sources):
                         remaining=windows_partial_progress.REMAINING.copy(),
                         producer=producer.copy())
         windows_partial_progress.write(output / "keyboard-progress.json", progress, progress_binding)
+        import windows_reload_relay_evidence
+        windows_reload_relay_evidence.validate_receipt(relay_row, progress)
+        relay_proof = output / "relay-proof.json"
+        with relay_proof.open("x", encoding="utf-8", newline="\n") as stream:
+            json.dump(relay_row, stream, separators=(",", ":"))
+            stream.write("\n"); stream.flush(); os.fsync(stream.fileno())
+        windows_reload_relay_evidence.validate_receipt(json.loads(relay_proof.read_bytes()), progress)
         require(prior_locator is not None, "prior locator unavailable")
         progress["priorLocator"] = windows_workspace_snapshot.prior_command_custody(workspace, gateway.pid, prior_locator)
         progress["priorCommandCustody"] = "exact-old-owner"

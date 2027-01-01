@@ -352,6 +352,7 @@ jobs:
           name: windows-package-preflight-${{ matrix.target }}
           path: |
             ${{ runner.temp }}/packages.json
+            ${{ runner.temp }}/packages/relay-proof.json
             ${{ runner.temp }}/packages/keyboard-progress.json
             ${{ runner.temp }}/packages/signed-partial.json
             ${{ runner.temp }}/packages/signed-build-layout.json
