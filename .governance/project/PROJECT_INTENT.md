@@ -107,6 +107,10 @@ Development #2537 under #2379 covers staging repeat verification in SPEC-2537 C1
 
 Development #2280 · SPEC-2280 RESP-1..4 / PROOF-1. Preserve terminal command responses and explicitly version asynchronous workflow admission.
 
+
+Development #2539 under #2272 covers diagnostics redaction in SPEC-2539 C1-C2.
+
+
 Development #2279 extends SPEC-2202 R5 through SPEC-2279 CAL-1/POL-1/POL-2/INT-1/PROOF-1: declared calendar/timezone scheduling, explicit bounded native policy semantics, and automated isolated effects/recovery. Engine #2296 is delivered; canonical gateway integration follows delivered #2251/#2281. Live adoption and release remain excluded.
 
 
