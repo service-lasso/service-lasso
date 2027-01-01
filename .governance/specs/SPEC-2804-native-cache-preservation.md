@@ -8,3 +8,19 @@ A native initialization and a first legacy-cache creation targeting the same abs
 
 ## P3 · Proof and sequencing
 Require distinct architecture review before implementation. Exercise the actual CLI and TUI dispatcher against generated runtime-first and stopped native roots, absent and empty separate roots, historical valid offline caches and explicit fresh bindings where available; verify unsuccessful acquisition, exact retained state and clean native restart. Add controlled concurrent-initialization proof, negative and data-identity regressions. Sequence launcher integration with #2772; require applicable native hosts, normal protected review/checks and postmerge verification. No live roots, release, deployment or migration.
+
+## P4 · Shared fresh-root arbitration prerequisite
+
+The native owner, including direct gateway entry, and the legacy client must
+participate in the same fresh-root claim or an independently proven equivalent
+atomic single-winner primitive. A client-only lock or marker observation does
+not serialize a native writer. Bind arbitration to the physical root identity;
+for absent roots account for exclusive creation and for existing empty roots
+prove the same identity through admission and release. An interrupted claimant
+must leave no marker that a later owner silently adopts; any uncertain retained
+state refuses without deletion or recovery. Do not introduce persistent extra
+root entries. Prove native-first and client-first winners, a paused contender
+and crash/interruption on each claimed native host. Any change outside launcher
+selection requires explicit scope reconciliation before implementation. A
+concrete protocol and its exact implementation require distinct architecture
+review before code or trial.
