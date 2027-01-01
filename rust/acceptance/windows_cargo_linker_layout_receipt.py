@@ -9,26 +9,27 @@ from windows_cargo_linker_layout import CARDINALITY, LAYOUTS
 def make(parent, detail, projection):
     if type(detail) is not dict or 'case' not in detail:
         raise ValueError('layout receipt unavailable')
-    expected = artifact.make(parent, detail['case'], 'archive-archive-discovery')
+    expected = artifact.make(parent, detail['case'], 'archive-archive-discovery', detail.get('archiveGlob', 'unavailable'))
     if detail != expected or type(projection) is not dict or set(projection) != {'check', 'build', 'sameDirectory'}:
         raise ValueError('layout receipt unavailable')
     if projection['sameDirectory'] not in {'yes', 'no', 'unavailable'}:
         raise ValueError('layout receipt unavailable')
     for phase in ('check', 'build'):
         row = projection[phase]
-        if type(row) is not dict or set(row) != {'rows', 'package', 'links', 'layout', 'lib', 'archive', 'objectO', 'objectObj'}:
+        metadata_counts = ('libExpected', 'libOther', 'pathExact', 'pathNormalized', 'pathOther')
+        if type(row) is not dict or set(row) != {'rows', 'package', 'links', 'layout', 'lib', 'archive', 'objectO', 'objectObj', *metadata_counts}:
             raise ValueError('layout receipt unavailable')
         if (row['rows'] not in CARDINALITY or row['package'] not in {'matched', 'mismatch', 'unavailable'}
                 or row['links'] not in {'matched', 'mismatch', 'unavailable'} or row['layout'] not in LAYOUTS
-                or any(row[k] not in CARDINALITY for k in ('lib', 'archive', 'objectO', 'objectObj'))):
+                or any(row[k] not in CARDINALITY for k in ('lib', 'archive', 'objectO', 'objectObj', *metadata_counts))):
             raise ValueError('layout receipt unavailable')
         counts = [row[k] for k in ('lib', 'archive', 'objectO', 'objectObj')]
         owned = row['layout'] not in {'outside-owned', 'unavailable'}
-        if row['rows'] != 'one' and (row['package'] != 'unavailable' or row['links'] != 'unavailable' or row['layout'] != 'unavailable'):
+        if row['rows'] != 'one' and (row['package'] != 'unavailable' or row['links'] != 'unavailable' or row['layout'] != 'unavailable' or any(row[k] != 'unavailable' for k in metadata_counts)):
             raise ValueError('layout receipt unavailable')
-        if (row['package'] != 'matched' or row['links'] != 'matched') and row['layout'] != 'unavailable':
+        if row['package'] != 'matched' and row['layout'] != 'unavailable':
             raise ValueError('layout receipt unavailable')
-        if (owned and (row['rows'] != 'one' or row['package'] != 'matched' or row['links'] != 'matched'
+        if (owned and (row['rows'] != 'one' or row['package'] != 'matched'
                        or 'unavailable' in counts)) or (not owned and any(value != 'unavailable' for value in counts)):
             raise ValueError('layout receipt unavailable')
     owned_both = all(projection[phase]['layout'] not in {'outside-owned', 'unavailable'} for phase in ('check', 'build'))

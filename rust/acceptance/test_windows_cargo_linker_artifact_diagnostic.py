@@ -21,6 +21,10 @@ class ArtifactDiagnostic(unittest.TestCase):
             self.assertEqual(result['stage'], stage)
             self.assertEqual(result['testSourceRevision'], row['testSourceRevision'])
         with self.assertRaises(ValueError): diagnostic.make(row, 'default', 'private-path')
+        for category in ('zero', 'multiple', 'unavailable'):
+            self.assertEqual(diagnostic.make(row, 'default', 'archive-archive-discovery', category)['archiveGlob'], category)
+        with self.assertRaises(ValueError): diagnostic.make(row, 'default', 'archive-archive-discovery', 'private')
+        with self.assertRaises(ValueError): diagnostic.make(row, 'default', 'executable-read', 'zero')
         with self.assertRaises(ValueError): diagnostic.make(row, 'triple-linker', 'executable-read')
         for key, value in (('status', 'passed'), ('disposition', 'abort-verified')):
             changed = deepcopy(row); changed['cases'][0][key] = value

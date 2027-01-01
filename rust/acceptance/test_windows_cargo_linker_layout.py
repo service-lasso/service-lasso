@@ -25,6 +25,8 @@ class Layout(unittest.TestCase):
             self.assertEqual(result['build']['layout'], 'build-full')
             self.assertEqual((result['build']['lib'], result['build']['archive'], result['build']['objectO'], result['build']['objectObj']),
                              ('one', 'one', 'one', 'zero'))
+            self.assertEqual((result['build']['libExpected'], result['build']['libOther'], result['build']['pathExact'],
+                              result['build']['pathNormalized'], result['build']['pathOther']), ('one', 'zero', 'one', 'zero', 'zero'))
             self.assertNotIn(str(root), json.dumps(result))
             row['package_id'] = 'path+file:///other#native_archive_observation@0.0.0'
             rejected, _ = layout.project((json.dumps(row)+'\n').encode(), fixture, build, target, 'native-triple')
@@ -60,12 +62,30 @@ class Layout(unittest.TestCase):
                 self.assertEqual(result['layout'], 'unavailable'); self.assertIsNone(path)
                 scan.assert_not_called()
             row['linked_paths'] = ['native=other']
+            result, path = layout.project((json.dumps(row)+'\n').encode(), fixture, build, target, 'native-triple')
+            self.assertEqual(result['links'], 'mismatch'); self.assertIsNotNone(path)
+            self.assertEqual((result['pathExact'], result['pathNormalized'], result['pathOther']), ('zero', 'zero', 'one'))
+            row['package_id'] = 'path+file:///other#native_archive_observation@0.0.0'
             with patch.object(layout.os, 'scandir') as scan:
                 result, path = layout.project((json.dumps(row)+'\n').encode(), fixture, build, target, 'native-triple')
-                self.assertEqual(result['links'], 'mismatch'); self.assertIsNone(path)
+                self.assertEqual(result['package'], 'mismatch'); self.assertIsNone(path)
                 scan.assert_not_called()
             duplicate = b'{"reason":"x","reason":"y"}\n'
             self.assertEqual(layout.project(duplicate, fixture, build, target, 'native-triple')[0]['rows'], 'unavailable')
+
+    def test_extra_library_and_normalized_path_are_separate(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp); fixture = root / 'fixture'; fixture.mkdir()
+            build, target = root / 'build', root / 'target'; build.mkdir(); target.mkdir()
+            out = build / 'release/build/native_archive_observation-123/out'; out.mkdir(parents=True)
+            normalized = str(out).replace('/', '\\')
+            row = dict(reason='build-script-executed', package_id='path+' + fixture.as_uri() + '#native_archive_observation@0.0.0',
+                       out_dir=str(out), linked_libs=['static=generated_probe', 'extra'],
+                       linked_paths=['native=' + normalized, 'native=elsewhere'])
+            result, path = layout.project((json.dumps(row)+'\n').encode(), fixture, build, target, 'native-triple')
+            self.assertEqual(result['links'], 'mismatch'); self.assertIsNotNone(path)
+            self.assertEqual((result['libExpected'], result['libOther']), ('one', 'one'))
+            self.assertEqual((result['pathExact'], result['pathNormalized'], result['pathOther']), ('zero', 'one', 'one'))
 
 
 if __name__ == '__main__': unittest.main()

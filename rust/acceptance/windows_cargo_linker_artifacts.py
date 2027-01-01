@@ -11,10 +11,12 @@ STAGES = {'input', 'archive-discovery', 'object-discovery', 'directory-hold', 'f
 
 
 class ArtifactFailure(ValueError):
-    def __init__(self, stage):
+    def __init__(self, stage, archive_glob='unavailable'):
         if stage not in STAGES: raise ValueError('generated artifact stage')
+        if archive_glob not in {'zero', 'multiple', 'unavailable'}: raise ValueError('generated artifact count')
         super().__init__('generated artifact unavailable')
         self.stage = stage
+        self.archive_glob = archive_glob
 
 
 def read_bounded(path):
@@ -26,12 +28,15 @@ def read_bounded(path):
 
 def inspect(root, host):
     stage = 'input'
+    archive_glob = 'unavailable'
     try:
         root = Path(root)
         if not root.is_absolute(): raise ValueError('generated artifact unavailable')
         stage = 'archive-discovery'
         archives = list(root.glob('*/build/native_archive_observation-*/out/generated_probe.lib'))
-        if len(archives) != 1: raise ValueError('generated artifact unavailable')
+        if len(archives) != 1:
+            archive_glob = 'zero' if not archives else 'multiple'
+            raise ValueError('generated artifact unavailable')
         archive = archives[0]
         stage = 'object-discovery'
         objects = list(archive.parent.glob('*.o'))
@@ -64,4 +69,4 @@ def inspect(root, host):
             stage = 'handle-close'
             return matches[0]
     except Exception:
-        raise ArtifactFailure(stage) from None
+        raise ArtifactFailure(stage, archive_glob) from None

@@ -27,6 +27,16 @@ class Artifacts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             with self.assertRaises(artifacts.ArtifactFailure) as caught: artifacts.inspect(Path(temp), 'win32-x64')
             self.assertEqual(caught.exception.stage, 'archive-discovery')
+            self.assertEqual(caught.exception.archive_glob, 'zero')
+            root = Path(temp)
+            for name in ('first', 'second'):
+                out = root / ('release/build/native_archive_observation-' + name + '/out')
+                out.mkdir(parents=True); (out / 'generated_probe.lib').touch()
+            with self.assertRaises(artifacts.ArtifactFailure) as caught: artifacts.inspect(root, 'win32-x64')
+            self.assertEqual(caught.exception.archive_glob, 'multiple')
+            with patch.object(Path, 'glob', side_effect=OSError('private')):
+                with self.assertRaises(artifacts.ArtifactFailure) as caught: artifacts.inspect(root, 'win32-x64')
+            self.assertEqual(caught.exception.archive_glob, 'unavailable')
 
     def test_aggregate_input_limit_refuses_before_parsing(self):
         with tempfile.TemporaryDirectory() as temp:

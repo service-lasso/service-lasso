@@ -123,7 +123,7 @@ def run(host, receipt_path, detail_path, layout_path):
                 try:
                     artifact = artifacts.inspect(build_root / triple, host)
                 except artifacts.ArtifactFailure as error:
-                    artifact_observations[name] = 'archive-' + error.stage
+                    artifact_observations[name] = ('archive-' + error.stage, error.archive_glob)
                     if error.stage == 'archive-discovery':
                         try:
                             verify_inputs()
@@ -170,7 +170,7 @@ def run(host, receipt_path, detail_path, layout_path):
                 # Failure outside a Job operation may reflect source/artifact drift;
                 # do not authorize another case from that uncertain state.
                 if current['stage'] == 'artifacts' and artifact_stage is not None:
-                    artifact_observations[name] = artifact_stage
+                    artifact_observations[name] = (artifact_stage, 'unavailable')
                 if current['stage'] not in {'check', 'build', 'run'}: disposition = 'unknown'
                 return dict(case=name, status='failed', disposition=disposition)
         PHASE = 'comparison'
@@ -189,10 +189,10 @@ def run(host, receipt_path, detail_path, layout_path):
     receipt.write(receipt_path, output)
     if artifact_observations:
         if len(artifact_observations) != 1: raise ValueError('artifact diagnostic unavailable')
-        case, stage = next(iter(artifact_observations.items()))
-        artifact_diagnostic.write(detail_path, output, case, stage)
+        case, (stage, archive_glob) = next(iter(artifact_observations.items()))
+        artifact_diagnostic.write(detail_path, output, case, stage, archive_glob)
         if case in layout_observations:
-            detail = artifact_diagnostic.make(output, case, stage)
+            detail = artifact_diagnostic.make(output, case, stage, archive_glob)
             layout_receipt.write(layout_path, output, detail, layout_observations[case])
     PHASE = 'gate'
     if len(cases) != 2 or any(row['status'] != 'passed' for row in cases):

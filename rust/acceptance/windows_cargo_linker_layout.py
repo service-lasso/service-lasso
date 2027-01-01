@@ -1,6 +1,7 @@
 """Project generated Cargo OUT_DIR layout without exporting paths or names."""
 from contextlib import ExitStack
 import json
+import ntpath
 import os
 from pathlib import Path
 
@@ -33,6 +34,8 @@ def location(path, build, target, triple):
 
 def project(raw, fixture, build, target, triple):
     result = dict(rows='unavailable', package='unavailable', links='unavailable', layout='unavailable',
+                  libExpected='unavailable', libOther='unavailable', pathExact='unavailable',
+                  pathNormalized='unavailable', pathOther='unavailable',
                   lib='unavailable', archive='unavailable', objectO='unavailable', objectObj='unavailable')
     if type(raw) is not bytes or len(raw) > MAX: return result, None
     try:
@@ -51,9 +54,28 @@ def project(raw, fixture, build, target, triple):
         result['package'] = 'matched' if row['package_id'] == exact_id else 'mismatch'
         raw_path = row.get('out_dir')
         if type(raw_path) is not str or not raw_path: return result, None
-        links = row.get('linked_libs') == ['static=generated_probe'] and row.get('linked_paths') == ['native=' + raw_path]
+        libraries, paths = row.get('linked_libs'), row.get('linked_paths')
+        if (type(libraries) is list and len(libraries) <= 64
+                and all(type(value) is str and len(value) <= 4096 for value in libraries)):
+            found = sum(value == 'static=generated_probe' for value in libraries)
+            result['libExpected'] = cardinality(found)
+            result['libOther'] = cardinality(len(libraries) - found)
+        if (type(paths) is list and len(paths) <= 64
+                and all(type(value) is str and len(value) <= 4096 for value in paths)):
+            exact = normalized = 0
+            expected = 'native=' + raw_path
+            expected_path = ntpath.normcase(ntpath.normpath(raw_path))
+            for value in paths:
+                if value == expected:
+                    exact += 1
+                elif value.startswith('native=') and ntpath.normcase(ntpath.normpath(value[7:])) == expected_path:
+                    normalized += 1
+            result['pathExact'] = cardinality(exact)
+            result['pathNormalized'] = cardinality(normalized)
+            result['pathOther'] = cardinality(len(paths) - exact - normalized)
+        links = libraries == ['static=generated_probe'] and paths == ['native=' + raw_path]
         result['links'] = 'matched' if links else 'mismatch'
-        if result['package'] != 'matched' or not links: return result, None
+        if result['package'] != 'matched': return result, None
         path = Path(raw_path)
         result['layout'] = location(path, build, target, triple)
         if result['layout'] in {'outside-owned', 'unavailable'}: return result, None
@@ -72,6 +94,8 @@ def project(raw, fixture, build, target, triple):
         return result, os.path.normcase(os.path.normpath(raw_path))
     except (OSError, ValueError, TypeError, KeyError):
         return dict(rows='unavailable', package='unavailable', links='unavailable', layout='unavailable',
+                    libExpected='unavailable', libOther='unavailable', pathExact='unavailable',
+                    pathNormalized='unavailable', pathOther='unavailable',
                     lib='unavailable', archive='unavailable', objectO='unavailable', objectObj='unavailable'), None
 
 

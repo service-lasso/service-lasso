@@ -557,6 +557,50 @@ messages to the held generated fixture, then report only fixed layout classes
 and bounded archive/object cardinalities within the isolated case roots. Reject
 ambiguous identity, unsafe or unheld paths and unknown observations. This must
 not widen artifact admission or start the alternative after an uncertain case.
+ARM64 run 53130611108 bound one generated package row in each phase but its
+combined metadata comparison differed; no directory layout was observed. A
+follow-up may separately classify expected library entries, exact/normalized
+output-directory search entries, and zero/multiple/unavailable archive-glob
+results. It may inspect only the source-bound output directory after separately
+holding and validating its owned directory chain even if metadata differs; this
+is observation only and does not alter the original archive admission.
+
+A separate hosted-input Windows ConPTY diagnostic may exercise the real cold
+catalog installer, retained-terminal keyboard flow and supervised gateway path
+without waiting for a new Core source package. Bind every artifact and source
+explicitly: current Core 027972169e5e851c5af7dc3f415d82d2c85eb458, CLI
+54049431be9f75f549f32603907973622dff1f6d, TUI product
+6a68b2d512d099fc06edae0d635b94f7dcd30854, prior Core
+cd5eeee7ad1740468a1de7d412cb1be20b409f36, prior CLI
+edec336d4fa16937c0ff3018b2ab5b5c72392e30, and the retained TUI producer
+1f3c80d5fb8c6d6b25a133fa318b2bb15a3f46a2. The current Core Rust and services
+trees match 0dc12d25, but its retained archive identifies 02797216 and must
+remain labelled that way; the TUI producer must not be relabelled 089ac0d4.
+Verify immutable hosted archive and native image digests, clean exact source,
+distinct prior/current versions and archives, the real offline cold installer,
+and the original keyboard, relay, process custody and supervised assertions.
+Build only generated catalog and process/state fixture inputs under verified
+native Job custody. Keep private values and raw output out of artifacts. Missing
+artifact access, host identity, owned-process disposal or evidence is a closed
+failure. These observations are diagnostic only; do not alter or satisfy the
+mandatory same-Cargo-path, source-build, installed or release gates.
+For each F8 and uppercase-R send-invocation epoch, the diagnostic should retain
+only bounded counts and status classes for the pinned discovery and
+reconciliation-context requests, alongside the existing preview and other-target
+counts. Record visibility of the fixed `Core lifecycle unavailable` notice as
+a closed category. Bind observations to completed relay responses and observed
+send invocations; requests overlapping an epoch boundary remain unavailable rather
+than being assigned to a key by timing guess. The observation does not assert
+that a key reached the client or caused a request. Do not retain raw screens, URLs,
+tokens or response bodies, and do not infer a saved operation or replay.
+The mandatory generated runner may add this as failure-only observation: keep
+the existing successful relay and keyboard admission receipts unchanged. Track
+only the fixed generated fixture's send invocations and completed request categories;
+if a request overlaps a key boundary, a key repeats, a response is unfinished,
+or the bounded observer cannot establish association, report that key's
+request observations unavailable. Classify the fixed lifecycle notice and the
+existing custody notice separately. Exercise success, 503, overlap, duplicate,
+unfinished and other-target controls without changing the exercised requests.
 
 The installed keyboard fixture must establish that its generated Windows
 APPDATA parent and `service-lasso-tui` leaf are available to the actual client,
