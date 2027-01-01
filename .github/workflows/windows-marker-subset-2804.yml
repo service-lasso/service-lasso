@@ -1,0 +1,61 @@
+# Generated-only session-local mutex mechanics; no product qualification.
+name: Windows native-marker read-only subset
+on:
+  push:
+    branches: [fix/2804-native-cache-preservation]
+    paths: [.github/workflows/windows-marker-subset-2804.yml]
+permissions:
+  contents: read
+jobs:
+  mechanics:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-11-arm, host: windows-arm64, triple: aarch64-pc-windows-msvc}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Select native ARM toolchain
+        if: matrix.os == 'windows-11-arm'
+        run: |
+          rustup toolchain install stable-aarch64-pc-windows-msvc --profile minimal
+          rustup default stable-aarch64-pc-windows-msvc
+      - name: Verify exact source and pure controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(rustc -vV | sed -n 's/^host: //p')" = '${{ matrix.triple }}'
+          test "$(sha256sum rust/state/tests/read_only_markers_2804.rs | cut -d' ' -f1)" = 949db159dd4aeec7c9f771f3261257e42682264fd119bcc9f889b65981f8d6aa
+          python -B -m unittest discover -s rust/state/markers_2804_receipt -p 'test_*.py'
+      - name: Observe generated marker subset
+        shell: bash
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP" TMP="$RUNNER_TEMP" TEMP="$RUNNER_TEMP"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/mutex-2804-target" CARGO_BUILD_BUILD_DIR="$RUNNER_TEMP/mutex-2804-build"
+          test ! -e "$CARGO_TARGET_DIR" && test ! -e "$CARGO_BUILD_BUILD_DIR"
+          build=0
+          cargo test --locked --manifest-path rust/state/Cargo.toml --test read_only_markers_2804 --no-run > "$RUNNER_TEMP/mutex-build-private.log" 2>&1 || build=$?
+          code=1
+          : > "$RUNNER_TEMP/mutex-test-private.log"
+          if test "$build" -eq 0; then
+            code=0
+            cargo test --locked --manifest-path rust/state/Cargo.toml --test read_only_markers_2804 -- --exact generated_read_only_marker_baseline --nocapture > "$RUNNER_TEMP/mutex-test-private.log" 2>&1 || code=$?
+          fi
+          parser=0
+          python -B rust/state/markers_2804_receipt/receipt.py --log "$RUNNER_TEMP/mutex-test-private.log" --status "$code" --host '${{ matrix.host }}' > "$RUNNER_TEMP/marker-subset-2804.json" || parser=$?
+          cat "$RUNNER_TEMP/marker-subset-2804.json"
+          test "$build" -eq 0 && test "$code" -eq 0 && test "$parser" -eq 0
+      - name: Preserve closed receipt only
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: marker-subset-2804-${{ matrix.host }}
+          path: ${{ runner.temp }}/marker-subset-2804.json
+          if-no-files-found: warn
