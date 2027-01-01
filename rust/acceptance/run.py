@@ -196,6 +196,8 @@ def main():
             "--test", "ledger_versions", env=dict(os.environ, CARGO_TARGET_DIR=str(TARGET))))
         check("receipt-retention", lambda: exact_case(
             "core", "lifecycle", "retirement_rejects_ambiguous_effects_and_corrupt_committed_history"))
+        check("owned-http-readiness", lambda: exact_case(
+            "core", "lifecycle", "owned_slow_http_rolls_back_on_exit_and_trickle"))
         check("retired-replay", lambda: exact_case(
             "api", "gateway", "native_gateway_ownership_authorization_and_replay"))
         check("migration-build", lambda: build("adoption/migration", "--bins"))
