@@ -5,6 +5,8 @@
 mod command_custody;
 pub use command_custody::CommandCustody;
 mod broker;
+mod fresh_root_claim;
+pub use fresh_root_claim::FreshRootClaim;
 mod io;
 mod json;
 mod legacy;

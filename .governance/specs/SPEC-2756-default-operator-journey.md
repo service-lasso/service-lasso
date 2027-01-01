@@ -282,3 +282,18 @@ Linux-only prerequisite does not qualify the default journey. Generated tests
 must cover independent process contention, release, identity changes and
 no persistent root entry, with platform-appropriate custody. Product wiring
 requires the full D3/D5/D8/D11 contract and separate exact review.
+
+
+## D13 evidence · Unwired Linux claim
+
+A generated isolated Linux x64 control exercised the unwired held-directory
+claim with independent open descriptions and processes. It observed exact
+WouldBlock contention, ordinary release and reacquisition, killed-holder
+reacquisition, and UnsafePath on a replaced named root; both generated original
+and replacement directories remained empty. The exact reviewed test output
+SHA-256 is `f9dfbb28c18b62fc2c83e025e3fa1683c2f160b7260ecd626293c9bd0404983c`.
+A prior generated attempt failed and remains separate evidence. Linux library
+and test Clippy and a Windows GNU cross-target library Clippy passed; this is
+not a native Windows claim. No product entry point uses the primitive. The
+pre-start owner handoff, cross-session/platform semantics, historical
+nonparticipants and installed CLI/TUI journey remain unproven.
