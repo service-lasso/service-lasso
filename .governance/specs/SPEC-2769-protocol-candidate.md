@@ -817,3 +817,13 @@ cleanup remains unverified. Use the same fresh generated source/host/image
 bindings and only a separately selected pinned prior source; no product,
 rollback or arbitrary-writer claim follows. Exact wrappers, failure controls and
 native workflow require independent review before execution.
+
+The separate dac39c20 ARM diagnostic reached the ordinary phase response
+check after the reader process and bounded capture returned, but that check
+refused and overall cleanup remains unverified. A separately reviewed single-
+source generated diagnostic may categorize only the existing response's exit
+class and fixed stdout/stderr match classes, without exposing output or adding
+process calls. Preserve the original response admission, timeout, image, Job,
+snapshot and cleanup behavior; unexpected, partial or invalid results remain
+unavailable and no causal claim follows. Exact wrappers, negative controls and
+workflow require separate review before execution; earlier failures stand.
