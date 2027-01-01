@@ -3,6 +3,7 @@ pub mod commandline;
 mod config;
 pub mod driver;
 pub mod endpoints;
+pub mod health_regression;
 mod history;
 pub mod manifest;
 mod provider;
