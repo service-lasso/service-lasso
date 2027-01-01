@@ -436,11 +436,29 @@ await writeFile(
 );
 const step = { serviceId: "setup", stepId: "finish" };
 
+let setupInvoke, setupResult;
 await session(enabled, async (client) => {
-  assert.equal(
-    (await confirmed(client, "run_setup_step", step)).status,
-    "succeeded",
-  );
+  const preview = (await tool(client, "run_setup_step", step)).structuredContent;
+  assert.equal(preview.status, "preflight");
+  setupInvoke = {
+    ...step,
+    execute: true,
+    confirmationId: preview.confirmation.id,
+    confirmationPhrase: preview.confirmation.confirmationPhrase,
+    idempotencyKey: key(),
+  };
+  setupResult = (await tool(client, "run_setup_step", setupInvoke)).structuredContent;
+  assert.equal(setupResult.status, "succeeded");
+  assert.equal(setupResult.idempotency.replayed, false);
+});
+// session() verifies owner exit and locator removal before starting a new gateway.
+await session(enabled, async (client) => {
+  const replay = (await tool(client, "run_setup_step", setupInvoke)).structuredContent;
+  assert.equal(replay.status, "replayed");
+  assert.equal(replay.idempotency.replayed, true);
+  assert.deepEqual(replay.result, setupResult.result);
+  const changed = await tool(client, "run_setup_step", { ...setupInvoke, stepId: "prepare" });
+  assert.equal(changed.isError, true);
 });
 const outputs = (
   await readdir(work, { recursive: true, withFileTypes: true })

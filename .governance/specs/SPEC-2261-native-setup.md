@@ -30,3 +30,13 @@ Manifests must explicitly declare setup.nativeSubcommandsSha256 for a
 reviewed native subcommand binary. This pins the approved executable ABI
 independently of step arguments. Refuse interpreter entry points, implicit
 provider selection, unpinned programs and binary drift before launch.
+
+## Stdio SDK restart replay proof
+
+For #2261, use the real SDK stdio transport and generated setup fixture to
+confirm a declared step, close its gateway session, then open a fresh gateway
+on the same workspace and replay the identical confirmed request. Require the
+original result and replay indication, reject reusing its binding with a
+different step, and verify exactly one durable setup effect. Preserve the full
+existing SDK inventory, earlier assertions and unqualified failure evidence.
+This fixture-only test neither changes product behavior nor closes #2261.
