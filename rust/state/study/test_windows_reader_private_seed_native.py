@@ -8,6 +8,7 @@ import types
 import unittest
 from unittest.mock import patch
 import windows_reader_private_seed as orchestrator
+import windows_reader_private_phase as phase
 
 class Info(ctypes.Structure):
     _fields_=[('attributes',wintypes.DWORD),('created',wintypes.FILETIME),('accessed',wintypes.FILETIME),
@@ -22,7 +23,7 @@ class Fn:
 
 class FakeNative:
     def __init__(self,mode):
-        self.mode=mode;self.data={};self.next=10;self.closed=[];self.frees=0;self.parent_security=0
+        self.mode=mode;self.data={};self.paths={};self.next=10;self.closed=[];self.frees=0;self.parent_security=0
         self.sid=ctypes.create_string_buffer(b'owner123');self.acl=ctypes.create_string_buffer(b'\x02\x00\x08\x00\x00\x00\x00\x00');self.sd=ctypes.create_string_buffer(b'descriptor')
         self.kernel=types.SimpleNamespace(**{name:Fn(fn) for name,fn in {
             'CreateFileW':self.create,'WriteFile':self.write,'FlushFileBuffers':lambda *_:mode!='flush',
@@ -31,12 +32,12 @@ class FakeNative:
         self.security=types.SimpleNamespace(**{name:Fn(fn) for name,fn in {
             'GetSecurityInfo':self.security_info,'IsValidSid':lambda *_:mode!='sid',
             'GetLengthSid':lambda *_:8,'IsValidAcl':lambda *_:mode!='acl'}.items()})
-    def create(self,_path,access,share,attrs,disposition,flags,_template):
+    def create(self,path,access,share,attrs,disposition,flags,_template):
         if self.mode=='create':return -1
         if (access,share,disposition,flags)!=(0xC0000000,1,1,0x00200080) or not attrs:raise AssertionError('native arguments')
         supplied=ctypes.cast(attrs,ctypes.POINTER(Attributes)).contents
         if supplied.length!=ctypes.sizeof(Attributes) or supplied.descriptor!=ctypes.addressof(self.sd) or supplied.inherit:raise AssertionError('security attributes')
-        h=self.next;self.next+=1;self.data[h]=b'';return h
+        h=self.next;self.next+=1;self.data[h]=b'';self.paths[Path(path).name]=h;return h
     def write(self,h,buf,size,count,_):
         if self.mode=='write':return False
         self.data[h]=ctypes.string_at(buf,size);ctypes.cast(count,ctypes.POINTER(wintypes.DWORD))[0]=size-(self.mode=='short-write');return True
@@ -59,7 +60,7 @@ class FakeNative:
         return 5 if self.mode=='security' else 0
 
 class NativeSeed(unittest.TestCase):
-    def execute(self,mode):
+    def execute(self,mode,phase_name=None):
         fake=FakeNative(mode);self.last=fake;snapshot=types.ModuleType('windows_snapshot')
         class Chain:
             def __init__(self,path):self.held=[(path,99,(7,9))];self.closed=False
@@ -69,18 +70,26 @@ class NativeSeed(unittest.TestCase):
         snapshot.HeldChain=Chain;snapshot.Info=Info;snapshot.INVALID=-1;snapshot.kernel=fake.kernel;snapshot.security_api=fake.security
         def named(path,_directory):
             if mode=='named-change':return (7,999)
-            return (7,10 if path.name=='state.json' else 11)
+            return (7,fake.paths[path.name])
         snapshot._native_named_identity=named
         with patch.dict(sys.modules,{'windows_snapshot':snapshot}):
             sys.modules.pop('windows_reader_private_seed_native',None)
             native=importlib.import_module('windows_reader_private_seed_native')
             try:
                 with tempfile.TemporaryDirectory() as temp:
-                    orchestrator.create(Path(temp).resolve(),native.Backend)
+                    if phase_name is None:orchestrator.create(Path(temp).resolve(),native.Backend)
+                    else:phase.create(Path(temp).resolve(),phase_name,native.Backend)
             finally:sys.modules.pop('windows_reader_private_seed_native',None)
         return fake
     def test_delegates_expected_native_calls_and_closes(self):
         fake=self.execute('valid');self.assertEqual(fake.closed,[11,10]);self.assertGreaterEqual(fake.frees,5)
+    def test_each_phase_closes_every_created_writer(self):
+        for name in phase.PHASES:
+            with self.subTest(phase=name):
+                fake=self.execute('valid',name)
+                self.assertEqual(len(fake.closed),len(phase.files(name)))
+                self.assertEqual(set(fake.paths),set(phase.files(name)))
+
     def test_close_failure_attempts_both_held_writers(self):
         with self.assertRaises(ValueError):self.execute('close')
         self.assertEqual(self.last.closed,[11,10])

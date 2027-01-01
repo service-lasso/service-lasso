@@ -28,7 +28,8 @@ class FakeParent:
         if self.backend.mode=='parent-change':raise ValueError('private')
     def create(self,name,raw,descriptor):
         self.backend.events.append('create-'+name)
-        if name not in ('state.json','accepted.json') or raw!=seed.RAW:raise ValueError('private')
+        expected=getattr(self.backend,'expected',{'state.json':seed.RAW,'accepted.json':seed.RAW})
+        if name not in expected or raw!=expected[name]:raise ValueError('private')
         if self.backend.mode=='existing':raise FileExistsError('private')
         return FakeFile(self.backend,name,raw)
 

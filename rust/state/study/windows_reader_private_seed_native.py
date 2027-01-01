@@ -85,7 +85,7 @@ class Parent:
     def verify(self):self.chain.verify()
     def descriptor(self):return Security(self.chain.held[-1][1])
     def create(self,name,raw,descriptor):
-        if name not in ('state.json','accepted.json'):raise ValueError('private file unavailable')
+        if name not in ('state.json','accepted.json','candidate.json','journal.json'):raise ValueError('private file unavailable')
         self.verify();return File(self.path/name,raw,descriptor)
 
 class Backend:
