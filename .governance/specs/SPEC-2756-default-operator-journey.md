@@ -602,3 +602,16 @@ identity before returning a held slot. Later recovery is limited to D26; no
 prior completion, namespace authority, sealed execution or launcher behavior
 is implied. Exact code, collision/interruption/failure tests and independent
 review are required before any default wiring.
+
+## D29 · Unwired synchronized slot recovery
+
+A separately reviewed Linux catalog API may consume an observed held selected
+slot, verify it, sync its held selection record, cache directory, bundle and
+namespace, then reverify before returning a distinct recovered-slot type. A
+failed or unavailable sync, changed identity, invalid record or lost lock
+returns no recovered type and cannot authorize use. Sync of these objects does
+not prove prior completion or durability of nested archive bytes. The type may
+not itself launch or expose cache use until separately reviewed composition;
+offline absence remains no-create. Generated success, replacement and injected
+sync-failure controls are required. Namespace ancestry, sealed-image handoff,
+old dispatchers and default journey remain separate gates.
