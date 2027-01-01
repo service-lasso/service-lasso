@@ -1,0 +1,232 @@
+"""Closed SI-15 first-owner diagnostic; generated fixture only."""
+import argparse
+import errno
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parent.parent/'si10'
+sys.path.insert(0, str(ROOT))
+import artifacts
+import containment
+import context
+import network
+import setup
+
+TREE = 'a7c46e5ab81edde3d30034133317b30e0985fb914086b64a3749c1bf0931bf9f'
+STAGES = {'initialization','spawn','owner-ready','service-start','worker-tree','lifecycle',
+          'context','custody-owner','custody-gateway','custody-worker','custody-custodian',
+          'custody-service','primary','cleanup','reap'}
+CATEGORIES = {'none','EPERM','EACCES','ENOENT','EEXIST','EINVAL','ENOSPC','timeout',
+              'owner-context','owner-tree','service-identity','custody-incomplete',
+              'identity-exited','image-changed','context-changed','tree-changed',
+              'tree-context','exit-unverified','launcher-refused','other'}
+LABELS = {'owner_context':'owner-context','owner_tree':'owner-tree',
+          'service_identity':'service-identity','owner_custody_incomplete':'custody-incomplete',
+          'owner_identity_exited':'identity-exited','owner_image_changed':'image-changed',
+          'owner_context_changed':'context-changed','owner_tree_changed':'tree-changed',
+          'owner_tree_context':'tree-context','observed_owner_exit_unverified':'exit-unverified',
+          'initialization_refused':'launcher-refused'}
+ERRNOS = {errno.EPERM:'EPERM', errno.EACCES:'EACCES', errno.ENOENT:'ENOENT',
+          errno.EEXIST:'EEXIST', errno.EINVAL:'EINVAL', errno.ENOSPC:'ENOSPC'}
+MAX = 8192
+
+
+def category(error):
+    if isinstance(error, (TimeoutError, subprocess.TimeoutExpired)):
+        return 'timeout'
+    if isinstance(error, OSError):
+        return ERRNOS.get(error.errno, 'other')
+    if isinstance(error, ValueError):
+        return LABELS.get(str(error), 'other')
+    return 'other'
+
+
+def validate_events(raw):
+    if len(raw) > MAX: raise ValueError('events unavailable')
+    result=[]
+    for line in raw.splitlines():
+        row=json.loads(line)
+        if (not isinstance(row, dict) or set(row) != {'stage','outcome','category'} or
+                row['stage'] not in STAGES or row['outcome'] not in ('passed','failed') or
+                row['category'] not in CATEGORIES or
+                (row['outcome']=='passed') != (row['category']=='none')):
+            raise ValueError('event unavailable')
+        result.append(row)
+    if len(result)>64: raise ValueError('events unavailable')
+    return result
+
+
+def summarize(events, containment_status, target):
+    if containment_status not in ('completed','timeout','failed','invalid','unavailable'):
+        raise ValueError('containment unavailable')
+    primary=[row for row in events if row['stage']=='primary']
+    cleanup=[row for row in events if row['stage']=='cleanup']
+    reap=[row for row in events if row['stage']=='reap']
+    if len(primary)>1 or len(cleanup)>1 or len(reap)>1:
+        raise ValueError('duplicate stage')
+    cleanup_status='unverified'
+    if ((cleanup and cleanup[0]['outcome']=='failed') or
+            (reap and reap[0]['outcome']=='failed')):
+        cleanup_status='failed'
+    elif cleanup and reap and cleanup[0]['outcome']=='passed' and reap[0]['outcome']=='passed':
+        cleanup_status='reaped'
+    complete=(containment_status=='completed' and len(primary)==1 and cleanup_status=='reaped')
+    return {'schema':'service-lasso.si15.v1','qualified':False,'target':target,
+            'scope':'initialization-and-first-owner',
+            'outcome':'observed' if complete else 'partial' if events else 'unavailable',
+            'containment':containment_status,'cleanup':cleanup_status,'events':events}
+
+
+def verify_tree():
+    h=hashlib.sha256()
+    for file in sorted(ROOT.iterdir(),key=lambda item:item.name):
+        if not file.is_file() or file.is_symlink(): raise ValueError('source unavailable')
+        h.update(file.name.encode('ascii')+b'\0'+hashlib.sha256(file.read_bytes()).digest())
+    if h.hexdigest()!=TREE: raise ValueError('source unavailable')
+
+
+def observe(source, fixture, zip_bytes, build_record, target):
+    verify_tree()
+    pins=artifacts.pins(ROOT/'pins.json')
+    host=pins['targets'][target]
+    temp=Path(os.environ['RUNNER_TEMP'])
+    if not temp.is_absolute() or temp.is_symlink() or not temp.is_dir():
+        raise ValueError('temporary root unavailable')
+    root=Path(tempfile.mkdtemp(prefix='si15-generated-',dir=temp))
+    home=setup.prepare(source,fixture,root,zip_bytes,host,target,build_record)
+    executable=home/'service-lasso'
+    env={'HOME':str(home),'TMPDIR':str(home/'tmp'),'PATH':'','TERM':'xterm-256color'}
+    sys.path.insert(0,str(Path(source)/'rust/acceptance'))
+    import owner
+    with Path(fixture).open('rb') as binary:
+        images=dict(host['core']['images'],fixture=hashlib.file_digest(binary,'sha256').hexdigest())
+    reader,writer=os.pipe2(os.O_CLOEXEC|os.O_NONBLOCK)
+
+    def emit(stage,outcome,error=None):
+        if stage not in STAGES: return
+        item={'stage':stage,'outcome':outcome,'category':'none' if outcome=='passed' else category(error)}
+        try: os.write(writer,json.dumps(item,separators=(',',':')).encode()+b'\n')
+        except OSError: pass
+
+    def tracked(stage, function):
+        def wrapper(*args,**kwargs):
+            try: result=function(*args,**kwargs)
+            except BaseException as error:
+                emit(stage,'failed',error)
+                raise
+            emit(stage,'passed')
+            return result
+        return wrapper
+
+    original_spawn=owner.subprocess.Popen
+    original_ready,original_request=owner.ready,owner.request
+    original_worker,original_lifecycle=owner.worker,owner.lifecycle
+    original_hold,original_matches=owner.Custody.hold,context.BoundContext.matches
+
+    def held(custody,pid,role,image):
+        label='custody-'+role
+        return tracked(label,original_hold)(custody,pid,role,image)
+
+    def matched(bound,pid):
+        result=original_matches(bound,pid)
+        emit('context','passed' if result else 'failed',None)
+        return result
+
+    def callback(_gate):
+        first=None
+        try:
+            try:
+                with tempfile.TemporaryFile(dir=root) as diagnostic:
+                    init=subprocess.run([str(executable),'init-fresh-operator-cache'],cwd=home,env=env,
+                                        input=b'',stdout=subprocess.DEVNULL,stderr=diagnostic,
+                                        timeout=20,preexec_fn=network.drop_exec_privileges)
+                    diagnostic.seek(0)
+                    closed=diagnostic.read(4097)
+                if len(closed)>4096: raise ValueError('initialization')
+                if init.returncode:
+                    if b'Fresh cache initialization failed.' in closed:
+                        raise ValueError('initialization_refused')
+                    raise ValueError('initialization')
+            except BaseException as error:
+                emit('initialization','failed',error)
+                raise
+            emit('initialization','passed')
+            owner.subprocess.Popen=tracked('spawn',original_spawn)
+            owner.ready=tracked('owner-ready',original_ready)
+            owner.request=tracked('service-start',original_request)
+            owner.worker=tracked('worker-tree',original_worker)
+            owner.lifecycle=tracked('lifecycle',original_lifecycle)
+            owner.Custody.hold=held
+            context.BoundContext.matches=matched
+            first=owner.OwnedRuntime(executable,home,env,images,context.BoundContext())
+            first.start()
+            emit('primary','passed')
+        except BaseException as error:
+            emit('primary','failed',error)
+        finally:
+            if first is not None:
+                try:
+                    first.close()
+                except BaseException as error:
+                    emit('cleanup','failed',error)
+                else:
+                    emit('cleanup','passed')
+                    try: containment.reap_to_empty(20)
+                    except BaseException as error: emit('reap','failed',error)
+                    else: emit('reap','passed')
+        return {'schema':'service-lasso.si10.v1','qualified':False,'target':target,
+                'outcome':'unavailable','stage':'first-owner','cleanup':'unverified'}
+
+    containment_status='unavailable'
+    expected={'schema':'service-lasso.si10.v1','qualified':False,'target':target,
+              'outcome':'unavailable','stage':'first-owner','cleanup':'unverified'}
+    try:
+        result=containment.run_init(callback,timeout=120)
+        containment_status='completed' if result==expected else 'invalid'
+    except TimeoutError:
+        containment_status='timeout'
+    except BaseException:
+        containment_status='failed'
+    finally:
+        os.close(writer)
+    data=bytearray()
+    try:
+        while True:
+            try: part=os.read(reader,MAX+1-len(data))
+            except BlockingIOError: break
+            if not part: break
+            data.extend(part)
+            if len(data)>MAX: raise ValueError('events unavailable')
+    finally:
+        os.close(reader)
+    events=validate_events(bytes(data))
+    return summarize(events,containment_status,target)
+
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--source',required=True)
+    parser.add_argument('--fixture',required=True)
+    parser.add_argument('--artifact-zip',required=True)
+    parser.add_argument('--build-record',required=True)
+    parser.add_argument('--target',required=True,choices=('linux-x64','linux-arm64'))
+    args=parser.parse_args()
+    archive=Path(args.artifact_zip)
+    if archive.is_symlink() or not archive.is_file() or archive.stat().st_size>artifacts.MAX_ARCHIVE:
+        raise ValueError('archive unavailable')
+    result=observe(Path(args.source),Path(args.fixture),archive.read_bytes(),
+                   json.loads(Path(args.build_record).read_bytes()),args.target)
+    print(json.dumps(result,sort_keys=True))
+    if result['outcome']!='observed': raise SystemExit(1)
+
+
+if __name__=='__main__':
+    try: main()
+    except Exception:
+        print(json.dumps({'schema':'service-lasso.si15.v1','qualified':False,'outcome':'unavailable'},sort_keys=True))
+        raise SystemExit(1)
