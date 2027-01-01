@@ -7,7 +7,28 @@ from unittest.mock import patch
 
 @unittest.skipUnless(os.name == "nt", "Windows native handles")
 class WindowsSnapshot(unittest.TestCase):
+    def _check_identity_representations(self):
+        import windows_snapshot
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); (root / "member").write_bytes(b"fixture")
+            windows_snapshot.snapshot(root)
+            original = Path.lstat
+            class AlternateIdentity:
+                def __init__(self, value): self.value = value
+                def __getattr__(self, name): return getattr(self.value, name)
+                @property
+                def st_dev(self): return self.value.st_dev + 0x100000000
+                @property
+                def st_ino(self): return self.value.st_ino + 0x10000000000000000
+            def alternate(path, *args, **kwargs):
+                return AlternateIdentity(original(path, *args, **kwargs))
+            with patch.object(Path, "lstat", alternate):
+                windows_snapshot.snapshot(root)
+                with windows_snapshot.HeldChain(root) as held:
+                    held.verify()
+
     def test_hardlink_and_preopened_writer_refuse(self):
+        self._check_identity_representations()
         import windows_snapshot
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp); member = root / "member"

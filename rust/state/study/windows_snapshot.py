@@ -31,6 +31,35 @@ class Info(ctypes.Structure):
                 ("index_low", wintypes.DWORD)]
 
 
+def _native_named_identity(path, directory):
+    # Compare like with like: CPython may expose FileIdInfo identities while
+    # GetFileInformationByHandle exposes legacy volume/index fields.
+    flags = 0x00200000 | (0x02000000 if directory else 0)
+    handle = kernel.CreateFileW(str(path), 0x00000080, 7, None, 3, flags, None)
+    if not handle or handle == INVALID:
+        raise ValueError("fixture named identity")
+    try:
+        row = Info()
+        if (not kernel.GetFileInformationByHandle(handle, ctypes.byref(row))
+                or row.attributes & 0x400 or bool(row.attributes & 0x10) != directory
+                or (not directory and row.links != 1)):
+            raise ValueError("fixture named identity")
+        index = (row.index_high << 32) | row.index_low
+        if not index:
+            raise ValueError("fixture named identity")
+        return row.volume, index
+    finally:
+        if not kernel.CloseHandle(handle):
+            raise ValueError("fixture handle close")
+
+
+def _same_python_identity(before, after):
+    return (before.st_ino and after.st_ino and
+            (before.st_dev, before.st_ino) == (after.st_dev, after.st_ino) and
+            not getattr(before, "st_file_attributes", 0) & 0x400 and
+            not getattr(after, "st_file_attributes", 0) & 0x400)
+
+
 def snapshot(root):
     root = Path(root)
     if not root.is_absolute(): raise ValueError("fixture root")
@@ -53,13 +82,16 @@ def snapshot(root):
     def identity(row):
         return (row.volume, row.index_high, row.index_low, row.attributes, row.links, row.size_high, row.size_low,
                 row.written.dwHighDateTime, row.written.dwLowDateTime)
-    def matches_info(named, row):
-        file_index = (row.index_high << 32) | row.index_low
-        if (not named.st_ino or named.st_dev != row.volume or named.st_ino != file_index
-                or getattr(named, "st_file_attributes", 0) & 0x400):
+    def matches_info(path, named, row, directory):
+        # Python identities compare only with Python identities; held and
+        # freshly named Windows handles compare only with the same Win32 API.
+        if not _same_python_identity(named, path.lstat()):
             raise ValueError("fixture named identity")
-    def matches_named(path, row):
-        matches_info(path.lstat(), row)
+        expected = (row.volume, (row.index_high << 32) | row.index_low)
+        if not expected[1] or _native_named_identity(path, directory) != expected:
+            raise ValueError("fixture named identity")
+    def matches_named(path, row, directory):
+        matches_info(path, path.lstat(), row, directory)
     def descriptor(handle):
         owner, dacl, sd = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
         try:
@@ -83,8 +115,8 @@ def snapshot(root):
         return digest.hexdigest()
     def visit(path, rel, expected):
         directory, row = open_held(path, True)
-        matches_info(expected, row)
-        matches_named(path, row)
+        matches_info(path, expected, row, True)
+        matches_named(path, row, True)
         security_before = descriptor(directory)
         result[rel] = ("directory", identity(row), security_before, None)
         with os.scandir(path) as scan:
@@ -99,18 +131,18 @@ def snapshot(root):
                 visit(item, child_rel, before)
             elif stat.S_ISREG(before.st_mode):
                 handle, row = open_held(item, False)
-                matches_info(before, row)
-                matches_named(item, row)
+                matches_info(item, before, row, False)
+                matches_named(item, row, False)
                 size = (row.size_high << 32) | row.size_low
                 if size != before.st_size: raise ValueError("fixture file changed")
-                security_before = descriptor(handle)
+                file_security = descriptor(handle)
                 digest = content(handle, size)
                 after = Info()
                 if (not kernel.GetFileInformationByHandle(handle, ctypes.byref(after))
-                        or identity(after) != identity(row) or descriptor(handle) != security_before):
+                        or identity(after) != identity(row) or descriptor(handle) != file_security):
                     raise ValueError("fixture file changed")
-                matches_named(item, after)
-                result[child_rel] = ("file", identity(after), security_before, digest)
+                matches_named(item, after, False)
+                result[child_rel] = ("file", identity(after), file_security, digest)
             else:
                 raise ValueError("fixture member type")
             after = item.lstat()
@@ -122,15 +154,15 @@ def snapshot(root):
         if (not kernel.GetFileInformationByHandle(directory, ctypes.byref(after))
                 or identity(after) != identity(row) or descriptor(directory) != security_before):
             raise ValueError("fixture directory changed")
-        matches_named(path, after)
+        matches_named(path, after, True)
     try:
         # Hold every named ancestor without delete sharing; a final-component
         # no-follow flag alone does not protect intermediate reparse points.
         for ancestor in reversed(root.parents):
             expected = ancestor.lstat()
             handle, info = open_held(ancestor, True)
-            matches_info(expected, info)
-            matches_named(ancestor, info)
+            matches_info(ancestor, expected, info, True)
+            matches_named(ancestor, info, True)
         visit(root, ".", root.lstat())
         return result
     finally:
@@ -168,8 +200,9 @@ class HeldChain:
     @staticmethod
     def _match(path, expected, named=None):
         value = named if named is not None else path.lstat()
-        if (not value.st_ino or (value.st_dev, value.st_ino) != expected
-                or not stat.S_ISDIR(value.st_mode) or getattr(value, "st_file_attributes", 0) & 0x400):
+        if (not stat.S_ISDIR(value.st_mode) or
+                not _same_python_identity(value, path.lstat()) or
+                _native_named_identity(path, True) != expected):
             raise ValueError("fixture chain changed")
     def verify(self):
         for path, handle, expected in self.held:
