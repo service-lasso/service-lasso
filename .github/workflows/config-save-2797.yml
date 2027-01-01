@@ -1,0 +1,46 @@
+name: Generated configuration save diagnostic
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - rust/acceptance/config_save_2797/**
+      - .github/workflows/config-save-2797.yml
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: candidate
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: 5fae004d61127b7d7f369d9d27627dcb163950b5
+          path: pinned
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22.23.2'
+      - name: Validate closed receipt controls
+        shell: bash
+        run: python -B -m unittest discover -s candidate/rust/acceptance/config_save_2797 -p 'test_*.py'
+      - name: Observe one generated save
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -B candidate/rust/acceptance/config_save_2797/run.py pinned > "$RUNNER_TEMP/config-save-receipt.json"
+          cat "$RUNNER_TEMP/config-save-receipt.json"
+      - name: Preserve closed receipt
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: config-save-${{ matrix.os }}
+          path: ${{ runner.temp }}/config-save-receipt.json
+          if-no-files-found: warn
