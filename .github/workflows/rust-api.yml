@@ -75,6 +75,8 @@ jobs:
       - name: Prove terminal commands, cancellation, owner loss and replay
         shell: bash
         run: python -B rust/api/tests/commands.py "$CARGO_TARGET_DIR/debug"
+      - name: Check direct crash fixture custody controls
+        run: python -B rust/api/tests/test_cooperative_direct_checkpoint.py
       - name: Prove cooperative command ownership and retention
         shell: bash
         run: |

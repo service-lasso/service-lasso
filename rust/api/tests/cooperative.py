@@ -47,6 +47,9 @@ admin, observer = (secrets.token_hex(32) for _ in range(2))
 private = secrets.token_hex(24)
 owner = None
 job = None
+direct_processes = None
+direct_marker = None
+direct_checkpoint_verified = False
 
 
 def tool(name):
@@ -356,8 +359,18 @@ try:
             [sys.executable, "-B", "-c", "import pathlib,sys; sys.stdin.buffer.read(1); pathlib.Path(sys.argv[1]).write_bytes(b'controlled')", str(marker)],
             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
+    if not observed and not windows_observed:
+        from cooperative_direct_checkpoint import Marker, Processes
+        direct_processes = Processes(owner, {
+            "api": tool("api"), "custodian": tool("process-custodian"), "fixture": program,
+        })
+        direct_marker = Marker(state / "services/run/demo/action-custody.lock")
     stop(crash=True)
+    direct_deadline = time.monotonic() + 10
     until(lambda: not listening())
+    if direct_processes is not None:
+        direct_processes.wait(direct_deadline)
+        direct_marker.verify(b"")
     if windows_observed:
         job.wait_empty()
         print(json.dumps({"fixtureJobEmpty": True}), flush=True)
@@ -414,7 +427,13 @@ try:
         print(json.dumps({"fixtureDescendantsReaped": reaped}), flush=True)
     # A direct crash leaves the native-instance locator. The current owner
     # requires supervised continuation and refuses direct reopen unchanged.
+    if direct_marker is not None:
+        from cooperative_direct_checkpoint import full_tree
+        direct_marker.verify(b"")
+        full_before = full_tree(work)
     before = {str(p.relative_to(work)): p.read_bytes() for p in work.rglob("*") if p.is_file()}
+    if direct_marker is not None:
+        direct_marker.verify(b"")
     check = subprocess.run([tool("gateway"), work, catalog, tool("process-custodian"), tool("api")], env=env, cwd=root, input=b"", capture_output=True, timeout=12)
     assert check.returncode and b'"ready"' not in check.stdout and b"legacy state requires migration" in check.stderr
     after = {str(p.relative_to(work)): p.read_bytes() for p in work.rglob("*") if p.is_file()}
@@ -430,6 +449,16 @@ try:
         changed.update(k for k in before.keys() & after.keys() if before[k] != after[k])
         print(json.dumps({"treeDifferenceCategories": sorted({category(k) for k in changed})}), file=sys.stderr)
     assert after == before
+    if direct_marker is not None:
+        from cooperative_direct_checkpoint import same_tree
+        same_tree(before, after)
+        same_tree(full_before, full_tree(work))
+        direct_marker.verify(b"")
+        direct_checkpoint_verified = True
+        direct_marker.close()
+        direct_marker = None
+        direct_processes.close()
+        direct_processes = None
     assert not listening() and effects.read_bytes() == b"x"
     if previous:
         work.rename(root / "post-migration")
@@ -450,6 +479,7 @@ try:
                 "dependentEffects": 1,
                 "cancelledTree": True,
                 "ownerLossDirectReopenRefused": True,
+                "directCheckpointVerified": direct_checkpoint_verified,
                 "supervisedContinuation": "not-exercised",
                 "priorLedgerRefused": True,
                 "missingLedgerRefused": True,
@@ -457,6 +487,10 @@ try:
         )
     )
 except BaseException:
+    if direct_marker is not None:
+        direct_marker.close()
+    if direct_processes is not None:
+        direct_processes.close()
     if windows_observed:
         if job is not None and job.job is not None:
             try:
