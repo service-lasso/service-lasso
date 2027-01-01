@@ -5,18 +5,27 @@ from contextlib import ExitStack
 from pathlib import Path
 
 import windows_tool_lifetime as lifetime
-from windows_owned_members import observe, image, member
+from windows_owned_members import observe, image, member, ImageQueryFailure
 from windows_linker_timing import TimedJob, elapsed_ms
 from windows_signed_cargo_identity import HeldPath, hold_directory_chain
 
 
-def live_image(item):
+def live_image(item, diagnostic=None):
     """An exited held member cannot become a linker witness."""
     try:
         return image(item.handle)
-    except ValueError:
-        if item.exited(0):
+    except ValueError as error:
+        category = error.category if isinstance(error, ImageQueryFailure) else "unavailable"
+        try:
+            exited = item.exited(0)
+        except BaseException:
+            if diagnostic is not None:
+                diagnostic["imageDetail"] = ("unavailable", category)
+            raise
+        if exited:
             return None
+        if diagnostic is not None:
+            diagnostic["imageDetail"] = ("live", category)
         raise
 
 
@@ -67,12 +76,12 @@ def run(profile, host, compiler, root, source_revision, run_id, attempt, expecte
                     stage = "member-check"
                     if profile == "lld-link" and not witness and not item.exited(0) and member(item.handle, current_job):
                         stage = "member-image"
-                        first = live_image(item)
+                        first = live_image(item, diagnostic)
                         stage = "member-check"
                         if (first is not None and os.path.normcase(os.path.normpath(first)) == os.path.normcase(os.path.normpath(str(expected_linker)))
                                 and not item.exited(0) and member(item.handle, current_job)):
                             stage = "member-image"
-                            if live_image(item) == first:
+                            if live_image(item, diagnostic) == first:
                                 stage = "linker-identity"
                                 expected_handle.verify()
                                 witness.append(item); keep = True

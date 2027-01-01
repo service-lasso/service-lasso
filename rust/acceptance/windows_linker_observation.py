@@ -30,3 +30,35 @@ def write(path, row):
     with path.open('x',encoding='utf-8',newline='\n') as output:
         json.dump(row,output,separators=(',',':')); output.flush(); os.fsync(output.fileno())
     if json.loads(path.read_bytes()) != row: raise ValueError('observation attribution unavailable')
+
+IMAGE_ERRORS = {'no-error','access-denied','invalid-handle','invalid-parameter','partial-copy','other','unavailable'}
+IMAGE_STATES = {'live','unavailable'}
+
+
+def image_category(code):
+    return {0:'no-error',5:'access-denied',6:'invalid-handle',87:'invalid-parameter',299:'partial-copy'}.get(code,'other')
+
+
+def make_image_detail(primary, member_state, image_error):
+    if (type(primary) is not dict or primary.get('stage')!='member-image'
+            or member_state not in IMAGE_STATES or image_error not in IMAGE_ERRORS):
+        raise ValueError('image attribution unavailable')
+    # Revalidate the entire primary closed receipt, including its identity.
+    result={'failure':'observation','host':primary.get('host'),'testSourceRevision':primary.get('testSourceRevision'),
+            'runId':primary.get('runId'),'runAttempt':primary.get('runAttempt')}
+    if make(primary.get('host'),primary.get('testSourceRevision'),primary.get('runId'),primary.get('runAttempt'),result,'member-image') != primary:
+        raise ValueError('image attribution unavailable')
+    return dict(primary, schema='service-lasso.linker-image-detail.v1',memberState=member_state,imageError=image_error)
+
+
+def write_image_detail(path, row):
+    if type(row) is not dict or set(row)!={'schema','qualified','host','testSourceRevision','runId','runAttempt','profile','failure','stage','memberState','imageError'}:
+        raise ValueError('image attribution unavailable')
+    primary={key:value for key,value in row.items() if key not in ('memberState','imageError')}
+    primary['schema']='service-lasso.linker-observation.v1'
+    if make_image_detail(primary,row['memberState'],row['imageError']) != row:
+        raise ValueError('image attribution unavailable')
+    path=Path(path)
+    with path.open('x',encoding='utf-8',newline='\n') as output:
+        json.dump(row,output,separators=(',',':')); output.flush(); os.fsync(output.fileno())
+    if json.loads(path.read_bytes()) != row: raise ValueError('image attribution unavailable')

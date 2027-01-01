@@ -443,3 +443,14 @@ identity or uncertain cleanup must still refuse. Preserve all existing Job,
 image, timing and witness gates; exercise exited, live, unknown and successful
 held-witness controls. The earlier failure remains separate evidence and its
 cause is not established by the boundary alone.
+
+The subsequent ARM64 comparison run 53108439303 again refused alternative
+observation at member-image after the exited-member handling; its default case
+again exceeded 120 seconds and both owned Jobs were abort-verified. A separate
+closed diagnostic may record the image query's immediate Windows error category
+and whether the same held member is still live or its exit state unavailable.
+Use fixed buckets only, never an exact error number, image path, process ID,
+raw exception or output. Emit only with an existing member-image refusal and
+bind to the exact host, revision, run, attempt and alternative profile. Preserve
+all existing exceptions, acceptance, identity and cleanup gates. The prior
+receipt does not establish why the image query failed.

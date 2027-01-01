@@ -45,7 +45,7 @@ class LinkerCase(unittest.TestCase):
             fake_lifetime.run = run
             modules = {"windows_tool_lifetime": fake_lifetime,
                        "windows_owned_members": types.SimpleNamespace(observe=observe, image=lambda handle: str(linker),
-                                                                        member=lambda handle, job: True)}
+                                                                        member=lambda handle, job: True, ImageQueryFailure=type("ImageQueryFailure",(ValueError,),{}))}
             with patch.dict(sys.modules, modules):
                 sys.modules.pop("windows_linker_case", None)
                 module = importlib.import_module("windows_linker_case")
@@ -97,6 +97,16 @@ class LinkerCase(unittest.TestCase):
                 with patch.object(module, "image", side_effect=ValueError("private")):
                     with self.assertRaises(ValueError): module.live_image(Live())
                     with self.assertRaises(OSError): module.live_image(Unknown())
+                class QueryError(ValueError):
+                    category='access-denied'
+                with patch.object(module, 'ImageQueryFailure', QueryError), \
+                     patch.object(module, 'image', side_effect=QueryError('private')):
+                    detail={}
+                    with self.assertRaises(QueryError): module.live_image(Live(), detail)
+                    self.assertEqual(detail, {'imageDetail':('live','access-denied')})
+                    detail={}
+                    with self.assertRaises(OSError): module.live_image(Unknown(), detail)
+                    self.assertEqual(detail, {'imageDetail':('unavailable','access-denied')})
                 sys.modules.pop("windows_linker_case", None)
 
 
@@ -132,7 +142,7 @@ class LinkerCase(unittest.TestCase):
                     raise AssertionError('injected failure accepted')
                 fake.run=run
                 modules={'windows_tool_lifetime':fake,
-                         'windows_owned_members':types.SimpleNamespace(observe=observe,image=image,member=member)}
+                         'windows_owned_members':types.SimpleNamespace(observe=observe,image=image,member=member,ImageQueryFailure=type('ImageQueryFailure',(ValueError,),{}))}
                 with patch.dict(sys.modules,modules):
                     sys.modules.pop('windows_linker_case',None)
                     module=importlib.import_module('windows_linker_case')
@@ -144,7 +154,8 @@ class LinkerCase(unittest.TestCase):
                     else:
                         row,_,_,_=module.run('lld-link','win32-x64',compiler,root,'a'*40,'123','1',linker,Expected(),diagnostic)
                         self.assertEqual(row['failure'],'observation')
-                    self.assertEqual(diagnostic,{'stage':expected})
+                    self.assertEqual(diagnostic.get('stage'),expected)
+                    if failing=='image': self.assertEqual(diagnostic.get('imageDetail'),('live','unavailable'))
                     sys.modules.pop('windows_linker_case',None)
 
 if __name__ == "__main__": unittest.main()

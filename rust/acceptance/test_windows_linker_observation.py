@@ -23,4 +23,22 @@ class ClosedAttribution(unittest.TestCase):
                 diagnostic.make('win32-arm64','a'*40,'123','1',dict(RESULT,**{field:'other'}),'member-image')
 
 
+    def test_image_detail_is_closed_and_bound_to_primary(self):
+        expected={0:'no-error',5:'access-denied',6:'invalid-handle',87:'invalid-parameter',299:'partial-copy',1234:'other'}
+        for code, category in expected.items():
+            self.assertEqual(diagnostic.image_category(code),category)
+        primary=diagnostic.make('win32-arm64','a'*40,'123','1',RESULT,'member-image')
+        for state in diagnostic.IMAGE_STATES:
+            for category in diagnostic.IMAGE_ERRORS:
+                row=diagnostic.make_image_detail(primary,state,category)
+                with tempfile.TemporaryDirectory() as root:
+                    diagnostic.write_image_detail(Path(root)/'image.json',row)
+        for state, category in (('exited','other'),('live','C:/private')):
+            with self.assertRaises(ValueError): diagnostic.make_image_detail(primary,state,category)
+        altered=dict(primary,stage='member-check')
+        with self.assertRaises(ValueError): diagnostic.make_image_detail(altered,'live','other')
+        altered=dict(primary,runId='private')
+        with self.assertRaises(ValueError): diagnostic.make_image_detail(altered,'live','other')
+
+
 if __name__ == '__main__': unittest.main()

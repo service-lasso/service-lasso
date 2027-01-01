@@ -5,6 +5,7 @@ from pathlib import PureWindowsPath
 
 from windows_owned_job import query, in_job
 from windows_member_schema import CLASSES
+from windows_linker_observation import image_category
 from windows_process_handles import open_process, close_handle, image_name, wait, QUERY, SYNCHRONIZE
 
 NAMES = {name + ".exe": name for name in ("cargo", "rustup", "rustc", "link", "cl", "mspdbsrv", "vctip",
@@ -32,10 +33,16 @@ def member(handle, job):
     return bool(in_job(handle, job.handle, ctypes.byref(answer)) and answer.value)
 
 
+class ImageQueryFailure(ValueError):
+    def __init__(self, code):
+        super().__init__("member image unavailable")
+        self.category = image_category(code)
+
+
 def image(handle):
     buf = ctypes.create_unicode_buffer(32768); size = wintypes.DWORD(len(buf))
     if not image_name(handle, 0, buf, ctypes.byref(size)):
-        raise ValueError("member image unavailable")
+        raise ImageQueryFailure(ctypes.get_last_error())
     return buf.value
 
 

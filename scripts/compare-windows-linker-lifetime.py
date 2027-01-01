@@ -76,6 +76,10 @@ def run(host, baseline_path, alternative_path, comparison_path):
             row = windows_linker_observation.make(host, source_revision, run_id, attempt, alternate,
                                                    observation.get("stage", "unavailable"))
             windows_linker_observation.write(Path(os.environ["RUNNER_TEMP"]) / "linker-observation.json", row)
+            if row["stage"] == "member-image":
+                state, error = observation.get("imageDetail", ("unavailable", "unavailable"))
+                detail = windows_linker_observation.make_image_detail(row, state, error)
+                windows_linker_observation.write_image_detail(Path(os.environ["RUNNER_TEMP"]) / "linker-image-detail.json", detail)
         if alternate["cleanup"] not in {"natural-empty", "abort-verified"} or alternate["fixtureDisposition"] != "removed":
             raise ValueError("alternative cleanup unverified")
         alternative_root.rmdir()
