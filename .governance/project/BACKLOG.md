@@ -90,6 +90,7 @@ Development #2529 under #2379 covers protected prefix recovery in SPEC-2529 P1-P
 - #2251 — Delivered in #2281 (`72d28e38`): SPEC-2202 R5.2251 authenticated native workflow runs and declared UTC schedules; remaining calendar integration is #2279.
 
 
+Development #2539 under #2272 covers diagnostics redaction in SPEC-2539 C1-C2.
 Development #2537 under #2379 covers staging repeat verification in SPEC-2537 C1-C2.
 
 
@@ -129,6 +130,10 @@ Development #2498 under #2274 covers stateless MCP HTTP reconnect evidence in SP
 - #2188 · SPEC-2185 R3 · Disposable supervisor and continuity tests.
 - #2193 · SPEC-2193 DIAG-1..5 · Closed staging failure boundaries and exact archive assertions; shared prerequisite for #2302/#2331.
 - #2689 · SPEC-2689 P1–P2 · Closed PTY helper download observations in required Linux staging.
+
+
+Development #2501 under #2274 covers bounded HTTP connection custody in SPEC-2501 C1-C2.
+
 
 - #2173 · SPEC-2173 / SPEC-2089 · Admit paired Rust TUI release 2026.12.20-124c24d.
 
