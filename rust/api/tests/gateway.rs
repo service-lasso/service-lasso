@@ -7,6 +7,9 @@ use std::{
     process::{Command, Stdio},
     time::Duration,
 };
+#[cfg(windows)]
+#[path = "support/certificate_private.rs"]
+mod certificate_private;
 const ADMIN: &str = "isolated-test-owner-00000000000000000000";
 const OBSERVER: &str = "isolated-test-observer-00000000000000000";
 fn tool(name: &str) -> std::path::PathBuf {
@@ -351,6 +354,84 @@ fn exercise(near_limit: bool) {
             .get(&key)
             .is_none()
     );
+}
+
+#[test]
+fn native_certificate_inventory_http_contract() {
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path().join("workspace");
+    drop(lasso_state::create_private_workspace(&workspace).unwrap());
+    let provider = dir.path().join("services/@localcert");
+    #[cfg(windows)]
+    let fixture = {
+        let anchor = dir.path().join("fixture-anchor");
+        let owner = lasso_state::create_private_workspace(&anchor).unwrap();
+        let fixture = certificate_private::Fixture::new(&anchor).unwrap();
+        drop(fixture.directory(&dir.path().join("services")).unwrap());
+        drop(fixture.directory(&provider).unwrap());
+        drop(fixture.directory(&provider.join("data")).unwrap());
+        assert!(fixture.directory(&provider).is_err());
+        (owner, fixture)
+    };
+    #[cfg(not(windows))]
+    fs::create_dir_all(provider.join("data")).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&provider, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::set_permissions(provider.join("data"), fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    fs::write(provider.join("service.json"), json!({"id":"@localcert","name":"Local certificates","executable":tool("fixture"),"args":["sleep"]}).to_string()).unwrap();
+    #[cfg(not(windows))]
+    fs::write(
+        provider.join("data/mkcert.pem"),
+        include_bytes!("fixtures/operator-certificate.pem"),
+    )
+    .unwrap();
+    #[cfg(windows)]
+    {
+        let path = provider.join("data/mkcert.pem");
+        fixture
+            .1
+            .file(&path, include_bytes!("fixtures/operator-certificate.pem"))
+            .unwrap();
+        assert!(fixture.1.file(&path, b"changed").is_err());
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            include_bytes!("fixtures/operator-certificate.pem")
+        );
+    }
+    #[cfg(unix)]
+    fs::set_permissions(
+        provider.join("data/mkcert.pem"),
+        std::os::unix::fs::PermissionsExt::from_mode(0o600),
+    )
+    .unwrap();
+    match lasso_state::CertificateKind::Leaf.inspect(&provider, |_| Some(())) {
+        Ok(()) => {}
+        Err(lasso_state::Error::Owner) => panic!("generated certificate fixture owner unavailable"),
+        Err(_) => panic!("generated certificate fixture reader unavailable"),
+    }
+    #[cfg(windows)]
+    drop(fixture);
+    let (mut owner, host) = launch(dir);
+    let path = "/api/operator/v2/certificates";
+    send(&host, path, "", "", "", 401);
+    send(&host, &format!("{path}?unexpected=1"), ADMIN, "", "", 400);
+    for role in [ADMIN, OBSERVER] {
+        let result = send(&host, path, role, "", "", 200);
+        assert_eq!(result["contractVersion"], "service-lasso-operator.v2");
+        let rows = result["data"]["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_ne!(rows[0]["status"], "unavailable");
+        assert_eq!(rows[1]["status"], "unavailable");
+        assert_eq!(rows[0].as_object().unwrap().len(), 4);
+    }
+    let v1 = send(&host, "/api/v1/trust/certificates", ADMIN, "", "", 200);
+    assert!(v1["certificates"].is_array());
+    let services = send(&host, "/api/v1/trust/services", ADMIN, "", "", 200);
+    assert!(services["services"].is_array());
+    assert!(owner.close());
 }
 
 fn launch(dir: tempfile::TempDir) -> (Owner, String) {

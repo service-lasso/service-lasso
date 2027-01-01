@@ -5,6 +5,8 @@
 mod command_custody;
 pub use command_custody::CommandCustody;
 mod broker;
+mod certificate;
+pub use certificate::CertificateKind;
 mod io;
 mod json;
 mod legacy;
