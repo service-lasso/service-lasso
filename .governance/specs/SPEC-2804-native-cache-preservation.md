@@ -71,3 +71,10 @@ its evidence. The test is limited to an exclusive generated runner root with no
 unmanaged writers. Child probes must use a capability inherited from the held
 generated root, not accept a caller-selected path; a direct invocation without
 that capability must refuse and leave an existing root untouched.
+
+This control is authorized only through its reviewed parent runner, which
+creates the root and supplies its held capability. A separately invoked child
+with a caller-forged inherited handle is outside the control's admission
+boundary; the negative test proves only that a pathname without that capability
+is refused. Do not claim that arbitrary direct invocation is prevented. The
+control must never be pointed at user data or used as product authority.
