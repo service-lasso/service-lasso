@@ -441,3 +441,31 @@ incomplete sequence cannot be success. Do not expose raw paths, logs, errors,
 terminal data or assets; do not change source pins, canonical tests, capability
 drop, UID/mount isolation, PID custody or the original no-release boundary.
 Test partial, timeout and malformed receipts before any hosted execution.
+
+## SI-26 · Generated private-root connected proof proposal
+
+The separately retained SI-23 hosted observation reported an owner mismatch
+in the pinned launcher's ancestor predicates. A paired local Jammy comparison
+also observed differing generated-root visibility, without establishing any
+broader host conclusion. Preserve all prior results and the unchanged predicate.
+
+A separately reviewed stock-runner proposal may place the generated proof
+inside an additional private user/mount/PID namespace with an exclusively
+created tmpfs filesystem root, using the stock runner's available unmodified
+namespace facility. Map only the calling identity, observe and bind the same
+UID and filesystem view across both owner/client phases, and require actual
+no-follow ancestor predicates to pass before product execution. Bind the
+exact verified source, generated fixture and original hosted archive read-only;
+copy no existing user data. Expose only the minimum read-only interpreter,
+loader, libraries and DNS/certificate inputs needed for the existing proof.
+The generated mutable workspace, home and cache must remain in the private
+root, with exact archive/image, PID custody, ECHILD, rendered TUI, restart,
+network-absent reuse and service-data checks unchanged. No fallback to a less
+isolated topology, host metadata changes, different asset, policy change or
+release inference is permitted.
+
+Before trial, separately review the concrete root transition, UID mappings,
+mount and dependency roster, tool availability, child privilege drop,
+source/fixture custody, failure output, teardown and negative controls. The
+original PID controls must still pass inside the proposed topology. An absent
+facility or denied namespace is unavailable, not permission to weaken it.
