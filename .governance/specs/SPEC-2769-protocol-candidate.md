@@ -695,3 +695,17 @@ same native host, clean source, held tool inputs, Job, deadline and cleanup
 gates, all prior receipts, and the prohibition on running a fixture or prior
 reader. Exact patterns, negative controls and workflow require distinct review
 before native execution.
+
+The separately reviewed lld-setting run at 75dd9426 observed a fixed
+linker-not-found text match with Cargo nonzero and complete bounded capture;
+the closed result identifies no executable or cause. A distinct generated
+current-only ARM64 build may select a fresh held byte-identical native copy of
+the Rust toolchain's rust-lld as `lld-link.exe` through the target-specific
+Cargo linker setting. The Rust source image, exclusive generated copy and
+ancestor identities must be independently held, bounded, native-image checked
+and rechecked through the build and cleanup; unavailable custody or identity
+refuses. This setting is a requested selected input, not evidence of actual
+invocation. Preserve all previous results, exact source, host/toolchain, Job,
+exit, timeout and cleanup gates; no prior reader or generated workspace fixture
+runs. Exact copy/dependency custody, controls and workflow require separate
+review before native execution.
