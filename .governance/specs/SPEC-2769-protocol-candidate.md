@@ -493,3 +493,11 @@ control may separately test mismatch, foreign-host, mutation/refusal and held
 identity without invoking any historical reader. Unavailable image custody or
 preexisting writers remain refusal; this prerequisite alone grants no reader
 or product authority and requires exact review before any native control.
+
+Generated-only ARM64 controls on 74c34679 and 9de6a67a observed the owned
+supervisor-death process tree exit and a held, generated interpreter image
+with its fixed negative controls; the latter retained its fixture until runner
+teardown. Both reported closed verified process exits. The x64 jobs remain
+separate pending observations. These controls invoked no historical reader and
+do not resolve the failed arbitrary preopened security-writer negative or prove
+fixture initialization, old-reader phases, product compatibility or rollback.
