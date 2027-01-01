@@ -369,3 +369,11 @@ data checks. A receipt reports only a fixed category, without paths, raw errors,
 credentials or fixture data. It does not change cleanup, replay, recovery or
 qualification gates. Retain the prior two-host reopen failure and test unknown
 and malformed categories; successful recovery still requires native evidence.
+
+Successful pinned TUI relay runs additionally retain a separate, closed per-phase
+proof from the actual relay through terminal exit. Bind the phase and dimensions
+to the owned controller run and require one successful demo preview with the
+service_reload action and demo target, exactly one successful demo execution,
+and zero preview or execution requests to other targets. Duplicate and
+wrong-target requests fail closed. Preserve the pinned TUI stdout receipt schema,
+all existing gates, and native platform qualification requirements.

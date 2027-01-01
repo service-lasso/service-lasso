@@ -45,6 +45,8 @@ on:
       - rust/acceptance/windows_terminal_diagnostics.py
       - rust/acceptance/test_windows_terminal_diagnostics.py
       - rust/acceptance/windows_reload_driver.py
+      - rust/acceptance/windows_reload_relay_evidence.py
+      - rust/acceptance/test_windows_reload_relay_evidence.py
       - rust/acceptance/test_windows_reload_capture.py
       - rust/acceptance/test_windows_preview_summary.py
       - rust/acceptance/windows_signed_update.py
@@ -123,6 +125,8 @@ on:
       - rust/acceptance/windows_terminal_diagnostics.py
       - rust/acceptance/test_windows_terminal_diagnostics.py
       - rust/acceptance/windows_reload_driver.py
+      - rust/acceptance/windows_reload_relay_evidence.py
+      - rust/acceptance/test_windows_reload_relay_evidence.py
       - rust/acceptance/test_windows_reload_capture.py
       - rust/acceptance/test_windows_preview_summary.py
       - rust/acceptance/windows_signed_update.py
@@ -184,6 +188,8 @@ jobs:
         run: python -B rust/acceptance/test_windows_tui_builder.py
       - name: Verify closed artifact upload allowlist
         run: python -B rust/acceptance/test_windows_artifact_allowlist.py
+      - name: Exercise closed relay evidence controls
+        run: python -B rust/acceptance/test_windows_reload_relay_evidence.py
       - name: Exercise closed interruption substage controls
         run: python -B rust/acceptance/test_windows_interrupted_substage.py
       - name: Exercise closed partial receipt and workspace controls
@@ -331,6 +337,7 @@ jobs:
             ${{ runner.temp }}/packages/keyboard-diagnostic.json
             ${{ runner.temp }}/packages/interrupted-diagnostic.json
             ${{ runner.temp }}/packages/interrupted-substage.json
+            ${{ runner.temp }}/packages/relay-proof.json
             ${{ runner.temp }}/packages/signed-diagnostic.json
             ${{ runner.temp }}/packages/keyboard-progress.json
             ${{ runner.temp }}/packages/signed-partial.json

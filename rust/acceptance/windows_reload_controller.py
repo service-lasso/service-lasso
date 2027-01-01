@@ -204,13 +204,16 @@ def execute(home, output, sources, pin, host, inputs, producer, verify_sources):
         require(not (data / "effects").exists(), "unexpected prior effect")
         stage = "keyboard-recovery"
         results = []
+        relay_results = []
         baseline = None
         for columns, rows, phase in ((80, 24, "before-replacement"),
                                      (80, 24, "same-terminal-post-replacement"),
                                      (120, 36, "new-terminal-post-replacement")):
             if (data / "effects").exists():
                 (data / "effects").unlink()
-            terminal_env = dict(env, WIN_RELOAD_HOME=str(home), WIN_RELOAD_LAUNCHER=str(launcher),
+            relay_path = home / ("relay-proof-" + phase + ".json")
+            require(not relay_path.exists(), "relay evidence exists")
+            terminal_env = dict(env, WIN_RELOAD_HOME=str(home), WIN_RELAY_EVIDENCE=str(relay_path), WIN_RELOAD_LAUNCHER=str(launcher),
                                 WIN_RELOAD_TUI=str(tui_file), WIN_RELOAD_LAUNCHER_SHA=digest(launcher),
                                 WIN_RELOAD_TUI_SHA=pin["tui"]["binarySha256"], RELOAD_TEST_ORIGIN=ready["api"],
                                 RELOAD_TEST_ADMIN_TOKEN=token, RELOAD_TEST_SERVICE="demo",
@@ -294,6 +297,13 @@ def execute(home, output, sources, pin, host, inputs, producer, verify_sources):
                 expected = dict(action="service_reload", status="succeeded", executePosts=1,
                                 nativeKeyboard=True, terminalRestored=True, columns=columns, rows=rows)
                 require(json.dumps(result, sort_keys=True) == json.dumps(expected, sort_keys=True), "keyboard result")
+                require(relay_path.is_file() and not relay_path.is_symlink() and relay_path.stat().st_size <= 1024, "relay evidence unavailable")
+                relay = json.loads(relay_path.read_bytes())
+                require(type(relay) is dict and relay == dict(phase=phase, dimensions=[columns, rows], demoPreview=1, reloadAction=1,
+                                      demoTarget=1, demoExecute=1, otherTarget=0)
+                        and all(type(relay[key]) is int for key in ("demoPreview", "reloadAction", "demoTarget", "demoExecute", "otherTarget"))
+                        and all(type(value) is int for value in relay["dimensions"]), "relay evidence mismatch")
+                relay_results.append(relay)
                 require((data / "effects").read_bytes() == b"x" and not service.exited(0), "service continuity")
                 if phase == "before-replacement":
                     baseline = result
@@ -345,6 +355,16 @@ def execute(home, output, sources, pin, host, inputs, producer, verify_sources):
             stream.write(baseline_raw); stream.flush(); os.fsync(stream.fileno())
         baseline_sha = hashlib.sha256(baseline_raw).hexdigest()
         progress_binding = verify_sources()
+        relay_row = dict(qualified=False, scope=host + "-relay-proof", host=host,
+                         testSourceRevision=os.environ["TEST_SOURCE_SHA"], runId=os.environ["GITHUB_RUN_ID"],
+                         runAttempt=os.environ["GITHUB_RUN_ATTEMPT"], coreRevision=pin["core"]["revision"],
+                         coreArchive=pin["core"]["sha256"], gatewayImage=expected_images["lasso-gateway.exe"],
+                         workerImage=expected_images["lasso-api.exe"], tuiRevision=pin["tui"]["revision"],
+                         tuiArchive=pin["tui"]["sha256"], tuiImage=pin["tui"]["binarySha256"], phases=relay_results)
+        require(len(relay_results) == 3, "relay evidence incomplete")
+        with (output / "relay-proof.json").open("x", encoding="utf-8", newline="\n") as stream:
+            json.dump(relay_row, stream, separators=(",", ":"))
+            stream.write("\n")
         progress = dict(qualified=False, scope=host + "-installed-keyboard-partial", host=host,
                         testSourceRevision=os.environ["TEST_SOURCE_SHA"], runId=os.environ["GITHUB_RUN_ID"],
                         runAttempt=os.environ["GITHUB_RUN_ATTEMPT"], coreRevision=pin["core"]["revision"],

@@ -1,6 +1,7 @@
 """Run pinned TUI keyboard logic inside one controller-owned Windows Job."""
 import contextlib
 import http.client
+import http.server
 import io
 import json
 import os
@@ -26,21 +27,25 @@ def availability_category(raw):
         return "invalid"
 
 
-def recording_connection(original_connection, replay, availability=None):
+def recording_connection(original_connection, replay, availability=None, relay_evidence=None):
     class RecordingConnection(original_connection):
         def request(self, method, url, body=None, headers=None, **kwargs):
+            self._relay_request = relay_evidence.begin(method, url, body) if relay_evidence is not None else None
             self._record = (url, body) if method == "POST" and url == "/api/operator/v2/services/demo/execute" else None
             self._availability = (availability is not None and method == "GET" and
                                   url == "/api/operator/v2/services/demo/lifecycle-availability")
             return super().request(method, url, body, headers or {}, **kwargs)
         def getresponse(self, *args, **kwargs):
             response = super().getresponse(*args, **kwargs)
-            if self._record is not None or self._availability:
+            if self._record is not None or self._availability or self._relay_request is not None:
                 record = self._record
                 is_availability = self._availability
                 original_read = response.read
                 def read(*read_args, **read_kwargs):
                     raw = original_read(*read_args, **read_kwargs)
+                    if self._relay_request is not None:
+                        relay_evidence.complete(self._relay_request, response.status)
+                        self._relay_request = None
                     if raw and record is not None:
                         path, body = record
                         replay.append(dict(path=path, body=json.loads(body), response=json.loads(raw)))
@@ -114,7 +119,11 @@ def main():
     admin_token = os.environ.get("RELOAD_TEST_ADMIN_TOKEN", "")
     replay, availability = [], []
     original_connection = http.client.HTTPConnection
-    RecordingConnection = recording_connection(original_connection, replay, availability)
+    from windows_reload_relay_evidence import RelayEvidence, JoinedRelay
+    relay_evidence = RelayEvidence()
+    RecordingConnection = recording_connection(original_connection, replay, availability, relay_evidence)
+    original_relay = http.server.ThreadingHTTPServer
+    http.server.ThreadingHTTPServer = JoinedRelay
     http.client.HTTPConnection = RecordingConnection
     private_error = io.StringIO()
     recovery = os.environ.get("WIN_RELOAD_PHASE", "unavailable")
@@ -124,11 +133,22 @@ def main():
     try:
         try:
             with contextlib.redirect_stdout(captured), contextlib.redirect_stderr(private_error):
-                runpy.run_path(str(test), run_name="__main__")
+                namespace = runpy.run_path(str(test), run_name="__main__")
         except BaseException as error:
             raise KeyboardFailure(error, preview_summary(private_error.getvalue()), recovery, dimensions, sorted(set(availability))) from None
     finally:
         http.client.HTTPConnection = original_connection
+        http.server.ThreadingHTTPServer = original_relay
+    evidence_path = os.environ.get("WIN_RELAY_EVIDENCE")
+    if evidence_path:
+        path = Path(evidence_path)
+        home = Path(os.environ["WIN_RELOAD_HOME"]).resolve(strict=True)
+        if not path.is_absolute() or not path.parent.resolve(strict=True).is_relative_to(home):
+            raise ValueError("relay evidence unavailable")
+        evidence = relay_evidence.project(recovery, dimensions, namespace.get("plans"), namespace.get("calls"), namespace.get("submissions"))
+        with path.open("x", encoding="utf-8", newline="\n") as stream:
+            json.dump(evidence, stream, separators=(",", ":"))
+            stream.write("\n")
     replay_path = os.environ.get("WIN_REPLAY_CAPTURE")
     if replay_path:
         path = Path(replay_path)

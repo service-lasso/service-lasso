@@ -1,0 +1,79 @@
+import http.client
+import http.server
+import threading
+import time
+import unittest
+from windows_reload_relay_evidence import JoinedRelay, RelayEvidence
+from windows_reload_driver import recording_connection
+
+BASE = '/api/operator/v2/services/demo/'
+GOOD = [('POST', BASE+'preview', '{"actionId":"service_reload"}', 200),
+        ('POST', BASE+'execute', '{}', 200)]
+PLANS = [{'targets':['demo']}]
+SUBMISSIONS = [{'operation':{'actionId':'service_reload'}}]
+
+
+def recorded(rows):
+    evidence = RelayEvidence()
+    for method, path, body, status in rows:
+        request = evidence.begin(method, path, body)
+        evidence.complete(request, status)
+    return evidence
+
+
+def project(evidence, rows=GOOD, phase='before-replacement', dimensions=None, plans=PLANS, submissions=SUBMISSIONS):
+    return evidence.project(phase, dimensions or [80,24], plans,
+                            [(method,path,status) for method,path,_,status in rows], submissions)
+
+
+class Evidence(unittest.TestCase):
+    def test_real_request_interface(self):
+        class Response:
+            status = 200
+            def read(self): return b'{}'
+        class Connection:
+            def request(self, *args, **kwargs): pass
+            def getresponse(self): return Response()
+        evidence = RelayEvidence()
+        conn = recording_connection(Connection, [], None, evidence)()
+        for method,path,body,_ in GOOD:
+            conn.request(method,path,body.encode())
+            conn.getresponse().read()
+        self.assertEqual(project(evidence)['demoExecute'], 1)
+
+    def test_refusals(self):
+        other = '/api/operator/v2/services/other/'
+        bad = [GOOD + [GOOD[0]], GOOD + [('POST', other+'preview', '{}', 200)], list(reversed(GOOD)),
+               [('POST', BASE+'preview', '{"actionId":"other"}', 200),GOOD[1]],
+               [GOOD[0],('POST', BASE+'execute', '{}', 500)]]
+        for rows in bad:
+            with self.assertRaises(ValueError): project(recorded(rows), rows)
+        with self.assertRaises(ValueError): project(recorded(GOOD), plans=[{'targets':['other']}])
+        with self.assertRaises(ValueError): project(recorded(GOOD), submissions=[{'operation':{'actionId':'other'}}])
+        with self.assertRaises(ValueError): project(recorded(GOOD), phase='new-terminal-post-replacement')
+        with self.assertRaises(ValueError): project(recorded(GOOD), rows=list(reversed(GOOD)))
+        evidence = recorded(GOOD); evidence.begin('GET','/other',None)
+        with self.assertRaises(ValueError): project(evidence)
+
+    def test_joined_relay_waits_for_delayed_handler(self):
+        started, release, completed = threading.Event(), threading.Event(), threading.Event()
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self,*_): pass
+            def do_GET(self):
+                started.set(); release.wait(5)
+                self.send_response(200); self.end_headers(); completed.set()
+        server = JoinedRelay(('127.0.0.1',0),Handler); server.daemon_threads = True
+        worker = threading.Thread(target=server.serve_forever); worker.start()
+        def client():
+            conn=http.client.HTTPConnection('127.0.0.1',server.server_port,timeout=5)
+            try: conn.request('GET','/'); conn.getresponse().read()
+            finally: conn.close()
+        client_thread = threading.Thread(target=client); client_thread.start()
+        self.assertTrue(started.wait(5)); server.shutdown(); worker.join(5)
+        closer = threading.Thread(target=server.server_close); closer.start()
+        time.sleep(.05); self.assertTrue(closer.is_alive())
+        release.set(); closer.join(5); client_thread.join(5)
+        self.assertFalse(closer.is_alive()); self.assertTrue(completed.is_set())
+
+
+if __name__ == '__main__': unittest.main()
