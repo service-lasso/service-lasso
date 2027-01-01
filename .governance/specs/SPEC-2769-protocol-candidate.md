@@ -527,3 +527,7 @@ unknown build or cleanup stops the case. The generic comparator's source labels
 are unverified; only the reviewed workflow's clean checkout, fixed commands and
 before/after image digests can support an external-build-workflow attribution.
 Its receipt may not imply a provenance guarantee for independent invocations.
+Refuse Cargo configuration files or redirected `.cargo` directories along
+the source checkout's ancestor chain before and after each build; use a fresh
+generated Cargo home and never load an existing user configuration. These are
+source-isolation checks, not authorization to alter any existing configuration.
