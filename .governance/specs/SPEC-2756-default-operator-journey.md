@@ -476,6 +476,14 @@ comparison for the marker observation. Do not claim full live-tree byte equality
 from the live check. Native validation, case stages and all owner checks remain
 unchanged. Exact source and host workflow require distinct pre-execution review.
 
+The separate 78bbe2f8 Windows ARM64 job 164564563836 passed the generated
+test, including private-parent, empty, legacy, native-live, native-closed,
+three marker and partial stages. The live observation checked marker and
+held/named root identity without reading locked lease bytes; the closed-owner
+case retained the full snapshot comparison. The earlier `Owner` and OS-33
+failures remain distinct. This does not qualify the default client journey,
+concurrent writers, Windows execution custody or any other host.
+
 ## D21 · Unwired selected-archive verification prerequisite
 
 A separately reviewed catalog-only slice may introduce the bounded pure
