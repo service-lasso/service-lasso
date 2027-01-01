@@ -486,3 +486,23 @@ missing notifications, identity mismatch, watcher failure and full cleanup.
 Separately observe native C object/archive production and host build-script
 linking with the pinned actual toolchain and identical paired inputs; these
 remain unqualified until source, tool identity, ABI and process exit are proved.
+
+A separate generated Cargo diagnostic may compare default linking with a
+triple-specific `CARGO_TARGET_<TRIPLE>_LINKER` selection while retaining the
+explicit native `--target`. Use isolated equal inputs with pinned ring 0.17.14
+and cc 1.15.0, a generated host build script, target executable and C function.
+Prove host build-script and target link invocations separately, and retain actual
+native C object/archive and executable identity; each case must fully dispose
+its owned Job before the next. Only generated outputs may be run, under owned
+Jobs with bounded time and verified complete exit, to check the C result. A
+failed case is never promoted to success by cleanup.
+
+If a private `lld-link.exe` copy is used for MSVC-compatible flavor inference,
+hold the native bundled rust-lld source and the exclusive copy separately,
+verify architecture and complete byte equality before/after, and explicitly
+label them as different file identities. Capture the actual effective linker
+flavor and same-Job held process identity for both host and target links; a
+missing or ambiguous witness is unavailable. No process path, raw tool output
+or credentials leave the fixture. This diagnostic does not alter the earlier
+single-file experiment's no-execution rule, modify the installed producer, or
+establish full Core C dependency, ABI, installed or release qualification.
