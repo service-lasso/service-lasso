@@ -634,3 +634,15 @@ deadline and cleanup calls, without issuing extra process queries, changing
 call ordering, extending the shared deadline, naming members, or treating forced
 cleanup as success. Missing observations remain unavailable and prior receipts
 remain separate. No prior reader, workspace fixture or product claim follows.
+
+The independently reviewed ARM64 run at ec0e44a4 observed a nonzero last Job
+active count and an expired deadline after the wait; the held-exit call was not
+observed, capture settlement raised, and overall cleanup remained unverified
+even though the existing cleanup call returned. This does not identify a Job
+member or establish final disposal. A separately reviewed current-only
+follow-up may query only the diagnostic controller's own membership in the
+new generated Job before spawn and observe the existing cleanup operations'
+closed outcomes. It must not enumerate, open or identify unknown processes,
+add another wait, extend the deadline, or count forced cleanup as success.
+Previous observations remain separate; no prior reader or workspace fixture is
+permitted by this diagnostic.
