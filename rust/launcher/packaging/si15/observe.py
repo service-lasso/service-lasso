@@ -5,10 +5,12 @@ import hashlib
 import json
 import os
 import re
+import signal
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 
 ROOT = Path(__file__).resolve().parent.parent/'si10'
 sys.path.insert(0, str(ROOT))
@@ -19,19 +21,22 @@ import network
 import setup
 
 TREE = 'a7c46e5ab81edde3d30034133317b30e0985fb914086b64a3749c1bf0931bf9f'
-STAGES = {'controller-libc','initialization','spawn','owner-ready','service-start','worker-tree','lifecycle',
+STAGES = {'controller-libc','owner-exit','owner-stderr','initialization','spawn','owner-ready','service-start','worker-tree','lifecycle',
           'context','custody-owner','custody-gateway','custody-worker','custody-custodian',
           'custody-service','primary','cleanup','reap'}
 CATEGORIES = {'none','EPERM','EACCES','ENOENT','EEXIST','EINVAL','ENOSPC','timeout',
               'owner-context','owner-tree','service-identity','custody-incomplete',
               'identity-exited','image-changed','context-changed','tree-changed',
-              'tree-context','tree-observation-incomplete','exit-unverified','launcher-refused','glibc-version-missing','other'}
+              'tree-context','tree-observation-incomplete','exit-unverified','launcher-refused','glibc-version-missing',
+              'readiness-timeout','readiness-frame','origin-invalid','other'}
 LABELS = {'owner_context':'owner-context','owner_tree':'owner-tree',
           'service_identity':'service-identity','owner_custody_incomplete':'custody-incomplete',
           'owner_identity_exited':'identity-exited','owner_image_changed':'image-changed',
           'owner_context_changed':'context-changed','owner_tree_changed':'tree-changed',
           'owner_tree_context':'tree-context','observed_owner_exit_unverified':'exit-unverified',
-          'initialization_refused':'launcher-refused', 'glibc_version_missing':'glibc-version-missing'}
+          'initialization_refused':'launcher-refused', 'glibc_version_missing':'glibc-version-missing',
+          'readiness timeout':'readiness-timeout', 'readiness frame':'readiness-frame',
+          'local listener':'origin-invalid'}
 ERRNOS = {errno.EPERM:'EPERM', errno.EACCES:'EACCES', errno.ENOENT:'ENOENT',
           errno.EEXIST:'EEXIST', errno.EINVAL:'EINVAL', errno.ENOSPC:'ENOSPC'}
 MAX = 8192
@@ -59,7 +64,10 @@ def validate_events(raw):
     result=[]
     for line in raw.splitlines():
         row=json.loads(line)
-        expected = {'stage','outcome','category','version'} if isinstance(row,dict) and row.get('stage')=='controller-libc' else {'stage','outcome','category'}
+        stage = row.get('stage') if isinstance(row,dict) else None
+        expected = ({'stage','outcome','category','version'} if stage=='controller-libc' else
+                    {'stage','outcome','category','status'} if stage in ('owner-exit','owner-stderr') else
+                    {'stage','outcome','category'})
         if (not isinstance(row, dict) or set(row) != expected or
                 row['stage'] not in STAGES or row['outcome'] not in ('passed','failed') or
                 row['category'] not in CATEGORIES or
@@ -69,6 +77,10 @@ def validate_events(raw):
                 not isinstance(row['version'],str) or
                 not re.fullmatch(r'(?:[0-9]{1,2}\.[0-9]{1,3}|unavailable)',row['version'])):
             raise ValueError('libc version unavailable')
+        statuses={'owner-exit':{'running','exit-zero','exit-nonzero','signaled','unavailable'},
+                  'owner-stderr':{'glibc-version-missing','loader-refused','launcher-refused','unavailable'}}
+        if row['stage'] in statuses and (row['outcome']!='passed' or row['status'] not in statuses[row['stage']]):
+            raise ValueError('owner status unavailable')
         result.append(row)
     if len(result)>64: raise ValueError('events unavailable')
     return result
@@ -89,6 +101,81 @@ def initialization_label(stderr):
     if b'Fresh cache initialization failed.' in stderr:
         return 'initialization_refused'
     return 'initialization'
+
+
+def owner_exit_status(pidfd):
+    try:
+        result=os.waitid(os.P_PIDFD,pidfd,os.WEXITED|os.WNOHANG|os.WNOWAIT)
+    except (OSError, ValueError):
+        return 'unavailable'
+    if result is None: return 'running'
+    if result.si_code == os.CLD_EXITED: return 'exit-zero' if result.si_status==0 else 'exit-nonzero'
+    if result.si_code in (os.CLD_KILLED,os.CLD_DUMPED): return 'signaled'
+    return 'unavailable'
+
+
+def owner_stderr_status(raw):
+    if len(raw)>4096: return 'unavailable'
+    if initialization_label(raw)=='glibc_version_missing': return 'glibc-version-missing'
+    if b'error while loading shared libraries:' in raw: return 'loader-refused'
+    if b'Service Lasso could not launch the verified client.' in raw: return 'launcher-refused'
+    return 'unavailable'
+
+
+def drain_bounded(reader,limit=4096):
+    data=bytearray()
+    overflow=False
+    while True:
+        chunk=reader(65536)
+        if not chunk: return bytes(data),overflow
+        room=max(0,limit-len(data))
+        data.extend(chunk[:room])
+        if len(chunk)>room: overflow=True
+
+
+class OwnerCapture:
+    """Drain all stderr while retaining at most 4096 bytes in memory."""
+    def __init__(self):
+        self.reader,self.writer=os.pipe2(os.O_CLOEXEC)
+        self.done=threading.Event()
+        self.data=b''
+        self.overflow=False
+        self.failed=False
+        self.thread=None
+
+    def start(self):
+        os.close(self.writer)
+        self.writer=None
+        def run():
+            try:
+                self.data,self.overflow=drain_bounded(lambda size:os.read(self.reader,size))
+            except OSError:
+                self.failed=True
+            finally:
+                os.close(self.reader)
+                self.reader=None
+                self.done.set()
+        self.thread=threading.Thread(target=run,daemon=True)
+        try:
+            self.thread.start()
+        except BaseException:
+            self.thread=None
+            raise
+
+    def status(self):
+        if not self.done.wait(1) or self.failed or self.overflow:
+            return 'unavailable'
+        return owner_stderr_status(self.data)
+
+    def close(self):
+        if self.writer is not None:
+            os.close(self.writer)
+            self.writer=None
+        if self.thread is None and self.reader is not None:
+            os.close(self.reader)
+            self.reader=None
+        elif self.thread is not None:
+            self.done.wait(1)
 
 
 def summarize(events, containment_status, target):
@@ -137,12 +224,13 @@ def observe(source, fixture, zip_bytes, build_record, target):
         images=dict(host['core']['images'],fixture=hashlib.file_digest(binary,'sha256').hexdigest())
     reader,writer=os.pipe2(os.O_CLOEXEC|os.O_NONBLOCK)
 
-    def emit(stage,outcome,error=None,version=None,classified=None):
+    def emit(stage,outcome,error=None,version=None,classified=None,status=None):
         if stage not in STAGES: return
         selected='none' if outcome=='passed' else classified or category(error)
         if selected not in CATEGORIES: return
         item={'stage':stage,'outcome':outcome,'category':selected}
         if stage=='controller-libc': item['version']=version
+        if stage in ('owner-exit','owner-stderr'): item['status']=status
         try: os.write(writer,json.dumps(item,separators=(',',':')).encode()+b'\n')
         except OSError: pass
 
@@ -173,6 +261,8 @@ def observe(source, fixture, zip_bytes, build_record, target):
     def callback(_gate):
         emit('controller-libc','passed',version=controller_libc())
         first=None
+        capture=None
+        ready_failed=[False]
         try:
             try:
                 with tempfile.TemporaryFile(dir=root) as diagnostic:
@@ -188,8 +278,33 @@ def observe(source, fixture, zip_bytes, build_record, target):
                 emit('initialization','failed',error)
                 raise
             emit('initialization','passed')
-            owner.subprocess.Popen=tracked('spawn',original_spawn)
-            owner.ready=tracked('owner-ready',original_ready)
+            def spawn(*args,**kwargs):
+                nonlocal capture
+                if kwargs.get('stderr') != subprocess.DEVNULL:
+                    raise ValueError('unexpected spawn')
+                capture=OwnerCapture()
+                kwargs['stderr']=capture.writer
+                try:
+                    process=tracked('spawn',original_spawn)(*args,**kwargs)
+                except BaseException:
+                    capture.close()
+                    raise
+                try:
+                    capture.start()
+                except BaseException:
+                    if process.poll() is None:
+                        os.killpg(process.pid,signal.SIGKILL)
+                        process.wait(timeout=10)
+                    capture.close()
+                    raise
+                return process
+            def observed_ready(*args,**kwargs):
+                try: return tracked('owner-ready',original_ready)(*args,**kwargs)
+                except BaseException:
+                    ready_failed[0]=True
+                    raise
+            owner.subprocess.Popen=spawn
+            owner.ready=observed_ready
             owner.request=tracked('service-start',original_request)
             owner.worker=tracked('worker-tree',original_worker)
             owner.lifecycle=tracked('lifecycle',original_lifecycle)
@@ -200,6 +315,12 @@ def observe(source, fixture, zip_bytes, build_record, target):
             emit('primary','passed')
         except BaseException as error:
             emit('primary','failed',error)
+            if ready_failed[0] and first is not None and first.custody is not None:
+                held=first.custody.handles.get('owner')
+                status=owner_exit_status(held) if held is not None else 'unavailable'
+                emit('owner-exit','passed',status=status)
+                status=capture.status() if capture is not None else 'unavailable'
+                emit('owner-stderr','passed',status=status)
         finally:
             if first is not None:
                 try:
@@ -211,6 +332,8 @@ def observe(source, fixture, zip_bytes, build_record, target):
                     try: containment.reap_to_empty(20)
                     except BaseException as error: emit('reap','failed',error)
                     else: emit('reap','passed')
+            if capture is not None:
+                capture.close()
         return {'schema':'service-lasso.si10.v1','qualified':False,'target':target,
                 'outcome':'unavailable','stage':'first-owner','cleanup':'unverified'}
 

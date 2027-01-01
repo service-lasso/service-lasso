@@ -1,0 +1,141 @@
+# Branch-scoped generated proof; requires independent exact review before push.
+name: SI-18 generated x64 readiness attribution
+on:
+  push:
+    branches: [feature/2770-staging-insertion]
+    paths: [.github/workflows/2770-owner-readiness-x64.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  connected:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: linux-x64
+            triple: x86_64-unknown-linux-gnu
+            artifact: '18316849801'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: ${{ github.sha }}
+          path: study
+          persist-credentials: false
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: 226da3aee5042725c6b0a23f7a92ddd2159bf30d
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13.18'
+      - name: Verify pinned Python APIs
+        run: |
+          "${pythonLocation}/bin/python3" -IB - <<'PYCODE'
+          import ctypes, hashlib, os, signal, sys
+          if sys.version_info[:3] != (3,13,18): raise ValueError('python version unavailable')
+          for module, names in ((hashlib,('file_digest',)),
+                                (os,('pidfd_open','pipe2','fork','pread','O_NOFOLLOW','O_DIRECTORY',
+                                     'waitid','P_PIDFD','WEXITED','WNOHANG','WNOWAIT',
+                                     'CLD_EXITED','CLD_KILLED','CLD_DUMPED')),
+                                (signal,('pidfd_send_signal',))):
+              if any(not hasattr(module,name) for name in names): raise ValueError('python API unavailable')
+          if (os.open not in os.supports_dir_fd or os.stat not in os.supports_dir_fd or
+                  os.stat not in os.supports_follow_symlinks):
+              raise ValueError('directory API unavailable')
+          libc=ctypes.CDLL(None)
+          if any(not hasattr(libc,name) for name in ('unshare','mount','capset','prctl')):
+              raise ValueError('platform API unavailable')
+          PYCODE
+      - name: Verify exact study and native source
+        run: |
+          test "$(git -C study rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git -C study status --porcelain --untracked-files=all)"
+          test "$(git -C candidate rev-parse HEAD)" = 226da3aee5042725c6b0a23f7a92ddd2159bf30d
+          test -z "$(git -C candidate status --porcelain --untracked-files=all)"
+          "${pythonLocation}/bin/python3" -IB - <<'PYCODE'
+          from pathlib import Path
+          import hashlib
+          root=Path('study/rust/launcher/packaging/si10')
+          h=hashlib.sha256()
+          for file in sorted(root.iterdir(), key=lambda item:item.name):
+              if not file.is_file() or file.is_symlink(): raise ValueError('unexpected helper tree')
+              h.update(file.name.encode('ascii')+b'\0'+hashlib.sha256(file.read_bytes()).digest())
+          if h.hexdigest() != 'a7c46e5ab81edde3d30034133317b30e0985fb914086b64a3749c1bf0931bf9f':
+              raise ValueError('helper tree mismatch')
+          root=Path('study/rust/launcher/packaging/si15'); h=hashlib.sha256()
+          for file in sorted(root.iterdir(), key=lambda item:item.name):
+              if not file.is_file() or file.is_symlink(): raise ValueError('unexpected diagnostic tree')
+              h.update(file.name.encode('ascii')+b'\0'+hashlib.sha256(file.read_bytes()).digest())
+          if h.hexdigest() != '07d4efe5af133a4fd38158a19bc8847c2fd5857d54a09a7ca4df84191464ae03':
+              raise ValueError('diagnostic tree mismatch')
+          PYCODE
+      - name: Obtain exact hosted candidate ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api repos/service-lasso/service-lasso/actions/artifacts/${{ matrix.artifact }}/zip > "$RUNNER_TEMP/si10-candidate.zip"
+      - name: Build generated service fixture from pinned source
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/si10-fixture-target
+          CARGO_BUILD_BUILD_DIR: ${{ runner.temp }}/si10-fixture-build
+        run: |
+          test ! -e "$CARGO_TARGET_DIR"
+          test ! -e "$CARGO_BUILD_BUILD_DIR"
+          test "$(git -C candidate rev-parse HEAD)" = 226da3aee5042725c6b0a23f7a92ddd2159bf30d
+          test -z "$(git -C candidate status --porcelain --untracked-files=all)"
+          rustup toolchain install 1.99.0 --profile minimal
+          cargo +1.99.0 build --locked --release --manifest-path candidate/rust/process/Cargo.toml --target '${{ matrix.triple }}' --bin lasso-process-fixture
+          test -z "$(git -C candidate status --porcelain --untracked-files=all)"
+          "${pythonLocation}/bin/python3" -IB study/rust/launcher/packaging/si10/build_record.py --source "$GITHUB_WORKSPACE/candidate" --target '${{ matrix.target }}' --fixture "$CARGO_TARGET_DIR/${{ matrix.triple }}/release/lasso-process-fixture" > "$RUNNER_TEMP/si10-build.json"
+      - name: Run reviewed pure controls
+        run: |
+          "${pythonLocation}/bin/python3" -IB -m unittest discover -s study/rust/launcher/packaging/si10 -p 'test_*.py'
+          "${pythonLocation}/bin/python3" -IB -m unittest discover -s study/rust/launcher/packaging/si15 -p 'test_*.py'
+      - name: Observe isolated PID namespace custody controls
+        run: |
+          umask 077
+          "${pythonLocation}/bin/python3" -IB study/rust/launcher/packaging/si10/pid_controls.py adoption > "$RUNNER_TEMP/si10-pid-adoption.json"
+          "${pythonLocation}/bin/python3" -IB study/rust/launcher/packaging/si10/pid_controls.py parent-death > "$RUNNER_TEMP/si10-pid-death.json"
+          "${pythonLocation}/bin/python3" -IB - <<'PYCODE'
+          import json, os
+          from pathlib import Path
+          root=Path(os.environ['RUNNER_TEMP'])
+          a=json.loads((root/'si10-pid-adoption.json').read_bytes())
+          b=json.loads((root/'si10-pid-death.json').read_bytes())
+          assert a == {'schema':'service-lasso.si10-pid-control.v1','qualified':False,'adoptedOrphanBlocked':True}
+          assert b == {'schema':'service-lasso.si10-pid-control.v1','qualified':False,'parentDeathObserved':True}
+          PYCODE
+      - name: Observe generated initialization and first owner
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/si10-fixture-target
+        run: |
+          umask 077
+          "${pythonLocation}/bin/python3" -IB study/rust/launcher/packaging/si15/observe.py --source "$GITHUB_WORKSPACE/candidate" --fixture "$CARGO_TARGET_DIR/${{ matrix.triple }}/release/lasso-process-fixture" --build-record "$RUNNER_TEMP/si10-build.json" --artifact-zip "$RUNNER_TEMP/si10-candidate.zip" --target '${{ matrix.target }}' > "$RUNNER_TEMP/si15-receipt.json"
+          "${pythonLocation}/bin/python3" -IB - <<'PYCODE'
+          import json, os, sys
+          from pathlib import Path
+          sys.path.insert(0, str(Path('study/rust/launcher/packaging/si15').resolve()))
+          import observe
+          result=json.loads((Path(os.environ['RUNNER_TEMP'])/'si15-receipt.json').read_bytes())
+          expected={'schema','qualified','target','scope','outcome','containment','cleanup','events'}
+          assert set(result)==expected and result['schema']=='service-lasso.si15.v1' and result['qualified'] is False
+          assert result['target']=='${{ matrix.target }}' and result['scope']=='initialization-and-first-owner'
+          assert result['outcome']=='observed' and result['containment']=='completed' and result['cleanup']=='reaped'
+          encoded=b''.join((json.dumps(row)+'\n').encode() for row in result['events'])
+          assert observe.validate_events(encoded)==result['events']
+          PYCODE
+      - name: Retain closed receipt
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: si18-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/si15-receipt.json
+            ${{ runner.temp }}/si10-pid-adoption.json
+            ${{ runner.temp }}/si10-pid-death.json
+          if-no-files-found: error

@@ -3,6 +3,7 @@ import errno
 import json
 import unittest
 from unittest.mock import patch
+from types import SimpleNamespace
 import observe
 
 
@@ -64,6 +65,48 @@ class ClosedControls(unittest.TestCase):
         error=ValueError('owner_tree_changed')
         self.assertEqual(observe.cleanup_category(error,False),'tree-observation-incomplete')
         self.assertEqual(observe.cleanup_category(error,True),'tree-changed')
+
+    def test_nonreaping_owner_exit_categories(self):
+        cases=[(None,'running'),
+               (SimpleNamespace(si_code=observe.os.CLD_EXITED,si_status=0),'exit-zero'),
+               (SimpleNamespace(si_code=observe.os.CLD_EXITED,si_status=2),'exit-nonzero'),
+               (SimpleNamespace(si_code=observe.os.CLD_KILLED,si_status=9),'signaled')]
+        for result, expected in cases:
+            with patch.object(observe.os,'waitid',return_value=result) as wait:
+                self.assertEqual(observe.owner_exit_status(42),expected)
+                wait.assert_called_once_with(observe.os.P_PIDFD,42,
+                    observe.os.WEXITED|observe.os.WNOHANG|observe.os.WNOWAIT)
+        with patch.object(observe.os,'waitid',side_effect=OSError('private')):
+            self.assertEqual(observe.owner_exit_status(42),'unavailable')
+
+    def test_readiness_and_owner_stderr_are_closed(self):
+        for label, expected in [('readiness timeout','readiness-timeout'),
+                                ('readiness frame','readiness-frame'),
+                                ('local listener','origin-invalid')]:
+            self.assertEqual(observe.category(ValueError(label)),expected)
+        self.assertEqual(observe.owner_stderr_status(b"private version `GLIBC_2.39' not found"),'glibc-version-missing')
+        self.assertEqual(observe.owner_stderr_status(b'error while loading shared libraries: private'),'loader-refused')
+        self.assertEqual(observe.owner_stderr_status(b'Service Lasso could not launch the verified client.'),'launcher-refused')
+        self.assertEqual(observe.owner_stderr_status(b'private path'),'unavailable')
+        self.assertEqual(observe.owner_stderr_status(b'x'*4097),'unavailable')
+        row={'stage':'owner-exit','outcome':'passed','category':'none','status':'exit-nonzero'}
+        self.assertEqual(observe.validate_events((json.dumps(row)+'\n').encode()),[row])
+        row['status']='private path'
+        with self.assertRaises(ValueError): observe.validate_events((json.dumps(row)+'\n').encode())
+
+    def test_bounded_capture_continues_draining_after_overflow(self):
+        chunks=iter([b'a'*4096,b'b'*4096,b'c',b''])
+        calls=[]
+        def read(size):
+            calls.append(size)
+            return next(chunks)
+        data,overflow=observe.drain_bounded(read)
+        self.assertTrue(overflow)
+        self.assertEqual(data,b'a'*4096)
+        self.assertEqual(len(calls),4)
+        chunks=iter([b'ab',b'cd',b''])
+        data,overflow=observe.drain_bounded(lambda size:next(chunks))
+        self.assertEqual((data,overflow),(b'abcd',False))
 
 
 if __name__=='__main__': unittest.main()
