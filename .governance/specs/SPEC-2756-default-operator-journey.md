@@ -615,3 +615,16 @@ not itself launch or expose cache use until separately reviewed composition;
 offline absence remains no-create. Generated success, replacement and injected
 sync-failure controls are required. Namespace ancestry, sealed-image handoff,
 old dispatchers and default journey remain separate gates.
+
+## D30 · Unwired Linux cache-base selection
+
+A separately reviewed pure Linux helper may select a nonauthoritative cache
+base from explicit environment values. Follow the XDG Base Directory 0.8
+convention: use a nonempty absolute XDG_CACHE_HOME; otherwise use an absolute
+HOME/.cache for unset, empty or relative XDG. Refuse missing or relative HOME
+for fallback, parent traversal and unsupported path components. Security
+failure after selecting an absolute base must not fall back elsewhere. Preserve
+valid Unix non-UTF-8 paths. The helper performs no filesystem/network I/O and
+does not authorize opening or creating a path. Held ancestry, ownership/ACL,
+first creation, other platforms and launcher use remain separately reviewed
+gates. Exercise priority, fallback, invalid and non-UTF-8 inputs.
