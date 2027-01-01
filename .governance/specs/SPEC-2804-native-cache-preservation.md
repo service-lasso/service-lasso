@@ -241,3 +241,17 @@ Windows errors 5, 6, 32 and 87, and other/unavailable. No raw system text,
 paths, changed access flags, retry or product inference is permitted. Preserve
 all existing identity, sharing and failure checks and prior receipts. Exact
 instrumentation and closed parser require independent review before execution.
+
+## P16 · Inherited-directory mutex mechanics
+
+The P15 ARM64 generated observation reported error 5 from ReOpenFile. Preserve
+that result and do not infer a general access policy cause. A separately
+reviewed generated-only mechanics control may derive mutex identity directly
+from the inherited held no-follow directory handle, after verifying it is an
+ordinary directory and reading its physical identity. Retain original root
+sharing, object DACL, generated isolation, contention, recursion, release,
+abandonment and root revalidation checks. This tests independently opened
+mutex objects with a duplicated inherited directory handle; it does not prove
+independently reopened directory objects, cross-session access, product
+arbitration or P10 handoff/interruption requirements. Exact implementation,
+negative controls and native workflow require independent review before trial.
