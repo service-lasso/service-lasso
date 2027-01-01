@@ -591,3 +591,14 @@ an observation of VsDevCmd or proof Cargo invoked a selected tool. Unknown
 selection, alias, dependency, custody or cleanup remains unavailable; the same
 exact source, host and process gates apply. Concrete derivation, controls and
 workflow require independent review before native execution.
+The reviewed constructed ARM64 MSVC run at 59353515 passed its source/host,
+portable and same-runner Job/image controls but returned selected inputs and
+build stage unavailable. The failure location is not established. A separate
+reviewed current-only control may add fixed, nonthrowing stage observations
+for discovery, held roots, version selection, directory/image/archive custody,
+pre-build recheck, Cargo wait and post-build/close. Preserve the exact constructed
+environment, tool/source/SDK/process and cleanup gates; a missing or failed
+marker cannot prevent cleanup or establish it. No paths, arbitrary exceptions,
+raw tool output, fixture execution, previous reader or host-policy change is
+permitted. Exact instrumentation, negative controls and workflow require distinct
+review before another native execution.
