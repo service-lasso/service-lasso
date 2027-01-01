@@ -2357,3 +2357,5 @@ and #2517 prepared checkout remain separate, unsupported boundaries.
 - #2464 follow-up — SPEC-2464 C4: distinguish late fixture-owned cleanup from refusal mutation in postmerge crash trial using bounded closed observation and unchanged byte-tree assertions.
 - #2602 · Development · SPEC-2602 C1–C3 · Reconcile installed Linux x64 cancellation proof with current isolated controller.
 - #2782 · Development · SPEC-2782 S1–S3 · Correct catalog test certificate KeyUsage encoding.
+
+- #2787 — SPEC-2787 B1–B2 covers current and prior Cargo output separation and catalog probe placement in the installed rehearsal.
