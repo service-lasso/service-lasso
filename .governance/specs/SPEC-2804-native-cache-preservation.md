@@ -265,3 +265,16 @@ source, DACL, stage and failure gates. It remains session-local generated test
 evidence; P15 independent reopen denial and all P10 product, cross-session,
 interruption, independently opened-directory and handoff obligations remain
 separate. Exact x64 workflow and trigger require independent review first.
+
+## P18 · Attribute-only independent directory reopen
+
+P15 observed access denied for the generated child's GENERIC_READ reopen;
+P16 observed mutex mechanics using the inherited directory handle. A separate
+reviewed generated-only control may test reopening the same held ordinary
+directory with FILE_READ_ATTRIBUTES, the access needed by the existing physical
+identity query. Keep the no-follow flags, share modes, held/named identity
+checks and every mutex, failure and cleanup gate unchanged. No broader ACL or
+host policy changes, access retry, fallback or product authority follow. The
+result is limited to this requested access and generated fixture, and does not
+resolve cross-session, interruption or owner handoff requirements. Source,
+negative controls and both host workflows require distinct review before trial.
