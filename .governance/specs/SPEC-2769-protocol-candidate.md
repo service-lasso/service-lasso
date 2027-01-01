@@ -501,3 +501,17 @@ teardown. Both reported closed verified process exits. The x64 jobs remain
 separate pending observations. These controls invoked no historical reader and
 do not resolve the failed arbitrary preopened security-writer negative or prove
 fixture initialization, old-reader phases, product compatibility or rollback.
+
+Before comparing Windows reader phases, an independently reviewed generated
+initialization control must compare fresh private workspaces created by the
+current fixture and each exact pinned prior fixture. Source-build provenance,
+native image/Job custody and same-runner prerequisites must be established
+before any fixture process starts. Hold the generated parent, revalidate each
+new root, wait for each complete Job to exit, and compare normalized names,
+types, content and security observations without equating distinct roots'
+physical identifiers. Missing, changed or ambiguous content refuses; no
+existing workspace may be selected. Retain generated fixtures on failure and
+stop before further cases on unverified cleanup. This isolated create-only
+comparison is not proof of old-reader recovery, Windows writer exclusion,
+rollback or product compatibility. Exact implementation, native failure
+controls and workflow require review before execution.
