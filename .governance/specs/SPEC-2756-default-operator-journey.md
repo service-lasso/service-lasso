@@ -368,3 +368,22 @@ The reviewed test stdout SHA-256 is
 This synthetic test does not establish atomic namespace/object publication, a
 real OS runtime directory, cleanup/split-lock resistance, old-dispatcher
 cooperation, Windows, owner handoff or the installed default journey.
+
+
+## D16 · Generated nonparticipating dispatcher observation
+
+A separately reviewed Linux control may invoke an exact source-bound earlier
+dispatcher against an exclusively generated, initialized scratch workspace
+while a distinct process holds the D15-style synthetic per-workspace lock.
+Use checked service definitions, no external network or live owner, bounded
+process/namespace custody and no existing user data. Independently verify the
+synthetic lock is held before and after each invocation, and record closed
+result and generated workspace/cache changes for CLI and TUI separately. Do
+not assume either mutation or refusal. Retain all generated fixtures and fail
+unavailable on uncertain source, process, lock or cleanup.
+
+This observes earlier executable behavior only. The synthetic lock has no
+production authority, and an old executable is not required to understand
+it. No automatic rollback, cleanup, migration, installed qualification or
+mixed-version cooperation follows. Exact binary/manifest provenance, bounded
+output and fixture/process isolation require distinct pre-execution review.
