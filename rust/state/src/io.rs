@@ -107,7 +107,7 @@ pub(crate) fn create_private(path: &Path) -> Result<()> {
     sync_dir(&parent)
 }
 
-fn new_directory(parent: &Dir, name: &std::ffi::OsStr) -> Result<Dir> {
+pub(crate) fn new_directory(parent: &Dir, name: &std::ffi::OsStr) -> Result<Dir> {
     #[cfg(windows)]
     {
         Ok(Dir::from_std_file(crate::windows::create(
@@ -366,7 +366,7 @@ fn windows_owner(file: &std::fs::File) -> Result<()> {
     crate::windows::validate(file)
 }
 
-fn new_file(dir: &Dir, name: &str) -> Result<cap_std::fs::File> {
+pub(crate) fn new_file(dir: &Dir, name: &str) -> Result<cap_std::fs::File> {
     if !safe_name(name) {
         return Err(Error::UnsafePath);
     }
@@ -392,7 +392,7 @@ fn new_file(dir: &Dir, name: &str) -> Result<cap_std::fs::File> {
     }
 }
 
-fn private_owner(file: &std::fs::File) -> Result<()> {
+pub(crate) fn private_owner(file: &std::fs::File) -> Result<()> {
     owner(file)?;
     #[cfg(unix)]
     {

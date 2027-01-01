@@ -3,6 +3,17 @@
 //! The lease coordinates native callers only. TypeScript writers must be stopped
 //! and reconciled by the migration owner before native mutation is admitted.
 mod command_custody;
+#[cfg(target_os = "linux")]
+mod fresh_layout;
+#[cfg(target_os = "linux")]
+pub use fresh_layout::{
+    FreshLayout, discover as discover_fresh_layout, fresh_catalog_cache, fresh_catalog_preflight,
+    initialize as initialize_fresh_layout,
+};
+#[cfg(test)]
+mod fresh_marker;
+#[cfg(test)]
+mod fresh_operator;
 pub use command_custody::CommandCustody;
 mod broker;
 mod io;

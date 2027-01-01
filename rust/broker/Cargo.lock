@@ -298,6 +298,7 @@ dependencies = [
  "cap-fs-ext",
  "cap-std",
  "fs2",
+ "getrandom",
  "libc",
  "serde",
  "serde_json",

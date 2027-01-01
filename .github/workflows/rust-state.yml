@@ -5,11 +5,15 @@ on:
     branches: [develop]
     paths:
       - rust/state/**
+      - rust/catalog/**
+      - rust/launcher/**
       - .github/workflows/rust-state.yml
   push:
     branches: [develop]
     paths:
       - rust/state/**
+      - rust/catalog/**
+      - rust/launcher/**
       - .github/workflows/rust-state.yml
 
 permissions:
@@ -66,6 +70,32 @@ jobs:
           set -o pipefail
           cargo test --locked --manifest-path rust/state/Cargo.toml --test state pinned_prior_reader_recovers_actual_killed_windows_writer -- --ignored --exact --nocapture | tee prior-reader-result.log
           grep -F 'test result: ok. 1 passed; 0 failed;' prior-reader-result.log
+      - name: Verify prior reader preserves generated fresh marker
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          export LASSO_PRIOR_STATE_FIXTURE="$GITHUB_WORKSPACE/prior-state-reader/rust/state/target/debug/state-fixture.exe"
+          set -o pipefail
+          cargo test --locked --manifest-path rust/state/Cargo.toml --lib fresh_marker::tests::prior_reader_preserves_fresh_marker -- --ignored --exact --nocapture | tee fresh-marker-prior-reader.log
+          grep -F 'test result: ok. 1 passed; 0 failed;' fresh-marker-prior-reader.log
+      - name: Check out pinned Linux prior reader for composed fresh layout
+        if: runner.os == 'Linux'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 556058342d112866a3d0154f00b8bfd3f6a742e5
+          path: prior-state-reader-linux
+          persist-credentials: false
+      - name: Verify composed fresh layout against pinned Linux prior reader
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -o pipefail
+          test "$(git -C prior-state-reader-linux rev-parse HEAD)" = 556058342d112866a3d0154f00b8bfd3f6a742e5
+          cargo build --locked --manifest-path prior-state-reader-linux/rust/state/Cargo.toml --bin state-fixture
+          export LASSO_PRIOR_STATE_FIXTURE="$GITHUB_WORKSPACE/prior-state-reader-linux/rust/state/target/debug/state-fixture"
+          export LASSO_PRIOR_STATE_FIXTURE_SHA256="$(sha256sum "$LASSO_PRIOR_STATE_FIXTURE" | cut -d' ' -f1)"
+          cargo test --locked --manifest-path rust/launcher/Cargo.toml fresh::tests::prior_state_reader_preserves_composed_fresh_layout -- --ignored --exact --nocapture | tee fresh-composed-prior-reader.log
+          grep -F 'test result: ok. 1 passed; 0 failed;' fresh-composed-prior-reader.log
       - name: Build actual reference readers
         run: |
           npm ci

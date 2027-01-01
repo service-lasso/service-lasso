@@ -3,7 +3,13 @@
 //! may be installed, into a caller-selected private cache (never a service root).
 #[cfg(test)]
 mod cold;
+mod fresh_archive;
+#[cfg(target_os = "linux")]
+mod fresh_cache;
+#[cfg(target_os = "linux")]
+pub use fresh_cache::FreshOperatorCache;
 mod operator;
+pub use fresh_archive::{VerifiedOperatorArchive, verify_fresh_operator_archive};
 mod qualification;
 mod transport;
 pub mod trust;
